@@ -15,7 +15,7 @@
 # Make Your Choice
 Make Your Choice is a server region changer for Dead by Daylight. It allows you to play on any server of choice.
 
-<img src="https://i.imgur.com/oJetRV7.png" alt="Main">
+<img src="shared/screenshots/hero.png" alt="Make Your Choice">
 
 # Table of Contents
 - [Make Your Choice](#make-your-choice)
@@ -37,8 +37,8 @@ The application needs to be run with [administrator permissions](https://learn.m
 <img src="https://i.imgur.com/zpMPDzM.png" alt="Main" height="350"> <img src="https://i.imgur.com/bu62CXd.png" alt="Main" height="350">
 
 # Screenshots
-<img src="https://i.imgur.com/36jV4su.png" alt="Main" height="450"> <img src="https://i.imgur.com/45Gesfc.png" alt="Main" height="450">  
-*Screenshots taken on Windows 11 Pro 25H2*
+<img src="shared/screenshots/servers.png" alt="Servers tab" height="400"> <img src="shared/screenshots/servers-and-options.png" alt="Servers and Options tabs" height="400">  
+*Screenshots taken on Windows 11 Pro 26H2*
 
 # FAQ
 <details>
