@@ -216,6 +216,7 @@ namespace MakeYourChoice
         private const int PingBackoffStepSeconds = 15;
         private const int PingStablePassesBeforeBackoff = 3;
         private const int PingMaxConcurrency = 8;
+        private const int PingStaggerMs = 50;
         private int _pingIntervalSeconds = PingNormalSeconds;
         private int _pingStablePasses;
         private DispatcherTimer _connectionTooltipTimer;
@@ -1470,6 +1471,86 @@ namespace MakeYourChoice
             catch { /* window is going away */ }
         }
 
+        // Region endpoint -> its real address, looked up past the hosts file: Make Your Choice's own
+        // entries point unchosen regions at 0.0.0.0 (or, in Universal Redirect, all regions at one
+        // IP), which made every blocked region read "disconnected" and redirected ones all read the
+        // same latency. Cached for 10 minutes.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (IPAddress ip, DateTime expiresUtc)> _pingTargets = new();
+
+        // Round-trip time to a region in ms, or -1 when it doesn't answer. ICMP to the GameLift
+        // service endpoint first; when that fails, the region's GameLift UDP ping beacon, the
+        // endpoint AWS provides for latency measurement. Hong Kong needs the beacon: its endpoint
+        // (ec2.ap-east-1) never answers ICMP, so it always read "disconnected".
+        private async Task<long> ProbeRegionAsync(string regionName)
+        {
+            var region = RegionCatalog.GetByName(regionName);
+            try
+            {
+                using var pinger = new Ping();
+                var target = await ResolvePingTargetAsync(region.ServiceHost);
+                var reply = target != null
+                    ? await pinger.SendPingAsync(target, 2000)
+                    : await pinger.SendPingAsync(region.ServiceHost, 2000);
+                if (reply.Status == IPStatus.Success) return reply.RoundtripTime;
+            }
+            catch
+            {
+                // fall through to the beacon
+            }
+
+            if (region.PingHost == region.ServiceHost) return -1L;
+            try
+            {
+                var beacon = await ResolvePingTargetAsync(region.PingHost);
+                return beacon != null ? await UdpBeaconRoundTripAsync(beacon, 2000) : -1L;
+            }
+            catch
+            {
+                return -1L;
+            }
+        }
+
+        private const int GameLiftBeaconPort = 7770;
+
+        // A GameLift UDP ping beacon echoes each datagram back to its sender.
+        private static async Task<long> UdpBeaconRoundTripAsync(IPAddress beacon, int timeoutMs)
+        {
+            using var udp = new System.Net.Sockets.UdpClient(beacon.AddressFamily);
+            var payload = Guid.NewGuid().ToByteArray();
+            using var timeout = new CancellationTokenSource(timeoutMs);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            await udp.SendAsync(payload, new IPEndPoint(beacon, GameLiftBeaconPort), timeout.Token);
+            try
+            {
+                while (true)
+                {
+                    var result = await udp.ReceiveAsync(timeout.Token);
+                    if (result.RemoteEndPoint.Address.Equals(beacon) && result.Buffer.AsSpan().SequenceEqual(payload))
+                        return sw.ElapsedMilliseconds;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return -1L;
+            }
+        }
+
+        private async Task<IPAddress> ResolvePingTargetAsync(string host)
+        {
+            if (_pingTargets.TryGetValue(host, out var cached) && cached.expiresUtc > DateTime.UtcNow)
+                return cached.ip;
+            try
+            {
+                var ip = (await Task.Run(() => DnsBypass.GetHostAddresses(host)))[0];
+                _pingTargets[host] = (ip, DateTime.UtcNow.AddMinutes(10));
+                return ip;
+            }
+            catch
+            {
+                return null; // fall back to the normal resolver
+            }
+        }
+
         // One latency/status paint pass, shared by the adaptive timer and the manual refresh button.
         // The in-flight guard keeps a slow pass from overlapping the next tick or a manual click, and
         // pauses stop new passes without clearing the guard while one is still running.
@@ -1483,22 +1564,18 @@ namespace MakeYourChoice
                 // a background queue refresh) can reorder _rows meanwhile.
                 var rows = RegionRowsOnly().ToList();
 
-                // Probe regions in parallel with a bound instead of waiting out one 2-second
-                // timeout after another. A single dead host no longer delays every other cell.
+                // Probe regions concurrently so one dead host doesn't delay every other cell, but
+                // space the starts out: a burst of simultaneous echo requests gets dropped on many
+                // home connections. Measured on one: all 14 at once lost 8-9 replies per pass and 8
+                // at once lost 4, while starts 50 ms apart lost none in 70 probes (~0.8 s a pass).
                 using var gate = new SemaphoreSlim(PingMaxConcurrency);
-                var probes = rows.Select(async row =>
+                var probes = rows.Select(async (row, index) =>
                 {
+                    await Task.Delay(index * PingStaggerMs);
                     await gate.WaitAsync();
                     try
                     {
-                        using var pinger = new Ping();
-                        var hosts = RegionCatalog.GetByName(row.Key).Hosts;
-                        var reply = await pinger.SendPingAsync(hosts[0], 2000);
-                        return (row.Key, Ms: reply.Status == IPStatus.Success ? reply.RoundtripTime : -1L);
-                    }
-                    catch
-                    {
-                        return (row.Key, Ms: -1L);
+                        return (row.Key, Ms: await ProbeRegionAsync(row.Key));
                     }
                     finally
                     {
@@ -1510,6 +1587,15 @@ namespace MakeYourChoice
                 foreach (var (key, ms) in await Task.WhenAll(probes))
                     results[key] = ms;
 
+                // One sequential retry for anything that failed, so a single lost packet doesn't
+                // flip a region to "disconnected" until the next pass.
+                foreach (var row in rows)
+                {
+                    if (_closed) return;
+                    if (results[row.Key] < 0)
+                        results[row.Key] = await ProbeRegionAsync(row.Key);
+                }
+
                 if (_closed) return;
 
                 var blockedHosts = _hosts.GetBlockedHostnames();
@@ -1520,7 +1606,9 @@ namespace MakeYourChoice
                     bool blocked = IsRegionBlockedByHosts(row.Key, blockedHosts);
                     if (!blocked && ms < 0) stable = false;
 
-                    var latencyText = blocked || ms < 0 ? "disconnected" : $"{ms} ms";
+                    // Latency is measured against real DNS (see ResolvePingTargetAsync), so regions your
+                    // rules block still show how far away they are, greyed out.
+                    var latencyText = ms < 0 ? "disconnected" : $"{ms} ms";
                     if (!string.Equals(row.LatencyText, latencyText, StringComparison.Ordinal))
                         row.LatencyText = latencyText;
 
