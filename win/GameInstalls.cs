@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace MakeYourChoice
 {
@@ -66,6 +69,141 @@ namespace MakeYourChoice
             catch { /* best-effort: no scoping is handled by the caller */ }
 
             return found;
+        }
+
+        /// <summary>
+        /// Every DBD executable for <paramref name="configuredPath"/> when the user set one; otherwise
+        /// (or when it holds none) every executable in the installs found automatically. The game
+        /// folder setting is optional: Enforced mode only needs the executables, and Steam and Epic
+        /// installs can be located without asking.
+        /// </summary>
+        public static List<string> FindWithAutoDetect(string configuredPath)
+        {
+            var found = Find(configuredPath);
+            if (found.Count > 0) return found;
+            foreach (var root in AutoDetectInstallRoots())
+                foreach (var exe in Find(root))
+                    AddIfPresent(found, exe);
+            return found;
+        }
+
+        /// <summary>
+        /// The configured install root, or the first automatically detected one. Null when neither is
+        /// available. Used by the content features (custom splash art, skip trailer).
+        /// </summary>
+        public static string ResolveInstallRootOrDetect(string configuredPath) =>
+            ResolveInstallRoot(configuredPath) ?? AutoDetectInstallRoots().FirstOrDefault();
+
+        /// <summary>
+        /// Dead by Daylight install folders found from the Steam library list and the Epic Games
+        /// Launcher manifests. Never throws; returns only folders that exist.
+        /// </summary>
+        public static List<string> AutoDetectInstallRoots()
+        {
+            var roots = new List<string>();
+            void Add(string dir)
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(dir)) return;
+                    dir = Path.GetFullPath(dir.Trim());
+                    if (!Directory.Exists(dir)) return;
+                    if (roots.Any(r => string.Equals(r, dir, StringComparison.OrdinalIgnoreCase))) return;
+                    roots.Add(dir);
+                }
+                catch { /* malformed path */ }
+            }
+
+            foreach (var library in SteamLibraryFolders())
+                Add(Path.Combine(library, "steamapps", "common", "Dead by Daylight"));
+            foreach (var location in EpicInstallLocations())
+                Add(location);
+            return roots;
+        }
+
+        // Steam keeps its library folders in <Steam>\steamapps\libraryfolders.vdf ("path" entries).
+        private static IEnumerable<string> SteamLibraryFolders()
+        {
+            var steamRoots = new List<string>();
+            try
+            {
+                using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+                if (user?.GetValue("SteamPath") is string p) steamRoots.Add(p.Replace('/', '\\'));
+            }
+            catch { /* no Steam */ }
+            try
+            {
+                using var machine = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Valve\Steam");
+                if (machine?.GetValue("InstallPath") is string p) steamRoots.Add(p);
+            }
+            catch { /* no Steam */ }
+
+            var libraries = new List<string>(steamRoots);
+            foreach (var steam in steamRoots)
+            {
+                try
+                {
+                    var vdf = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
+                    if (!File.Exists(vdf)) continue;
+                    libraries.AddRange(ParseSteamLibraryPaths(File.ReadAllText(vdf)));
+                }
+                catch { /* unreadable */ }
+            }
+            return libraries;
+        }
+
+        private static readonly Regex VdfPathEntry = new(@"""path""\s+""(?<path>(?:[^""\\]|\\.)*)""",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>The "path" values of a Steam libraryfolders.vdf, with VDF escapes undone.</summary>
+        internal static List<string> ParseSteamLibraryPaths(string vdf)
+        {
+            var paths = new List<string>();
+            if (string.IsNullOrEmpty(vdf)) return paths;
+            foreach (Match m in VdfPathEntry.Matches(vdf))
+                paths.Add(m.Groups["path"].Value.Replace(@"\\", @"\"));
+            return paths;
+        }
+
+        // The Epic Games Launcher writes one JSON manifest (*.item) per installed game.
+        private static IEnumerable<string> EpicInstallLocations()
+        {
+            var locations = new List<string>();
+            try
+            {
+                var dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "Epic", "EpicGamesLauncher", "Data", "Manifests");
+                if (!Directory.Exists(dir)) return locations;
+                foreach (var file in Directory.EnumerateFiles(dir, "*.item"))
+                {
+                    try
+                    {
+                        var location = ParseEpicManifestInstallLocation(File.ReadAllText(file));
+                        if (location != null) locations.Add(location);
+                    }
+                    catch { /* unreadable manifest */ }
+                }
+            }
+            catch { /* no Epic */ }
+            return locations;
+        }
+
+        /// <summary>InstallLocation of an Epic manifest when it is Dead by Daylight, else null.</summary>
+        internal static string ParseEpicManifestInstallLocation(string json)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                var name = root.TryGetProperty("DisplayName", out var dn) ? dn.GetString() : null;
+                if (!string.Equals(name?.Trim(), "Dead by Daylight", StringComparison.OrdinalIgnoreCase)) return null;
+                return root.TryGetProperty("InstallLocation", out var loc) ? loc.GetString() : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>

@@ -1126,40 +1126,10 @@ namespace MakeYourChoice
             else Dispatcher.BeginInvoke((Action)Apply);
         }
 
-        // Every DBD executable under the configured game folder, so the hard lock can be scoped to the
-        // game only. Empty if none are found, which blocks Enforced mode (see EnsureHardLockCanBeScoped).
-        private List<string> GetDbdExePaths() => GameInstalls.Find(_gamePath);
-
-        /// <summary>
-        /// Gate for Enforced mode: true when the lock can be scoped to real DBD executables. When it
-        /// can't, tells the user why and offers to open the Options tab so they can fix it.
-        /// Returns false if the caller should abort. Always true when Enforced is off.
-        /// </summary>
-        private bool EnsureHardLockCanBeScoped()
-        {
-            if (!_useHardLock) return true;
-            if (GetDbdExePaths().Count > 0) return true;
-
-            bool pathSet = !string.IsNullOrWhiteSpace(_gamePath);
-            var reason = pathSet
-                ? $"No Dead by Daylight executable was found in your game folder:\n\n{_gamePath}\n\n" +
-                  "Make Your Choice looks for " + string.Join(", ", GameInstalls.ExeNames) + "."
-                : "Enforced mode needs your game folder so the firewall rules can be limited to Dead by Daylight.";
-
-            var choice = MessageBox.Show(this,
-                reason +
-                "\n\nWithout it the rules would have to block every app on this PC, so Enforced mode " +
-                "can't be applied.\n\nTip: pick the folder that opens via Steam → right-click Dead by " +
-                "Daylight → Manage → Browse local files (or the equivalent in the Epic Games launcher). " +
-                "You can also point the setting straight at the .exe.\n\nOpen Options now to set it?",
-                "Game folder required for Enforced mode",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-
-            if (choice == MessageBoxResult.Yes)
-                SetTab(Tab.Options);
-            return false; // abort this apply; the user can re-apply after fixing the folder
-        }
+        // Every DBD executable in the configured game folder, or in the Steam/Epic installs found
+        // automatically when it isn't set. The firewall rules are scoped to these; when none are
+        // found the rules apply to every program (see FirewallManager.ApplyLockAsync).
+        private List<string> GetDbdExePaths() => GameInstalls.FindWithAutoDetect(_gamePath);
 
         // ── Lifecycle ───────────────────────────────────────────────
 
@@ -1656,11 +1626,6 @@ namespace MakeYourChoice
 
         private async Task ApplySelectionAsync()
         {
-            // Enforced mode scopes its firewall rules to the DBD executables, so it cannot run without
-            // knowing where the game is. Check BEFORE touching anything: otherwise we'd rewrite the
-            // hosts file and only then fail at the firewall step, leaving a half-applied state.
-            if (!EnsureHardLockCanBeScoped()) return;
-
             // Check for conflicting entries before proceeding
             var conflicts = _hosts.FindConflicts(GetAllManagedHostnames());
             if (conflicts.Count > 0)
@@ -2030,11 +1995,11 @@ namespace MakeYourChoice
         {
             // Resolve the install root: the setting may hold a direct .exe path, which the firewall can
             // use but content paths can't be built from.
-            var gamePath = GameInstalls.ResolveInstallRoot(_gamePath);
+            var gamePath = GameInstalls.ResolveInstallRootOrDetect(_gamePath);
             if (string.IsNullOrWhiteSpace(gamePath))
             {
                 MessageBox.Show(this,
-                    "Please set the game folder in Options.\n\nTip: In Steam, right-click Dead by Daylight → Manage → Browse local files. The folder that opens is the one you should select.\n\nThis setting is only required for some features like custom splash art and auto-skip trailer.",
+                    "Dead by Daylight wasn't found automatically. Please set the game folder in Options.\n\nTip: In Steam, right-click Dead by Daylight → Manage → Browse local files. The folder that opens is the one you should select.\n\nThis setting is only needed for custom splash art and auto-skip trailer.",
                     "Game folder required",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -2115,11 +2080,11 @@ namespace MakeYourChoice
         {
             // Resolve the install root: the setting may hold a direct .exe path, which the firewall can
             // use but content paths can't be built from.
-            var gamePath = GameInstalls.ResolveInstallRoot(_gamePath);
+            var gamePath = GameInstalls.ResolveInstallRootOrDetect(_gamePath);
             if (string.IsNullOrWhiteSpace(gamePath))
             {
                 MessageBox.Show(this,
-                    "Please set the game folder in Options.\n\nTip: In Steam, right-click Dead by Daylight → Manage → Browse local files. The folder that opens is the one you should select.",
+                    "Dead by Daylight wasn't found automatically. Please set the game folder in Options.\n\nTip: In Steam, right-click Dead by Daylight → Manage → Browse local files. The folder that opens is the one you should select.",
                     "Game folder required",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -2422,24 +2387,6 @@ namespace MakeYourChoice
                         MessageBoxImage.Warning);
                     return;
                 }
-            }
-
-            // Enforced mode writes firewall rules scoped to the DBD executables, so it can't be
-            // saved without a game path we can actually resolve one from. The game-folder field is
-            // right here, so the user can fix it without navigating away.
-            if (CbApplyMode.SelectedIndex == 1 && GameInstalls.Find(gamePathText).Count == 0)
-            {
-                MessageBox.Show(this,
-                    (string.IsNullOrEmpty(gamePathText)
-                        ? "Enforced mode needs your game folder so the firewall rules can be limited to Dead by Daylight."
-                        : $"No Dead by Daylight executable was found in:\n\n{gamePathText}") +
-                    "\n\nWithout it the rules would have to block every app on this PC.\n\n" +
-                    "Set the game folder below, or choose a different method.",
-                    "Game folder required for Enforced mode",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                TbGamePath.Focus();
-                return;
             }
 
             bool oldHardLock = _useHardLock; // capture before _applyMode changes (it's derived)

@@ -52,22 +52,13 @@ namespace MakeYourChoice
                     .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
                     .ToList();
 
-                // Refuse rather than fall back to an unscoped rule. A global block would stop EVERY
-                // app on the PC reaching those AWS ranges on UDP 7770-7820, which is never what the
-                // user asked for — and it happened silently whenever the game folder was unset or
-                // pointed at a storefront whose binary we couldn't find.
-                if (programs.Count == 0)
-                {
-                    // Clear any rules from a previous apply (including an unscoped one written by an
-                    // older build). Invariant: this group is either a correct scoped lock, or absent —
-                    // never a stale whole-PC block that nothing in the UI accounts for.
-                    RemoveLock();
-                    return (false, "no Dead by Daylight executable was found. Set your game folder in " +
-                                   "Options → Game Folder (or point it straight at the .exe) so the lock " +
-                                   "can be scoped to the game. Any previous firewall rules were removed.");
-                }
+                // The game folder setting is optional, and Steam/Epic installs are found automatically.
+                // When no DBD executable can be found at all (e.g. a Microsoft Store install), fall
+                // back to rules for every program. That only blocks outbound UDP 7770-7820 to the
+                // unchosen regions' AWS servers, and the result message says so, so it's never silent.
+                bool scoped = programs.Count > 0;
 
-                var (code, err) = await Task.Run(() => RunPowerShellScript(BuildApplyScript(cidrs, programs)));
+                var (code, err) = await Task.Run(() => RunPowerShellScript(BuildApplyScript(cidrs, scoped ? programs : null)));
                 if (code != 0)
                 {
                     RemoveLock();
@@ -80,7 +71,9 @@ namespace MakeYourChoice
                 }
                 // Name what we scoped to: partial coverage (e.g. the Steam build found but not an Epic
                 // one installed elsewhere) must be visible, never silently assumed.
-                var scopeMsg = programs.Count == 1
+                var scopeMsg = !scoped
+                    ? "all apps, because Dead by Daylight wasn't found automatically (set the game folder in Options to limit it to the game)"
+                    : programs.Count == 1
                     ? $"the DBD game only ({Path.GetFileName(programs[0])})"
                     : $"the DBD game only ({programs.Count} builds: {string.Join(", ", programs.Select(Path.GetFileName))})";
                 return (true,
@@ -94,16 +87,17 @@ namespace MakeYourChoice
 
         // Windows Firewall's -Program takes one full executable path (no bare names, no wildcards), so
         // covering several storefront builds means repeating the CIDR chunks once per executable.
+        // A null program list writes one unscoped set of rules (every program).
         private static string BuildApplyScript(List<string> cidrs, List<string> gameProgramPaths)
         {
             var sb = new StringBuilder();
             sb.AppendLine("$ErrorActionPreference = 'Stop'");
             sb.AppendLine($"Remove-NetFirewallRule -Group '{RuleGroup}' -ErrorAction SilentlyContinue");
             int ruleNum = 0;
-            foreach (var program in gameProgramPaths)
+            foreach (var program in gameProgramPaths ?? new List<string> { null })
             {
                 // PowerShell single-quoted literal; escape any embedded single quotes by doubling them.
-                string programClause = $"-Program '{program.Replace("'", "''")}' ";
+                string programClause = program == null ? "" : $"-Program '{program.Replace("'", "''")}' ";
                 for (int i = 0; i < cidrs.Count; i += ChunkSize)
                 {
                     ruleNum++;

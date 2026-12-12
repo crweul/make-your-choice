@@ -591,7 +591,7 @@
                         </Grid>
                     </Border>
 
-                    <TextBlock Text="Game folder" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="Game folder (optional)" Style="{StaticResource SectionHeader}" />
                     <Border Style="{StaticResource SectionCard}">
                         <StackPanel>
                             <Grid>
@@ -599,12 +599,12 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox x:Name="TbGamePath" Grid.Column="0" PlaceholderText="Path to Dead by Daylight…" />
+                                <ui:TextBox x:Name="TbGamePath" Grid.Column="0" PlaceholderText="Found automatically for Steam and Epic installs" />
                                 <ui:Button Grid.Column="1" Content="Browse…" Margin="8,0,0,0" Click="OnBrowseGameFolder" />
                             </Grid>
                             <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="Tip: In Steam, right-click Dead by Daylight → Manage → Browse local files. The folder that opens is the one you should select." />
+                                       Text="Only needed for custom splash art and skipping the trailer, and only when Dead by Daylight isn't found automatically. In Steam: right-click Dead by Daylight → Manage → Browse local files." />
                         </StackPanel>
                     </Border>
 
