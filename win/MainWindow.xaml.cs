@@ -1705,8 +1705,8 @@ namespace MakeYourChoice
                 string svcIp, pingIp;
                 try
                 {
-                    var svcAddrs = Dns.GetHostAddresses(serviceHost);
-                    var pingAddrs = Dns.GetHostAddresses(pingHost);
+                    var svcAddrs = DnsBypass.GetHostAddresses(serviceHost); // real DNS, not our own hosts entries (#5)
+                    var pingAddrs = DnsBypass.GetHostAddresses(pingHost);
                     if (svcAddrs.Length == 0 || pingAddrs.Length == 0)
                         throw new Exception("DNS lookup returned no addresses");
 
