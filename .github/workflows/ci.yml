@@ -31,3 +31,22 @@ jobs:
 
       - name: Test
         run: dotnet test tests/MakeYourChoice.Tests/MakeYourChoice.Tests.csproj -c Release --nologo
+
+  linux-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libdbus-1-dev pkg-config build-essential
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test
+        working-directory: linux
+        run: cargo test --locked
