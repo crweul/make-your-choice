@@ -3,6 +3,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace MakeYourChoice
 {
@@ -90,6 +92,56 @@ namespace MakeYourChoice
             TextWrapping = TextWrapping.Wrap,
         };
 
+        // Vector icon geometries on a 24x24 grid. Using Paths keeps the dialogs font-independent:
+        // "Segoe Fluent Icons" only ships with Windows 11, so glyph-based icons fall back to an empty
+        // box (□) on Windows 10. Each geometry is a ring/triangle outline plus the inner mark, drawn
+        // with the EvenOdd fill rule so the mark stays solid and the gap around it stays transparent.
+        private const string InfoIconData =
+            "F0 M2,12 A10,10 0 1 1 22,12 A10,10 0 1 1 2,12 Z " +
+            "M3.8,12 A8.2,8.2 0 1 0 20.2,12 A8.2,8.2 0 1 0 3.8,12 Z " +
+            "M10.75,7.4 A1.25,1.25 0 1 1 13.25,7.4 A1.25,1.25 0 1 1 10.75,7.4 Z " +
+            "M10.6,10.2 L13.4,10.2 L13.4,17.8 L10.6,17.8 Z";
+
+        private const string WarningIconData =
+            "F0 M12,2.1 L22.7,20.7 L1.3,20.7 Z " +
+            "M12,6.5 L19.3,19.3 L4.7,19.3 Z " +
+            "M10.85,9.1 L13.15,9.1 L12.75,15.3 L11.25,15.3 Z " +
+            "M10.8,17.2 A1.2,1.2 0 1 1 13.2,17.2 A1.2,1.2 0 1 1 10.8,17.2 Z";
+
+        private const string ErrorIconData =
+            "F0 M2,12 A10,10 0 1 1 22,12 A10,10 0 1 1 2,12 Z " +
+            "M3.8,12 A8.2,8.2 0 1 0 20.2,12 A8.2,8.2 0 1 0 3.8,12 Z " +
+            "M16.03,14.48 L14.48,16.03 L9.52,16.03 L7.97,14.48 " +
+            "L7.97,9.52 L9.52,7.97 L14.48,7.97 L16.03,9.52 Z";
+
+        /// <summary>Builds a font-independent vector icon for the given dialog image, or null when
+        /// no icon was requested.</summary>
+        private static Path MakeIcon(MessageBoxImage icon)
+        {
+            var (brushKey, data) = icon switch
+            {
+                MessageBoxImage.Error => ("SystemFillColorCriticalBrush", ErrorIconData),
+                MessageBoxImage.Warning => ("SystemFillColorCautionBrush", WarningIconData),
+                MessageBoxImage.Question => ("SystemFillColorAttentionBrush", InfoIconData),
+                MessageBoxImage.Information => ("SystemFillColorAttentionBrush", InfoIconData),
+                _ => ((string)null, (string)null),
+            };
+            if (data == null)
+                return null;
+
+            var path = new Path
+            {
+                Data = Geometry.Parse(data),
+                Stretch = Stretch.Uniform,
+                Width = 26,
+                Height = 26,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 1, 14, 0),
+            };
+            path.SetResourceReference(Shape.FillProperty, brushKey);
+            return path;
+        }
+
         /// <summary>
         /// Windows 11-style replacement for System.Windows.MessageBox.Show: Fluent window, accent
         /// primary button, semantic icon colors, dark/light theme support. Signature-compatible with
@@ -109,27 +161,11 @@ namespace MakeYourChoice
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var (glyph, brushKey) = icon switch
+            var iconElement = MakeIcon(icon);
+            if (iconElement != null)
             {
-                MessageBoxImage.Error => ("", "SystemFillColorCriticalBrush"),
-                MessageBoxImage.Warning => ("", "SystemFillColorCautionBrush"),
-                MessageBoxImage.Question => ("", "SystemFillColorAttentionBrush"),
-                MessageBoxImage.Information => ("", "SystemFillColorAttentionBrush"),
-                _ => ((string)null, (string)null),
-            };
-            if (glyph != null)
-            {
-                var iconBlock = new TextBlock
-                {
-                    Text = glyph,
-                    FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons"),
-                    FontSize = 26,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(0, 2, 14, 0),
-                };
-                iconBlock.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
-                Grid.SetColumn(iconBlock, 0);
-                row.Children.Add(iconBlock);
+                Grid.SetColumn(iconElement, 0);
+                row.Children.Add(iconElement);
             }
 
             var message = MakeText(text);

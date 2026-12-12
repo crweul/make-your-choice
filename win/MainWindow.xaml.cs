@@ -11,6 +11,8 @@ using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -35,10 +37,28 @@ namespace MakeYourChoice
         public string Display { get => _display; set { _display = value; Raise(nameof(Display)); } }
 
         private bool _isChecked;
-        public bool IsChecked { get => _isChecked; set { _isChecked = value; Raise(nameof(IsChecked)); } }
+        public bool IsChecked { get => _isChecked; set { _isChecked = value; Raise(nameof(IsChecked)); Raise(nameof(IsPendingChange)); } }
+
+        // Mirrors whether this region is part of the rules currently applied on disk. Kept separate
+        // from IsChecked so the UI can show rows where the pending selection differs from what is
+        // actually active.
+        private bool _activeChecked;
+        public bool ActiveChecked
+        {
+            get => _activeChecked;
+            set
+            {
+                if (_activeChecked == value) return;
+                _activeChecked = value;
+                Raise(nameof(ActiveChecked));
+                Raise(nameof(IsPendingChange));
+            }
+        }
+
+        public bool IsPendingChange => IsChecked != ActiveChecked;
 
         private string _latencyText = "…";
-        public string LatencyText { get => _latencyText; set { _latencyText = value; Raise(nameof(LatencyText)); } }
+        public string LatencyText { get => _latencyText; set { _latencyText = value; Raise(nameof(LatencyText)); Raise(nameof(IsLatencyPlaceholder)); } }
 
         private Brush _latencyBrush = Brushes.Gray;
         public Brush LatencyBrush { get => _latencyBrush; set { _latencyBrush = value; Raise(nameof(LatencyBrush)); } }
@@ -48,6 +68,32 @@ namespace MakeYourChoice
 
         private Brush _statusBrush = Brushes.Gray;
         public Brush StatusBrush { get => _statusBrush; set { _statusBrush = value; Raise(nameof(StatusBrush)); } }
+
+        private string _killerQueueText = "…";
+        public string KillerQueueText { get => _killerQueueText; set { _killerQueueText = value; Raise(nameof(KillerQueueText)); Raise(nameof(IsKillerQueuePlaceholder)); } }
+
+        private string _survivorQueueText = "…";
+        public string SurvivorQueueText { get => _survivorQueueText; set { _survivorQueueText = value; Raise(nameof(SurvivorQueueText)); Raise(nameof(IsSurvivorQueuePlaceholder)); } }
+
+        // Placeholders ("—", "…", "N/A", "disconnected") are dimmed in XAML so real queue
+        // durations and numeric pings stand out.
+        public bool IsKillerQueuePlaceholder => IsPlaceholder(KillerQueueText);
+        public bool IsSurvivorQueuePlaceholder => IsPlaceholder(SurvivorQueueText);
+        public bool IsLatencyPlaceholder => IsPlaceholder(LatencyText);
+
+        private static bool IsPlaceholder(string text)
+        {
+            var value = text?.Trim();
+            return string.IsNullOrEmpty(value)
+                || value == "—" || value == "…"
+                || value.Equals("N/A", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("disconnected", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Normalized "Killer: … | Survivor: …" summary for the cell tooltip and tray. Empty when
+        // the row has no trustworthy (online) queue data.
+        private string _queueSummary = "";
+        public string QueueSummary { get => _queueSummary; set { _queueSummary = value; Raise(nameof(QueueSummary)); } }
 
         public event PropertyChangedEventHandler PropertyChanged;
         private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
@@ -93,48 +139,8 @@ namespace MakeYourChoice
             }
         }
 
-        // Holds the endpoint list for each region
-        private record RegionInfo(string[] Hosts);
-        private readonly Dictionary<string, RegionInfo> _regions = new()
-        {
-            // Europe
-            { "Europe (London)",            new RegionInfo(new[]{ "gamelift.eu-west-2.amazonaws.com",    "gamelift-ping.eu-west-2.api.aws" }) },
-            { "Europe (Ireland)",           new RegionInfo(new[]{ "gamelift.eu-west-1.amazonaws.com",    "gamelift-ping.eu-west-1.api.aws" }) },
-            { "Europe (Frankfurt am Main)", new RegionInfo(new[]{ "gamelift.eu-central-1.amazonaws.com", "gamelift-ping.eu-central-1.api.aws" }) },
-
-            // The Americas
-            { "US East (N. Virginia)",      new RegionInfo(new[]{ "gamelift.us-east-1.amazonaws.com",    "gamelift-ping.us-east-1.api.aws" }) },
-            { "US East (Ohio)",             new RegionInfo(new[]{ "gamelift.us-east-2.amazonaws.com",    "gamelift-ping.us-east-2.api.aws" }) },
-            { "US West (N. California)",    new RegionInfo(new[]{ "gamelift.us-west-1.amazonaws.com",    "gamelift-ping.us-west-1.api.aws" }) },
-            { "US West (Oregon)",           new RegionInfo(new[]{ "gamelift.us-west-2.amazonaws.com",    "gamelift-ping.us-west-2.api.aws" }) },
-            { "Canada (Central)",           new RegionInfo(new[]{ "gamelift.ca-central-1.amazonaws.com", "gamelift-ping.ca-central-1.api.aws" }) },
-            { "South America (São Paulo)",  new RegionInfo(new[]{ "gamelift.sa-east-1.amazonaws.com",   "gamelift-ping.sa-east-1.api.aws" }) },
-
-            // Asia (excluding Mainland China)
-            { "Asia Pacific (Tokyo)",       new RegionInfo(new[]{ "gamelift.ap-northeast-1.amazonaws.com","gamelift-ping.ap-northeast-1.api.aws" }) },
-            { "Asia Pacific (Seoul)",       new RegionInfo(new[]{ "gamelift.ap-northeast-2.amazonaws.com","gamelift-ping.ap-northeast-2.api.aws" }) },
-            { "Asia Pacific (Mumbai)",      new RegionInfo(new[]{ "gamelift.ap-south-1.amazonaws.com",   "gamelift-ping.ap-south-1.api.aws" }) },
-            { "Asia Pacific (Singapore)",   new RegionInfo(new[]{ "gamelift.ap-southeast-1.amazonaws.com","gamelift-ping.ap-southeast-1.api.aws" }) },
-            { "Asia Pacific (Hong Kong)",   new RegionInfo(new[]{ "ec2.ap-east-1.amazonaws.com","gamelift-ping.ap-east-1.api.aws" }) },
-
-            // Oceania
-            { "Asia Pacific (Sydney)",      new RegionInfo(new[]{ "gamelift.ap-southeast-2.amazonaws.com","gamelift-ping.ap-southeast-2.api.aws" }) },
-        };
-
-        // These regions are always blocked regardless of user choice. DbD doesn't use them so they're not shown in the UI. They are just blocked for stability purposes.
-        private readonly Dictionary<string, RegionInfo> _blockedRegions = new()
-        {
-            { "Africa (Cape Town)",         new RegionInfo(new[]{ "gamelift.af-south-1.amazonaws.com",     "gamelift-ping.af-south-1.api.aws" }) },
-            { "Asia Pacific (Osaka)",       new RegionInfo(new[]{ "gamelift.ap-northeast-3.amazonaws.com","gamelift-ping.ap-northeast-3.api.aws" }) },
-            { "Europe (Stockholm)",         new RegionInfo(new[]{ "gamelift.eu-north-1.amazonaws.com",    "gamelift-ping.eu-north-1.api.aws" }) },
-            { "Europe (Paris)",             new RegionInfo(new[]{ "gamelift.eu-west-3.amazonaws.com",     "gamelift-ping.eu-west-3.api.aws" }) },
-            { "Europe (Milan)",             new RegionInfo(new[]{ "gamelift.eu-south-1.amazonaws.com",    "gamelift-ping.eu-south-1.api.aws" }) },
-            { "Middle East (Bahrain)",      new RegionInfo(new[]{ "gamelift.me-south-1.amazonaws.com",    "gamelift-ping.me-south-1.api.aws" }) },
-            { "Asia Pacific (Malaysia)",    new RegionInfo(new[]{ "gamelift.ap-southeast-5.amazonaws.com", "gamelift-ping.ap-southeast-5.api.aws" }) },
-            { "Asia Pacific (Thailand)",    new RegionInfo(new[]{ "gamelift.ap-southeast-7.amazonaws.com", "gamelift-ping.ap-southeast-7.api.aws" }) },
-            { "China (Beijing)",            new RegionInfo(new[]{ "gamelift.cn-north-1.amazonaws.com.cn",  "gamelift-ping.cn-north-1.api.aws" }) },
-            { "China (Ningxia)",            new RegionInfo(new[]{ "gamelift.cn-northwest-1.amazonaws.com.cn", "gamelift-ping.cn-northwest-1.api.aws" }) },
-        };
+        // Region metadata (names, AWS codes, endpoints, grouping) lives in RegionCatalog so the
+        // window, tray and IP-range service can't drift apart.
 
         // Enforced = Gatekeep hosts PLUS a firewall enforcement
         private enum ApplyMode { Gatekeep, Enforced, UniversalRedirect }
@@ -165,8 +171,31 @@ namespace MakeYourChoice
         // Last session's ticked regions, restored on launch so the selection (and any matching
         // firewall rules) is repopulated. Updated whenever settings are saved.
         private List<string> _savedSelection = new();
+        // Region keys enforced by the rules currently applied on disk. Empty means no rules are
+        // active (Default). Drives the header pill, the Apply button label and row highlighting.
+        private readonly HashSet<string> _activeRegions = new(StringComparer.Ordinal);
+        // Last selection that was actually applied (persisted separately from the ticked rows so
+        // changing an option or ticking boxes doesn't make the pending selection look active).
+        private List<string> _persistedAppliedSelection = new();
 
         private readonly ObservableCollection<RegionRow> _rows = new();
+        // Original build order, used by the Default sort and as a stable tie-breaker for the
+        // value-based sorts. Row objects are never recreated, so this survives live refreshes.
+        private readonly List<RegionRow> _defaultOrder = new();
+        private readonly Dictionary<RegionRow, int> _defaultOrderIndex = new();
+        private SortMode _sortMode = SortMode.Default;
+        // True while LoadSettings restores the combo: SelectionChanged must not save the config
+        // back (or resort) before the rest of the settings have been loaded.
+        private bool _loadingSettings;
+        // "1h2m3s", "2m23s", "6s" -> total seconds. All groups optional so placeholders
+        // ("—", "…", "N/A") simply fail the match.
+        private static readonly Regex DurationRegex = new(
+            @"^(?:(?<h>\d+)\s*h)?\s*(?:(?<m>\d+)\s*m)?\s*(?:(?<s>\d+)\s*s)?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // "45 ms" / "120ms" -> milliseconds.
+        private static readonly Regex PingRegex = new(
+            @"^(?<ms>\d+)\s*ms$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private TrafficSniffer _sniffer;
         private bool _snifferStarted;
         private AwsIpService _awsService;
@@ -174,9 +203,32 @@ namespace MakeYourChoice
         private int _lastDetectedPort;
         private string _lastDetectedRegion;
         private DispatcherTimer _pingTimer;
+        private bool _pingRefreshInFlight;
+        private DateTime? _lastPingRefreshUtc;
+        // Latency polling starts fast while visible and only relaxes after several stable passes.
+        // Manual refreshes, restores, and status flips reset it so the next pass is prompt.
+        private const int PingNormalSeconds = 15;
+        private const int PingMaxSeconds = 60;
+        private const int PingBackoffStepSeconds = 15;
+        private const int PingStablePassesBeforeBackoff = 3;
+        private const int PingMaxConcurrency = 8;
+        private int _pingIntervalSeconds = PingNormalSeconds;
+        private int _pingStablePasses;
         private DispatcherTimer _connectionTooltipTimer;
         private DateTime? _lastConnectionUpdate;
+        // True while the window is hidden (minimize-to-tray) or minimized: latency, the connection
+        // tooltip and queue polling are paused. Status polling stays alive only to feed the
+        // offline -> online tray notification (see UpdatePollingForWindowState).
+        private bool _pollingPaused;
         private bool _closed;
+        // Apply/Revert are async: a double-click (or a click during the firewall await) must not
+        // start a second hosts/firewall write.
+        private bool _applyInFlight;
+        // Manual refresh: one run at a time, then a short cooldown so rapid clicks don't stack
+        // requests. Automatic polling keeps its own cadence.
+        private const int ManualRefreshCooldownSeconds = 5;
+        private bool _manualRefreshInFlight;
+        private DateTime _manualRefreshCooldownUntilUtc = DateTime.MinValue;
 
         private string _autoUpdateCheckPausedUntil;
 
@@ -190,11 +242,12 @@ namespace MakeYourChoice
                 "MakeYourChoice",
                 "config.yaml");
 
-        // Hosts file section marker and path
-        private const string SectionMarker = "# --+ Make Your Choice +--";
+        // Hosts file location. All parsing and writing lives in HostsFile so it can be unit-tested
+        // against a temp file; MainWindow only supplies the production path.
         private static string HostsPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System),
             "drivers\\etc\\hosts");
+        private readonly HostsFile _hosts = new(HostsPath);
 
         private class UserSettings
         {
@@ -211,6 +264,12 @@ namespace MakeYourChoice
             public bool NotifyServerOnline { get; set; }
             public bool StartWithWindows { get; set; }
             public List<string> SelectedRegions { get; set; }
+            // The selection that was actually applied, kept apart from the (possibly pending) ticks.
+            // Missing in older configs; LoadActiveRules falls back to SelectedRegions for those.
+            public List<string> AppliedRegions { get; set; }
+            // Persisted by name (not enum number) so old or hand-edited configs can be validated
+            // safely; unknown values fall back to the default order.
+            public string SortMode { get; set; }
         }
 
         public MainWindow()
@@ -218,6 +277,7 @@ namespace MakeYourChoice
             InitializeComponent();
 
             VersionText.Text = CurrentVersion;
+            UpdateFreshnessLabel();
 
             _startMinimized = Environment.GetCommandLineArgs().Any(a =>
                 string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase)
@@ -237,8 +297,11 @@ namespace MakeYourChoice
 
             BuildRegionRows();
             RegionList.ItemsSource = _rows;
+            CbSort.SelectedIndex = 0; // Default (original) order
 
             LoadSettings();
+            LoadActiveRules();
+            UpdateRulesUi();
             // Self-heal autostart: a portable, version-named exe gets moved/renamed between updates,
             // which leaves the scheduled task pointing at a stale path that no longer exists (so it
             // silently fails at logon). If autostart is enabled, re-point the task at THIS exe on
@@ -262,13 +325,20 @@ namespace MakeYourChoice
                 StartPingTimer();
                 SetupTray();
                 StartDbqTimer();
+                // Reconcile in case a visibility/state event fired before the timers existed.
+                UpdatePollingForWindowState();
+
+                // First paint: start status/queue and latency together. Both calls return at their
+                // first await, so neither waits for the other or for a timer tick.
+                _ = RefreshStatusAsync();
+                _ = RefreshPingsAsync();
 
                 // Auto-started at logon: go straight to the tray, or minimize to the taskbar if the
                 // tray is disabled. Deferred to ContextIdle so WPF-UI's post-load window setup
                 // (backdrop/theme) doesn't re-show the window after we hide it.
                 if (_startMinimized)
                 {
-                    Dispatcher.BeginInvoke(new Action(() =>
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_minimizeToTray && _tray != null)
                             Hide();
@@ -297,18 +367,305 @@ namespace MakeYourChoice
             foreach (var (key, label) in groupOrder)
             {
                 _rows.Add(new RegionRow { IsDivider = true, Display = label });
-                foreach (var kv in _regions.Where(kv => GetGroupName(kv.Key) == key))
+                foreach (var region in RegionCatalog.Selectable.Where(r => r.Group == key))
                 {
                     _rows.Add(new RegionRow
                     {
-                        Key = kv.Key,
-                        Display = kv.Key,
+                        Key = region.Name,
+                        Display = region.Name,
                     });
                 }
+            }
+
+            // Snapshot the untouched build order. Default sort restores it, and the other sorts
+            // fall back to it for ties (and for rows without a numeric value).
+            _defaultOrder.Clear();
+            _defaultOrderIndex.Clear();
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                _defaultOrder.Add(_rows[i]);
+                _defaultOrderIndex[_rows[i]] = i;
+                _rows[i].PropertyChanged += OnRegionRowPropertyChanged;
             }
         }
 
         private IEnumerable<RegionRow> RegionRowsOnly() => _rows.Where(r => !r.IsDivider);
+
+        // Sort only the server rows inside each divider-delimited group. Dividers keep their
+        // position, so Europe/Americas/Asia/Oceania never mix.
+        private void ApplySort()
+        {
+            // ApplySort can be called from SelectionChanged while XAML is still initializing, and
+            // from background refreshes. Do nothing until the row snapshot matches the live list.
+            if (_closed || _rows.Count == 0 || _defaultOrder.Count != _rows.Count)
+                return;
+
+            List<RegionRow> desired;
+            if (_sortMode == SortMode.Default)
+            {
+                desired = _defaultOrder;
+            }
+            else
+            {
+                desired = new List<RegionRow>(_rows.Count);
+                var group = new List<RegionRow>();
+                foreach (var row in _defaultOrder)
+                {
+                    if (row.IsDivider)
+                    {
+                        group.Sort(CompareRows);
+                        desired.AddRange(group);
+                        group.Clear();
+                        desired.Add(row);
+                    }
+                    else
+                    {
+                        group.Add(row);
+                    }
+                }
+                group.Sort(CompareRows);
+                desired.AddRange(group);
+            }
+
+            // Reorder the live collection in place so item identity (check state, live cells,
+            // bindings) is preserved instead of rebuilding the list. Each row is moved into its
+            // final slot exactly once; dividers are part of the desired list, so groups can't mix.
+            for (int target = 0; target < desired.Count; target++)
+            {
+                var row = desired[target];
+                int current = _rows.IndexOf(row);
+                if (current < 0 || current == target)
+                    continue;
+                _rows.Move(current, target);
+            }
+        }
+
+        private int CompareRows(RegionRow a, RegionRow b)
+        {
+            var av = GetSortValue(a);
+            var bv = GetSortValue(b);
+            if (av.HasValue != bv.HasValue)
+                return av.HasValue ? -1 : 1; // measured rows before placeholders/offline rows
+            if (av.HasValue)
+            {
+                int cmp = av.Value.CompareTo(bv.Value);
+                if (cmp != 0) return cmp;
+            }
+            return DefaultIndexOf(a).CompareTo(DefaultIndexOf(b));
+        }
+
+        private long? GetSortValue(RegionRow row)
+        {
+            // Offline rows have no trustworthy queue data, even if a mirrored value lingers.
+            if (string.Equals(row.StatusText, "Offline", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return _sortMode switch
+            {
+                SortMode.KillerQueue => ParseDurationSeconds(row.KillerQueueText),
+                SortMode.SurvivorQueue => ParseDurationSeconds(row.SurvivorQueueText),
+                SortMode.Ping => ParsePingMilliseconds(row.LatencyText),
+                _ => null,
+            };
+        }
+
+        private int DefaultIndexOf(RegionRow row) =>
+            _defaultOrderIndex.TryGetValue(row, out var index) ? index : int.MaxValue;
+
+        private static long? ParseDurationSeconds(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var match = DurationRegex.Match(text.Trim());
+            if (!match.Success) return null;
+
+            long total = 0;
+            bool any = false;
+            if (match.Groups["h"].Success)
+            {
+                if (!long.TryParse(match.Groups["h"].Value, out var hours)) return null;
+                total += hours * 3600;
+                any = true;
+            }
+            if (match.Groups["m"].Success)
+            {
+                if (!long.TryParse(match.Groups["m"].Value, out var minutes)) return null;
+                total += minutes * 60;
+                any = true;
+            }
+            if (match.Groups["s"].Success)
+            {
+                if (!long.TryParse(match.Groups["s"].Value, out var seconds)) return null;
+                total += seconds;
+                any = true;
+            }
+            return any ? total : null;
+        }
+
+        private static long? ParsePingMilliseconds(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var match = PingRegex.Match(text.Trim());
+            if (!match.Success) return null;
+            return long.TryParse(match.Groups["ms"].Value, out var ms) ? ms : null;
+        }
+
+        private void OnSortChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // SelectionChanged can fire while XAML is initializing (or with no selection), so
+            // ignore anything that isn't a real ComboBox index.
+            if (sender is not ComboBox combo || combo.SelectedIndex < 0)
+                return;
+
+            // LoadSettings sets the saved index; it must not write the config back mid-load.
+            if (_loadingSettings)
+                return;
+
+            var sortMode = SortModePersistence.FromIndex(combo.SelectedIndex);
+
+            // Only persist (and re-sort) when the user actually changes the mode.
+            if (sortMode == _sortMode)
+                return;
+
+            _sortMode = sortMode;
+            ApplySort();
+            SaveSettings();
+        }
+
+        // Manual refresh: status + queues plus a fresh latency pass. The in-flight flag prevents
+        // overlapping manual runs, and the short cooldown stops rapid clicks from hammering DBQ.
+        // Automatic polling is not paused; it continues on its own cadence.
+        private async void OnRefreshNow(object sender, RoutedEventArgs e)
+        {
+            if (_manualRefreshInFlight || DateTime.UtcNow < _manualRefreshCooldownUntilUtc)
+                return;
+
+            _manualRefreshInFlight = true;
+            RefreshButton.IsEnabled = false;
+            UpdateFreshnessLabel();
+
+            try
+            {
+                var queueAttemptBefore = _lastQueueRefreshUtc;
+
+                // Start latency first, then let the status/queue fetch run alongside it. Starting
+                // latency after awaiting status made the manual refresh wait on the slowest queue
+                // request before the first ping even left the machine.
+                ResetPingCadence();
+                _ = RefreshPingsAsync();
+
+                // Both loops use their own in-flight guards; this await covers the status pass. Any
+                // queue refresh it starts runs in the background, so the click doesn't wait on
+                // queue HTTP calls before the UI responds.
+                await RefreshStatusAsync(forceQueues: true);
+
+                // If an automatic poll was already running, the forced queue pass above may have
+                // been skipped; make sure this click still refreshes queue times. The attempt
+                // timestamp (not the success timestamp) avoids retrying a failed pass immediately.
+                if (_lastQueueRefreshUtc == queueAttemptBefore && !_queueRefreshInFlight)
+                    await RefreshQueuesAsync();
+            }
+            catch
+            {
+                // Refresh paths are best-effort; a failed manual pass must not crash the UI.
+            }
+            finally
+            {
+                _manualRefreshInFlight = false;
+                _manualRefreshCooldownUntilUtc = DateTime.UtcNow.AddSeconds(ManualRefreshCooldownSeconds);
+                UpdateFreshnessLabel();
+                _ = EnableRefreshButtonAfterCooldownAsync();
+            }
+        }
+
+        private async Task EnableRefreshButtonAfterCooldownAsync()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(ManualRefreshCooldownSeconds));
+            // A newer manual run (or a close) may have happened while the cooldown was ticking.
+            if (_closed || _manualRefreshInFlight) return;
+            RefreshButton.IsEnabled = true;
+        }
+
+        // Keeps the header's freshness text in sync with both poll loops. The visible timestamp is
+        // anchored to the queue cycle (the slowest data); latency freshness is in the tooltip.
+        private void UpdateFreshnessLabel()
+        {
+            // Freeze the header once a close/exit starts or while minimize-to-tray has paused
+            // polling. ResumeBackgroundPolling refreshes it when the window is visible again.
+            if (_closed || _exiting || _pollingPaused || LastUpdatedText == null) return;
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke((Action)UpdateFreshnessLabel);
+                return;
+            }
+
+            bool hasQueueTime = _lastQueueSuccessUtc != DateTime.MinValue;
+            DateTime? queueTime = hasQueueTime ? _lastQueueSuccessUtc : null;
+            bool hasOnlineRows = _statusResolved && HasOnlineRows();
+
+            string text;
+            bool warning = false;
+
+            if (_manualRefreshInFlight || !_statusResolved)
+            {
+                text = "Updating…";
+            }
+            else if (_statusFetchFailed && !hasOnlineRows)
+            {
+                text = "Status update failed";
+                warning = true;
+            }
+            else if (!hasOnlineRows)
+            {
+                text = "No online servers";
+            }
+            else if (_queueRefreshFailed && !hasQueueTime)
+            {
+                text = "Queue update failed";
+                warning = true;
+            }
+            else if (_queueRefreshFailed)
+            {
+                text = $"Updated {queueTime.Value.ToLocalTime():HH:mm:ss} · retrying";
+                warning = true;
+            }
+            else if (!hasQueueTime)
+            {
+                text = "Loading queues…";
+            }
+            else
+            {
+                text = $"Updated {queueTime.Value.ToLocalTime():HH:mm:ss}";
+            }
+
+            LastUpdatedText.Text = text;
+            LastUpdatedText.Foreground = warning
+                ? (TryFindResource("SystemFillColorCautionBrush") as Brush ?? Brushes.DarkOrange)
+                : (TryFindResource("TextFillColorTertiaryBrush") as Brush ?? Brushes.Gray);
+
+            var tip = new StringBuilder();
+            tip.Append(hasQueueTime
+                ? $"Queue times: {queueTime.Value.ToLocalTime():HH:mm:ss} ({FormatAge(queueTime.Value)})"
+                : "Queue times: not loaded yet");
+            tip.Append('\n');
+            tip.Append(_lastPingRefreshUtc.HasValue
+                ? $"Latency: {_lastPingRefreshUtc.Value.ToLocalTime():HH:mm:ss} ({FormatAge(_lastPingRefreshUtc.Value)})"
+                : "Latency: waiting for the first ping");
+            if (_statusFetchFailed)
+                tip.Append("\nServer status: update failed; showing the last known values.");
+            if (_queueRefreshFailed)
+                tip.Append("\nQueue update failed; keeping the last known values while retrying.");
+            LastUpdatedText.ToolTip = tip.ToString();
+        }
+
+        private static string FormatAge(DateTime utc)
+        {
+            var age = DateTime.UtcNow - utc;
+            if (age < TimeSpan.Zero) age = TimeSpan.Zero;
+            if (age < TimeSpan.FromSeconds(10)) return "just now";
+            if (age < TimeSpan.FromMinutes(1)) return $"{(int)age.TotalSeconds}s ago";
+            if (age < TimeSpan.FromHours(1)) return $"{(int)age.TotalMinutes}m ago";
+            return $"{(int)age.TotalHours}h ago";
+        }
 
         // Region keys currently ticked in the main list. Also refreshes _savedSelection so it stays current.
         private List<string> GetCheckedRegionKeys()
@@ -328,49 +685,206 @@ namespace MakeYourChoice
                 row.IsChecked = set.Contains(row.Key);
         }
 
+        // ── Active rules / pending selection UI ─────────────────────
+
+        private void OnRegionRowPropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(RegionRow.IsChecked))
+                UpdateRulesUi();
+        }
+
+        // Clicking anywhere on a server row toggles it, not just the checkbox. Dividers are labels,
+        // and a click that lands on the checkbox itself is already handled by that control.
+        private void OnRegionRowClick(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is not FrameworkElement element ||
+                element.DataContext is not RegionRow row ||
+                row.IsDivider)
+                return;
+
+            if (IsWithinCheckBox(e.OriginalSource as DependencyObject))
+                return;
+
+            row.IsChecked = !row.IsChecked;
+            e.Handled = true;
+        }
+
+        private static bool IsWithinCheckBox(DependencyObject source)
+        {
+            for (var current = source; current != null; current = ParentOf(current))
+                if (current is CheckBox) return true;
+            return false;
+        }
+
+        private static DependencyObject ParentOf(DependencyObject node) =>
+            node is Visual || node is System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+
+        // The Apply button spells out how many rows are ticked, so it is obvious what the click
+        // will apply (and that zero rows means "clear the rules").
+        private void UpdateApplyButtonText()
+        {
+            int count = RegionRowsOnly().Count(r => r.IsChecked);
+            ApplyButton.Content = count > 0 ? $"Apply Selection ({count})" : "Apply Selection";
+        }
+
+        // Rebuild the active-rule snapshot for this launch. An absent MYC section means Default;
+        // otherwise use the persisted applied selection and fall back to reading the hosts section
+        // (older configs, or a section written by hand).
+        private void LoadActiveRules()
+        {
+            _activeRegions.Clear();
+            if (!_hosts.IsSectionActive())
+                return;
+
+            // Prefer the selection that was last applied; older configs only have SelectedRegions,
+            // which historically tracked the applied selection too.
+            var applied = _persistedAppliedSelection.Count > 0
+                ? _persistedAppliedSelection
+                : _savedSelection;
+            if (applied != null)
+            {
+                foreach (var key in applied)
+                    if (RegionCatalog.ContainsSelectableName(key))
+                        _activeRegions.Add(key);
+            }
+
+            if (_activeRegions.Count > 0)
+                return;
+
+            // Gatekeep writes one blocked ("0.0.0.0 host") or commented (allowed) line per endpoint,
+            // scoped by BlockMode. A region is allowed when the endpoint scope it uses is not blocked.
+            var blocked = _hosts.GetBlockedHostnames();
+            foreach (var region in RegionCatalog.Selectable)
+            {
+                var hosts = region.Hosts;
+                int index = _blockMode == BlockMode.OnlyPing && hosts.Length > 1 ? 1 : 0;
+                if (!blocked.Contains(hosts[index]))
+                    _activeRegions.Add(region.Name);
+            }
+        }
+
+        private void SetActiveRules(IEnumerable<string> regionKeys)
+        {
+            _activeRegions.Clear();
+            foreach (var key in regionKeys)
+                _activeRegions.Add(key);
+            UpdateRulesUi();
+        }
+
+        // Keep the header pill, the Apply button and the per-row pending highlight in sync with the
+        // rules that are currently active.
+        private void UpdateRulesUi()
+        {
+            var activeNames = RegionCatalog.SelectableNames.Where(_activeRegions.Contains).ToList();
+            var checkedNow = RegionRowsOnly()
+                .Where(r => r.IsChecked)
+                .Select(r => r.Key)
+                .ToHashSet(StringComparer.Ordinal);
+
+            // Pending = the ticked rows differ from what is actually applied on disk. Track both
+            // directions so unticking an active region also counts as an unsaved change.
+            var pendingAllowed = RegionCatalog.SelectableNames
+                .Where(n => checkedNow.Contains(n) && !_activeRegions.Contains(n))
+                .ToList();
+            var pendingRemoved = activeNames.Where(n => !checkedNow.Contains(n)).ToList();
+            bool hasPending = pendingAllowed.Count > 0 || pendingRemoved.Count > 0;
+
+            int activeCount = _activeRegions.Count;
+            RulesPillText.Text = hasPending
+                ? "Rules: Pending"
+                : activeCount > 0 ? $"Rules: Active ({activeCount})" : "Rules: Default";
+            RulesPillDot.Foreground = hasPending
+                ? Brushes.Orange
+                : activeCount > 0 ? Brushes.Green : Brushes.LightSlateGray;
+
+            var tooltip = new StringBuilder();
+            if (activeCount > 0)
+                tooltip.AppendLine("Active rules allow:").Append(string.Join("\n", activeNames));
+            else
+                tooltip.Append("No selection is applied. Windows routes the game normally.");
+
+            if (hasPending)
+            {
+                tooltip.AppendLine();
+                tooltip.AppendLine();
+                tooltip.AppendLine("Pending changes (click Apply to save):");
+                if (pendingAllowed.Count > 0)
+                    tooltip.AppendLine("Allow: " + string.Join(", ", pendingAllowed));
+                if (pendingRemoved.Count > 0)
+                    tooltip.AppendLine("Stop allowing: " + string.Join(", ", pendingRemoved));
+            }
+
+            RulesPill.ToolTip = tooltip.ToString().TrimEnd();
+
+            foreach (var row in RegionRowsOnly())
+                row.ActiveChecked = _activeRegions.Contains(row.Key);
+
+            UpdateApplyButtonText();
+        }
+
         // ── Settings ────────────────────────────────────────────────
 
         private void LoadSettings()
         {
+            // Restoring the combo raises SelectionChanged. Guard the whole load so it can't save a
+            // half-restored config (or resort) before the rest of the settings are applied.
+            _loadingSettings = true;
             try
             {
-                if (Directory.Exists(Path.GetDirectoryName(SettingsFilePath)) && File.Exists(SettingsFilePath))
+                var restoredSortMode = SortMode.Default;
+                try
                 {
-                    var yaml = File.ReadAllText(SettingsFilePath);
-                    // IgnoreUnmatchedProperties so retired keys (e.g. PollIntervalSeconds) in an older
-                    // config don't fail the whole load.
-                    var deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
-                    var settings = deserializer.Deserialize<UserSettings>(yaml);
-                    if (settings != null)
+                    if (Directory.Exists(Path.GetDirectoryName(SettingsFilePath)) && File.Exists(SettingsFilePath))
                     {
-                        _applyMode = settings.ApplyMode;
-                        // Migrate the retired hard-lock flag: it used to be a bool layered on Gatekeep and
-                        // is now the Enforced apply method. The property is gone, so read it from the raw YAML.
-                        if (_applyMode == ApplyMode.Gatekeep &&
-                            System.Text.RegularExpressions.Regex.IsMatch(
-                                yaml, @"(?im)^\s*UseHardRegionLock\s*:\s*true\s*$"))
-                            _applyMode = ApplyMode.Enforced;
-                        _blockMode = settings.BlockMode;
-                        _gamePath = settings.GamePath;
-                        _autoUpdateCheckPausedUntil = settings.AutoUpdateCheckPausedUntil;
-                        // Theme replaces the retired DarkMode checkbox: migrate an old DarkMode=true to Dark.
-                        if (!string.IsNullOrEmpty(settings.Theme) && Enum.TryParse<ThemeSetting>(settings.Theme, true, out var theme))
-                            _theme = theme;
-                        else
-                            _theme = settings.DarkMode ? ThemeSetting.Dark : ThemeSetting.System;
-                        _minimizeToTray = settings.MinimizeToTray;
-                        _notifyServerOnline = settings.NotifyServerOnline;
-                        _startWithWindows = settings.StartWithWindows;
-                        _savedSelection = settings.SelectedRegions ?? new List<string>();
+                        var yaml = File.ReadAllText(SettingsFilePath);
+                        // IgnoreUnmatchedProperties so retired keys (e.g. PollIntervalSeconds) in an older
+                        // config don't fail the whole load.
+                        var deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+                        var settings = deserializer.Deserialize<UserSettings>(yaml);
+                        if (settings != null)
+                        {
+                            _applyMode = settings.ApplyMode;
+                            // Migrate the retired hard-lock flag: it used to be a bool layered on Gatekeep and
+                            // is now the Enforced apply method. The property is gone, so read it from the raw YAML.
+                            if (_applyMode == ApplyMode.Gatekeep &&
+                                System.Text.RegularExpressions.Regex.IsMatch(
+                                    yaml, @"(?im)^\s*UseHardRegionLock\s*:\s*true\s*$"))
+                                _applyMode = ApplyMode.Enforced;
+                            _blockMode = settings.BlockMode;
+                            _gamePath = settings.GamePath;
+                            _autoUpdateCheckPausedUntil = settings.AutoUpdateCheckPausedUntil;
+                            // Theme replaces the retired DarkMode checkbox: migrate an old DarkMode=true to Dark.
+                            if (!string.IsNullOrEmpty(settings.Theme) && Enum.TryParse<ThemeSetting>(settings.Theme, true, out var theme))
+                                _theme = theme;
+                            else
+                                _theme = settings.DarkMode ? ThemeSetting.Dark : ThemeSetting.System;
+                            _minimizeToTray = settings.MinimizeToTray;
+                            _notifyServerOnline = settings.NotifyServerOnline;
+                            _startWithWindows = settings.StartWithWindows;
+                            _savedSelection = settings.SelectedRegions ?? new List<string>();
+                            _persistedAppliedSelection = settings.AppliedRegions ?? new List<string>();
+                            restoredSortMode = SortModePersistence.Parse(settings.SortMode);
+                        }
                     }
                 }
+                catch
+                {
+                    // ignore load errors
+                }
+                RestoreSelection();
+                SyncOptionsUi();
+                // BuildRegionRows() has already completed, so the rows exist and can be sorted. Set
+                // _sortMode before the combo so the restore isn't treated as a user change.
+                _sortMode = restoredSortMode;
+                CbSort.SelectedIndex = SortModePersistence.ToIndex(_sortMode);
+                ApplySort();
             }
-            catch
+            finally
             {
-                // ignore load errors
+                _loadingSettings = false;
             }
-            RestoreSelection();
-            SyncOptionsUi();
         }
 
         private void SaveSettings()
@@ -392,6 +906,8 @@ namespace MakeYourChoice
                     NotifyServerOnline = _notifyServerOnline,
                     StartWithWindows = _startWithWindows,
                     SelectedRegions = GetCheckedRegionKeys(),
+                    AppliedRegions = RegionCatalog.SelectableNames.Where(_activeRegions.Contains).ToList(),
+                    SortMode = SortModePersistence.Serialize(_sortMode),
                 };
                 var serializer = new SerializerBuilder().Build();
                 File.WriteAllText(SettingsFilePath, serializer.Serialize(settings));
@@ -568,44 +1084,13 @@ namespace MakeYourChoice
 
         // ── Firewall / hard lock helpers ────────────────────────────
 
-        // Extract the AWS region code (e.g. "us-east-2") from a GameLift hostname such as
-        // "gamelift.us-east-2.amazonaws.com" or "gamelift-ping.us-east-2.api.aws".
-        private static string AwsCodeFromHost(string host)
-        {
-            if (string.IsNullOrEmpty(host)) return null;
-            var parts = host.Split('.');
-            return parts.Length > 1 ? parts[1] : null;
-        }
-
-        private string AwsCodeForRegion(string regionKey)
-        {
-            if (_regions.TryGetValue(regionKey, out var info) && info.Hosts.Length > 0)
-                return AwsCodeFromHost(info.Hosts[0]);
-            return null;
-        }
+        private static string AwsCodeForRegion(string regionKey) =>
+            RegionCatalog.CodeForName(regionKey);
 
         // AWS region codes to firewall-block when the hard lock is on: every known region whose
         // game-server data plane should be unreachable, i.e. all regions NOT in allowedRegions.
-        private HashSet<string> ComputeHardLockBlockCodes(IEnumerable<string> allowedRegions)
-        {
-            var allowedCodes = allowedRegions
-                .Select(AwsCodeForRegion)
-                .Where(c => c != null)
-                .ToHashSet();
-
-            var blockCodes = new HashSet<string>();
-            foreach (var key in _regions.Keys)
-            {
-                var c = AwsCodeForRegion(key);
-                if (c != null && !allowedCodes.Contains(c)) blockCodes.Add(c);
-            }
-            foreach (var kv in _blockedRegions)
-            {
-                var c = AwsCodeFromHost(kv.Value.Hosts.Length > 0 ? kv.Value.Hosts[0] : null);
-                if (c != null && !allowedCodes.Contains(c)) blockCodes.Add(c);
-            }
-            return blockCodes;
-        }
+        private static HashSet<string> ComputeHardLockBlockCodes(IEnumerable<string> allowedRegions) =>
+            RegionCatalog.ComputeHardLockBlockCodes(allowedRegions);
 
         // Apply or remove the firewall hard lock to match the current toggle + allowed selection.
         private async Task<(bool ok, string message)> ReconcileHardLockAsync(IEnumerable<string> allowedRegions)
@@ -747,6 +1232,76 @@ namespace MakeYourChoice
             // the tray icon remains. Otherwise it behaves like a normal taskbar minimize.
             if (WindowState == WindowState.Minimized)
                 MinimizeToTrayIfEnabled();
+            UpdatePollingForWindowState();
+        }
+
+        private void OnWindowIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            UpdatePollingForWindowState();
+        }
+
+        // True when the window isn't on screen, either hidden to the tray or minimized to the taskbar.
+        private bool IsWindowBackgrounded => !IsVisible || WindowState == WindowState.Minimized;
+
+        // Single place that starts/stops the background loops. Called from the window's visibility
+        // and state transitions and from the tray hide/restore paths.
+        private void UpdatePollingForWindowState()
+        {
+            if (_closed || _exiting) return;
+            bool backgrounded = IsWindowBackgrounded;
+            if (backgrounded == _pollingPaused) return;
+
+            if (backgrounded) PauseBackgroundPolling();
+            else ResumeBackgroundPolling();
+        }
+
+        private void PauseBackgroundPolling()
+        {
+            _pollingPaused = true;
+            _pingTimer?.Stop();
+            _connectionTooltipTimer?.Stop();
+            // With online notifications enabled the 30-second status poll keeps running so it can
+            // detect the preferred region coming back; it never fetches queue times while paused.
+            // Otherwise there is no background work left to do.
+            if (!_notifyServerOnline)
+                _dbqTimer?.Stop();
+        }
+
+        private void ResumeBackgroundPolling()
+        {
+            _pollingPaused = false;
+            // Resuming is an explicit visibility change: start latency back at the normal interval
+            // instead of whatever backed-off cadence was active before minimizing.
+            ResetPingCadence();
+            _pingTimer?.Start();
+            _connectionTooltipTimer?.Start();
+            _dbqTimer?.Start();
+            UpdateConnectionTooltip();
+            UpdateFreshnessLabel();
+            _ = CatchUpAfterRestoreAsync();
+        }
+
+        // One immediate refresh when the window comes back. Latency and the status/queue pass both
+        // use the existing in-flight guards, so repeated show/restore events can't stack requests.
+        private async Task CatchUpAfterRestoreAsync()
+        {
+            // The initial Show() can become visible before Loaded has created the tray/timers; the
+            // Loaded handler starts those and reconciles the polling state itself.
+            if (!IsLoaded || _closed || _exiting || _pollingPaused) return;
+
+            // Latency can run alongside the status/queue cycle; it has its own in-flight guard.
+            _ = RefreshPingsAsync();
+
+            var queueAttemptBefore = _lastQueueRefreshUtc;
+            await RefreshStatusAsync(forceQueues: true);
+            if (_closed || _exiting || _pollingPaused) return;
+
+            // A status poll that was already running when we resumed may have skipped its queue
+            // step (it was paused), so make sure this catch-up still refreshes queue times.
+            if (_lastQueueRefreshUtc == queueAttemptBefore && !_queueRefreshInFlight)
+                await RefreshQueuesAsync();
+
+            UpdateFreshnessLabel();
         }
 
         // ── Connected-to (sniffer) ──────────────────────────────────
@@ -772,7 +1327,7 @@ namespace MakeYourChoice
                 }
                 else
                 {
-                    var blockedHosts = GetBlockedHostnamesFromHostsSection();
+                    var blockedHosts = _hosts.GetBlockedHostnames();
                     var isBlocked = IsRegionBlockedByHosts(regionName, blockedHosts);
                     dotBrush = isBlocked ? Brushes.Red : Brushes.Green;
                 }
@@ -856,59 +1411,136 @@ namespace MakeYourChoice
 
         private void StartPingTimer()
         {
-            var pinger = new Ping();
-            _pingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            _pingTimer.Tick += async (_, __) =>
+            _pingIntervalSeconds = PingNormalSeconds;
+            _pingStablePasses = 0;
+            _pingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(PingNormalSeconds) };
+            _pingTimer.Tick += async (_, __) => await RefreshPingsAsync();
+            _pingTimer.Start();
+        }
+
+        // Latency cadence helpers. The first passes stay at the fast interval; only after several
+        // consecutive stable passes does the timer relax one step (15 -> 30 -> 45 -> 60).
+        private void ResetPingCadence()
+        {
+            _pingIntervalSeconds = PingNormalSeconds;
+            _pingStablePasses = 0;
+            ApplyPingInterval();
+        }
+
+        private void RecordStablePingPass()
+        {
+            if (_pingIntervalSeconds >= PingMaxSeconds) return;
+            _pingStablePasses++;
+            if (_pingStablePasses < PingStablePassesBeforeBackoff) return;
+            _pingStablePasses = 0;
+            _pingIntervalSeconds = Math.Min(PingMaxSeconds, _pingIntervalSeconds + PingBackoffStepSeconds);
+            ApplyPingInterval();
+        }
+
+        private void ApplyPingInterval()
+        {
+            if (_pingTimer != null)
+                _pingTimer.Interval = TimeSpan.FromSeconds(_pingIntervalSeconds);
+        }
+
+        // Status resolution normally runs on the UI thread, but the sniffer can mark a live
+        // connection from a worker; marshal the cadence reset to the timer's thread there.
+        private void RequestPingCadenceReset()
+        {
+            if (_closed) return;
+            if (Dispatcher.CheckAccess())
             {
-                // Collect ping results for all regions
-                var results = new Dictionary<string, long>();
-                foreach (var row in RegionRowsOnly())
+                ResetPingCadence();
+                return;
+            }
+            try { Dispatcher.BeginInvoke((Action)ResetPingCadence); }
+            catch { /* window is going away */ }
+        }
+
+        // One latency/status paint pass, shared by the adaptive timer and the manual refresh button.
+        // The in-flight guard keeps a slow pass from overlapping the next tick or a manual click, and
+        // pauses stop new passes without clearing the guard while one is still running.
+        private async Task RefreshPingsAsync()
+        {
+            if (_pingRefreshInFlight || _closed || _pollingPaused) return;
+            _pingRefreshInFlight = true;
+            try
+            {
+                // Snapshot the rows: the probes run concurrently and a sort (from the dropdown or
+                // a background queue refresh) can reorder _rows meanwhile.
+                var rows = RegionRowsOnly().ToList();
+
+                // Probe regions in parallel with a bound instead of waiting out one 2-second
+                // timeout after another. A single dead host no longer delays every other cell.
+                using var gate = new SemaphoreSlim(PingMaxConcurrency);
+                var probes = rows.Select(async row =>
                 {
-                    long ms;
+                    await gate.WaitAsync();
                     try
                     {
-                        var hosts = _regions[row.Key].Hosts;
+                        using var pinger = new Ping();
+                        var hosts = RegionCatalog.GetByName(row.Key).Hosts;
                         var reply = await pinger.SendPingAsync(hosts[0], 2000);
-                        ms = reply.Status == IPStatus.Success ? reply.RoundtripTime : -1;
+                        return (row.Key, Ms: reply.Status == IPStatus.Success ? reply.RoundtripTime : -1L);
                     }
                     catch
                     {
-                        ms = -1;
+                        return (row.Key, Ms: -1L);
                     }
-                    results[row.Key] = ms;
-                }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                }).ToList();
+
+                var results = new Dictionary<string, long>();
+                foreach (var (key, ms) in await Task.WhenAll(probes))
+                    results[key] = ms;
 
                 if (_closed) return;
 
-                var blockedHosts = GetBlockedHostnamesFromHostsSection();
-                foreach (var row in RegionRowsOnly())
+                var blockedHosts = _hosts.GetBlockedHostnames();
+                bool stable = true;
+                foreach (var row in rows)
                 {
                     var ms = results[row.Key];
-                    if (IsRegionBlockedByHosts(row.Key, blockedHosts))
-                    {
-                        row.LatencyText = "disconnected";
-                        row.LatencyBrush = Brushes.Gray;
-                    }
-                    else
-                    {
-                        row.LatencyText = ms >= 0 ? $"{ms} ms" : "disconnected";
-                        row.LatencyBrush = GetBrushForLatency(ms);
-                    }
+                    bool blocked = IsRegionBlockedByHosts(row.Key, blockedHosts);
+                    if (!blocked && ms < 0) stable = false;
 
-                    // Status column: real online/offline for every server, sourced from Dead
-                    // by Queue plus recent live connections (resolved in _dbqOnline).
-                    var code = AwsCodeForRegion(row.Key);
-                    bool? online = (code != null && _dbqOnline.TryGetValue(code, out var on))
-                        ? on : (bool?)null;
-                    row.StatusText = online == true ? "Online"
-                                   : online == false ? "Offline"
-                                   : "Unknown";
-                    row.StatusBrush = online == true ? Brushes.MediumSeaGreen
-                                    : online == false ? Brushes.Crimson
-                                    : Brushes.Gray;
+                    var latencyText = blocked || ms < 0 ? "disconnected" : $"{ms} ms";
+                    if (!string.Equals(row.LatencyText, latencyText, StringComparison.Ordinal))
+                        row.LatencyText = latencyText;
+
+                    var latencyBrush = blocked ? Brushes.Gray : GetBrushForLatency(ms);
+                    if (!ReferenceEquals(row.LatencyBrush, latencyBrush))
+                        row.LatencyBrush = latencyBrush;
                 }
-            };
-            _pingTimer.Start();
+
+                // One batched pass updates the status column, queue gating and sort. It also picks
+                // up any live-connection status change without a separate repaint.
+                ApplyRowDisplay();
+
+                _lastPingRefreshUtc = DateTime.UtcNow;
+                UpdateFreshnessLabel();
+
+                if (!_pollingPaused)
+                {
+                    // Stable passes relax the cadence only after the threshold; any unresponsive
+                    // region snaps it back to the fast interval so the next retry is prompt.
+                    if (stable) RecordStablePingPass();
+                    else ResetPingCadence();
+                }
+            }
+            catch
+            {
+                // Best effort: a transient network/UI failure must not kill the ping loop, but it
+                // also shouldn't leave the next retry at a backed-off interval.
+                ResetPingCadence();
+            }
+            finally
+            {
+                _pingRefreshInFlight = false;
+            }
         }
 
         private static Brush GetBrushForLatency(long ms)
@@ -920,155 +1552,18 @@ namespace MakeYourChoice
             return Brushes.MediumVioletRed;
         }
 
-        private string GetGroupName(string region)
-        {
-            if (region.StartsWith("Europe")) return "Europe";
-            if (region.StartsWith("US") || region.StartsWith("Canada") || region.StartsWith("South America"))
-                return "Americas";
-            if (region.Contains("Sydney")) return "Oceania";
-            if (region.Contains("China")) return "China";
-            return "Asia";
-        }
-
         // ── Hosts file helpers ──────────────────────────────────────
 
-        private List<string> GetAllManagedHostnames()
-        {
-            var hostnames = new HashSet<string>();
-            foreach (var region in _regions.Values)
-                foreach (var host in region.Hosts)
-                    hostnames.Add(host.ToLowerInvariant());
-            foreach (var region in _blockedRegions.Values)
-                foreach (var host in region.Hosts)
-                    hostnames.Add(host.ToLowerInvariant());
-            return hostnames.ToList();
-        }
+        private static List<string> GetAllManagedHostnames() => RegionCatalog.AllManagedHostnames();
 
-        private HashSet<string> GetBlockedHostnamesFromHostsSection()
-        {
-            var blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                var hostsContent = File.ReadAllText(HostsPath);
-                var normalized = hostsContent.Replace("\r\n", "\n").Replace("\r", "\n");
-                var firstMarker = normalized.IndexOf(SectionMarker, StringComparison.Ordinal);
-                if (firstMarker < 0) return blocked;
-                var secondMarker = normalized.IndexOf(SectionMarker, firstMarker + SectionMarker.Length, StringComparison.Ordinal);
-                if (secondMarker < 0) return blocked;
-
-                var inner = normalized.Substring(firstMarker + SectionMarker.Length, secondMarker - (firstMarker + SectionMarker.Length));
-                foreach (var rawLine in inner.Split('\n'))
-                {
-                    var line = rawLine.Trim();
-                    if (string.IsNullOrEmpty(line) || line.StartsWith("#", StringComparison.Ordinal))
-                        continue;
-
-                    var parts = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                    if (parts.Length < 2) continue;
-                    if (!string.Equals(parts[0], "0.0.0.0", StringComparison.Ordinal)) continue;
-
-                    for (int i = 1; i < parts.Length; i++)
-                        blocked.Add(parts[i].ToLowerInvariant());
-                }
-            }
-            catch
-            {
-                // Ignore read errors
-            }
-
-            return blocked;
-        }
-
-        private bool IsRegionBlockedByHosts(string regionKey, HashSet<string> blockedHosts)
-        {
-            if (blockedHosts.Count == 0) return false;
-
-            if (_regions.TryGetValue(regionKey, out var info))
-                return info.Hosts.Any(h => blockedHosts.Contains(h.ToLowerInvariant()));
-
-            if (_blockedRegions.TryGetValue(regionKey, out var blockedInfo))
-                return blockedInfo.Hosts.Any(h => blockedHosts.Contains(h.ToLowerInvariant()));
-
-            return false;
-        }
-
-        private List<string> DetectConflictingEntries()
-        {
-            var conflicts = new List<string>();
-            var managedHosts = GetAllManagedHostnames();
-
-            try
-            {
-                string hostsContent = File.ReadAllText(HostsPath);
-                string normalized = hostsContent.Replace("\r\n", "\n").Replace("\r", "\n");
-
-                // Find the section markers
-                int firstMarker = normalized.IndexOf(SectionMarker, StringComparison.Ordinal);
-                int secondMarker = firstMarker >= 0
-                    ? normalized.IndexOf(SectionMarker, firstMarker + SectionMarker.Length, StringComparison.Ordinal)
-                    : -1;
-
-                // Get content outside markers
-                string outsideContent;
-                if (firstMarker >= 0 && secondMarker >= 0)
-                {
-                    int afterSecond = secondMarker + SectionMarker.Length;
-                    outsideContent = normalized.Substring(0, firstMarker) +
-                                   (afterSecond < normalized.Length ? normalized.Substring(afterSecond) : "");
-                }
-                else if (firstMarker >= 0)
-                {
-                    outsideContent = normalized.Substring(0, firstMarker);
-                }
-                else
-                {
-                    outsideContent = normalized;
-                }
-
-                // Parse lines and check for conflicts
-                foreach (var line in outsideContent.Split('\n'))
-                {
-                    var trimmed = line.Trim();
-
-                    if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith("#"))
-                        continue;
-
-                    var parts = trimmed.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                    if (parts.Length >= 2)
-                    {
-                        var hostname = parts[1].ToLowerInvariant();
-                        if (managedHosts.Contains(hostname) && !conflicts.Contains(trimmed))
-                            conflicts.Add(trimmed);
-                    }
-                }
-            }
-            catch
-            {
-                // If we can't read the file, no conflicts detected
-            }
-
-            return conflicts;
-        }
+        private static bool IsRegionBlockedByHosts(string regionKey, HashSet<string> blockedHosts) =>
+            RegionCatalog.IsBlockedByHosts(regionKey, blockedHosts);
 
         private void ClearConflictingEntries(List<string> conflicts)
         {
             try
             {
-                string hostsContent = File.ReadAllText(HostsPath);
-                string normalized = hostsContent.Replace("\r\n", "\n").Replace("\r", "\n");
-
-                var lines = normalized.Split('\n').ToList();
-                var conflictSet = new HashSet<string>(conflicts.Select(c => c.Trim()));
-
-                for (int i = lines.Count - 1; i >= 0; i--)
-                {
-                    if (conflictSet.Contains(lines[i].Trim()))
-                        lines.RemoveAt(i);
-                }
-
-                string cleaned = string.Join("\n", lines).Replace("\n", "\r\n");
-                File.Copy(HostsPath, HostsPath + ".bak", true);
-                File.WriteAllText(HostsPath, cleaned);
+                _hosts.RemoveLines(conflicts);
             }
             catch (Exception ex)
             {
@@ -1083,7 +1578,40 @@ namespace MakeYourChoice
 
         // ── Apply / revert ──────────────────────────────────────────
 
+        // One hosts/firewall mutation at a time. The flag is set synchronously before the first
+        // await, so a double-click or a click landing during the firewall pass is ignored.
+        private bool TryBeginApply()
+        {
+            if (_applyInFlight) return false;
+            _applyInFlight = true;
+            ApplyButton.IsEnabled = false;
+            RevertButton.IsEnabled = false;
+            return true;
+        }
+
+        private void EndApply()
+        {
+            _applyInFlight = false;
+            if (_closed) return;
+            ApplyButton.IsEnabled = true;
+            RevertButton.IsEnabled = true;
+            UpdateRulesUi();
+        }
+
         private async void OnApply(object sender, RoutedEventArgs e)
+        {
+            if (!TryBeginApply()) return;
+            try
+            {
+                await ApplySelectionAsync();
+            }
+            finally
+            {
+                EndApply();
+            }
+        }
+
+        private async Task ApplySelectionAsync()
         {
             // Enforced mode scopes its firewall rules to the DBD executables, so it cannot run without
             // knowing where the game is. Check BEFORE touching anything: otherwise we'd rewrite the
@@ -1091,7 +1619,7 @@ namespace MakeYourChoice
             if (!EnsureHardLockCanBeScoped()) return;
 
             // Check for conflicting entries before proceeding
-            var conflicts = DetectConflictingEntries();
+            var conflicts = _hosts.FindConflicts(GetAllManagedHostnames());
             if (conflicts.Count > 0)
             {
                 if (!Dialogs.ShowConflictDialog(this, out var clearConflicts))
@@ -1126,7 +1654,7 @@ namespace MakeYourChoice
                 }
 
                 var regionKey = selectedRows[0].Key;
-                var hosts = _regions[regionKey].Hosts;
+                var hosts = RegionCatalog.GetByName(regionKey).Hosts;
                 var serviceHost = hosts[0];
                 var pingHost = hosts.Length > 1 ? hosts[1] : hosts[0];
 
@@ -1154,7 +1682,9 @@ namespace MakeYourChoice
 
                 try
                 {
-                    File.Copy(HostsPath, HostsPath + ".bak", true);
+                    // Explicit backup (not best-effort): a failed copy aborts the apply before the
+                    // hosts file is touched, same as before the extraction.
+                    _hosts.Backup();
 
                     var sb = new StringBuilder();
                     sb.AppendLine("# Edited by Make Your Choice (DbD Server Selector)");
@@ -1162,9 +1692,9 @@ namespace MakeYourChoice
                     sb.AppendLine($"# Need help? Discord: {DiscordUrl}");
                     sb.AppendLine();
 
-                    foreach (var kv in _regions)
+                    foreach (var region in RegionCatalog.Selectable)
                     {
-                        foreach (var h in kv.Value.Hosts)
+                        foreach (var h in region.Hosts)
                         {
                             bool isPing = h.Contains("ping", StringComparison.OrdinalIgnoreCase);
                             var ip = isPing ? pingIp : svcIp;
@@ -1173,15 +1703,17 @@ namespace MakeYourChoice
                         sb.AppendLine();
                     }
 
-                    foreach (var kv in _blockedRegions)
+                    foreach (var region in RegionCatalog.AlwaysBlocked)
                     {
-                        foreach (var h in kv.Value.Hosts)
+                        foreach (var h in region.Hosts)
                             sb.AppendLine($"0.0.0.0 {h}");
                         sb.AppendLine();
                     }
 
-                    WriteWrappedHostsSection(sb.ToString());
+                    _hosts.WriteSection(sb.ToString());
                     FlushDns();
+                    SetActiveRules(new[] { regionKey });
+                    SaveSettings();
                     MessageBox.Show(this,
                         "The hosts file was updated successfully (Universal Redirect).\n\nPlease restart the game in order for changes to take effect.",
                         "Success",
@@ -1216,7 +1748,7 @@ namespace MakeYourChoice
 
             try
             {
-                File.Copy(HostsPath, HostsPath + ".bak", true);
+                _hosts.Backup();
 
                 var allowedSet = new HashSet<string>(selectedRegions);
 
@@ -1229,7 +1761,7 @@ namespace MakeYourChoice
                 foreach (var row in RegionRowsOnly())
                 {
                     bool allow = allowedSet.Contains(row.Key);
-                    foreach (var h in _regions[row.Key].Hosts)
+                    foreach (var h in RegionCatalog.GetByName(row.Key).Hosts)
                     {
                         bool isPing = h.Contains("ping", StringComparison.OrdinalIgnoreCase);
                         bool include = _blockMode == BlockMode.Both
@@ -1243,15 +1775,16 @@ namespace MakeYourChoice
                     sb.AppendLine();
                 }
 
-                foreach (var kv in _blockedRegions)
+                foreach (var region in RegionCatalog.AlwaysBlocked)
                 {
-                    foreach (var h in kv.Value.Hosts)
+                    foreach (var h in region.Hosts)
                         sb.AppendLine($"0.0.0.0 {h}");
                     sb.AppendLine();
                 }
 
-                WriteWrappedHostsSection(sb.ToString());
+                _hosts.WriteSection(sb.ToString());
                 FlushDns();
+                SetActiveRules(selectedRegions);
 
                 // Persist the ticked selection so it's repopulated next launch (matching any
                 // firewall rules we're about to apply).
@@ -1312,9 +1845,10 @@ namespace MakeYourChoice
         {
             try
             {
-                try { File.Copy(HostsPath, HostsPath + ".bak", true); } catch { /* ignore backup */ }
-                WriteWrappedHostsSection(string.Empty);
+                // WriteSection takes the best-effort .bak backup itself, right before the write.
+                _hosts.WriteSection(string.Empty);
                 FlushDns();
+                SetActiveRules(Array.Empty<string>());
                 await Task.Run(() => FirewallManager.RemoveLock());
                 SaveSettings();
                 if (showMessage)
@@ -1340,6 +1874,19 @@ namespace MakeYourChoice
         // having to click Apply or Revert.
         private async Task ReapplyGatekeepSilentlyAsync()
         {
+            if (!TryBeginApply()) return;
+            try
+            {
+                await ReapplyGatekeepSilentlyCoreAsync();
+            }
+            finally
+            {
+                EndApply();
+            }
+        }
+
+        private async Task ReapplyGatekeepSilentlyCoreAsync()
+        {
             var selectedRegions = RegionRowsOnly().Where(r => r.IsChecked).Select(r => r.Key).ToList();
             if (selectedRegions.Count == 0)
             {
@@ -1359,7 +1906,7 @@ namespace MakeYourChoice
                 foreach (var row in RegionRowsOnly())
                 {
                     bool allow = allowedSet.Contains(row.Key);
-                    foreach (var h in _regions[row.Key].Hosts)
+                    foreach (var h in RegionCatalog.GetByName(row.Key).Hosts)
                     {
                         bool isPing = h.Contains("ping", StringComparison.OrdinalIgnoreCase);
                         bool include = _blockMode == BlockMode.Both
@@ -1370,35 +1917,34 @@ namespace MakeYourChoice
                     }
                     sb.AppendLine();
                 }
-                foreach (var kv in _blockedRegions)
+                foreach (var region in RegionCatalog.AlwaysBlocked)
                 {
-                    foreach (var h in kv.Value.Hosts) sb.AppendLine($"0.0.0.0 {h}");
+                    foreach (var h in region.Hosts) sb.AppendLine($"0.0.0.0 {h}");
                     sb.AppendLine();
                 }
-                WriteWrappedHostsSection(sb.ToString());
+                _hosts.WriteSection(sb.ToString());
                 FlushDns();
+                SetActiveRules(selectedRegions);
                 SaveSettings();
                 await ReconcileHardLockAsync(allowedSet); // applies or removes the firewall to match
             }
             catch { /* best-effort; manual Apply surfaces any errors */ }
         }
 
-        // True if the hosts file currently has an active Make Your Choice region section.
-        private bool IsHostsSectionActive()
+        private async void OnRevert(object sender, RoutedEventArgs e)
         {
+            if (!TryBeginApply()) return;
             try
             {
-                var text = File.ReadAllText(HostsPath);
-                int first = text.IndexOf(SectionMarker, StringComparison.Ordinal);
-                int last = first >= 0 ? text.IndexOf(SectionMarker, first + SectionMarker.Length, StringComparison.Ordinal) : -1;
-                if (first < 0 || last < 0) return false;
-                var inner = text.Substring(first + SectionMarker.Length, last - first - SectionMarker.Length);
-                return inner.Contains("amazonaws") || inner.Contains("api.aws");
+                await RevertSelectionAsync();
             }
-            catch { return false; }
+            finally
+            {
+                EndApply();
+            }
         }
 
-        private async void OnRevert(object sender, RoutedEventArgs e)
+        private async Task RevertSelectionAsync()
         {
             // Untick every region in the UI so the list matches the cleared backend.
             foreach (var row in RegionRowsOnly())
@@ -1407,49 +1953,6 @@ namespace MakeYourChoice
             // Clear both backends (hosts entries AND any firewall hard lock) and persist the now-empty
             // selection so it doesn't repopulate next launch.
             await ClearAllRestrictionsAsync(true);
-        }
-
-        // Helper to write/update the wrapped hosts section (between SectionMarker lines)
-        private void WriteWrappedHostsSection(string innerContent)
-        {
-            // Ensure Windows CRLF when writing
-            string NormalizeToLf(string s) => s.Replace("\r\n", "\n").Replace("\r", "\n");
-
-            // Read current hosts (or empty if missing)
-            string original = string.Empty;
-            try { original = File.ReadAllText(HostsPath); } catch { /* ignore */ }
-
-            string lf = NormalizeToLf(original);
-            int first = lf.IndexOf(SectionMarker, StringComparison.Ordinal);
-            int last = first >= 0 ? lf.IndexOf(SectionMarker, first + SectionMarker.Length, StringComparison.Ordinal) : -1;
-
-            // Build the new wrapped block (marker, content, marker) using LF first
-            string innerLf = NormalizeToLf(innerContent ?? string.Empty);
-            if (innerLf.Length > 0 && !innerLf.EndsWith("\n")) innerLf += "\n";
-            string wrapped = SectionMarker + "\n" + innerLf + SectionMarker + "\n";
-
-            string newLf;
-            if (first >= 0 && last >= 0)
-            {
-                // Replace everything from first marker through the second marker
-                int afterLast = last + SectionMarker.Length;
-                newLf = lf.Substring(0, first) + wrapped + lf.Substring(afterLast);
-            }
-            else if (first >= 0 && last < 0)
-            {
-                // Corrupt/partial state: one marker only. Replace from that marker to end with a clean wrapped block.
-                newLf = lf.Substring(0, first) + wrapped;
-            }
-            else
-            {
-                // No markers present: append two blank lines, then our wrapped block
-                string suffix = (lf.EndsWith("\n") ? "\n" : "\n") + "\n" + wrapped; // ensures at least two newlines before the marker
-                newLf = lf + suffix;
-            }
-
-            // Backup and write
-            try { File.Copy(HostsPath, HostsPath + ".bak", true); } catch { /* ignore */ }
-            File.WriteAllText(HostsPath, newLf.Replace("\n", "\r\n"));
         }
 
         internal static void OpenUrl(string url)
@@ -1643,12 +2146,16 @@ namespace MakeYourChoice
 
             if (Developer == null)
             {
-                // Always notify if identity fetch failed, even if silent
-                MessageBox.Show(this,
-                    "Unable to check for updates.\n\nThe application was unable to fetch the git identity and therefore couldn't determine the repository URL.\n\nThis may be due to network issues or GitHub API issues.\nAn update to fix this issue has most likely been released, please check manually by joining the Discord server or doing a web search.",
-                    "Check For Updates",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                // A silent startup check must stay silent when GitHub is unreachable or
+                // rate-limited. The manual button still surfaces the failure.
+                if (!silent)
+                {
+                    MessageBox.Show(this,
+                        "Unable to check for updates.\n\nThe application was unable to fetch the git identity and therefore couldn't determine the repository URL.\n\nThis may be due to network issues or GitHub API issues.\nAn update to fix this issue has most likely been released, please check manually by joining the Discord server or doing a web search.",
+                        "Check For Updates",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
                 return;
             }
 
@@ -1734,9 +2241,6 @@ namespace MakeYourChoice
 
             try
             {
-                // Backup current hosts
-                try { File.Copy(HostsPath, HostsPath + ".bak", true); } catch { /* ignore backup errors */ }
-
                 // Default Windows hosts file content (CRLF endings)
                 var defaultHosts =
                     "# Copyright (c) 1993-2009 Microsoft Corp.\r\n" +
@@ -1761,7 +2265,9 @@ namespace MakeYourChoice
                     "#       127.0.0.1       localhost\r\n" +
                     "#       ::1             localhost\r\n";
 
-                File.WriteAllText(HostsPath, defaultHosts);
+                // WriteAllText backs up first (best effort) and then replaces the whole file.
+                _hosts.WriteAllText(defaultHosts);
+                SetActiveRules(Array.Empty<string>());
 
                 // Reverting to default also clears the firewall rules; drop Enforced back to Gatekeep.
                 FirewallManager.RemoveLock();
@@ -1927,7 +2433,7 @@ namespace MakeYourChoice
             // Keep the backend in sync with the UI on demand: if a gatekeep-based selection is
             // already applied and the firewall rules changed, re-apply now so the hosts entries and
             // firewall rules match — no need to click Apply or Revert to Default.
-            if (_applyMode != ApplyMode.UniversalRedirect && hardLockChanged && IsHostsSectionActive())
+            if (_applyMode != ApplyMode.UniversalRedirect && hardLockChanged && _hosts.IsSectionActive())
                 _ = ReapplyGatekeepSilentlyAsync();
             else if (hardLockTurnedOff)
                 FirewallManager.RemoveLock();

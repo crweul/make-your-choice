@@ -4,14 +4,15 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:local="clr-namespace:MakeYourChoice"
                  Title="Make Your Choice"
-                 Width="700" Height="680" ResizeMode="CanMinimize"
-                 MinWidth="700" MaxWidth="700" MinHeight="680" MaxHeight="680"
+                 Width="860" Height="680" ResizeMode="CanMinimize"
+                 MinWidth="860" MaxWidth="860" MinHeight="680" MaxHeight="680"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  Closing="OnWindowClosing"
-                 StateChanged="OnWindowStateChanged">
+                 StateChanged="OnWindowStateChanged"
+                 IsVisibleChanged="OnWindowIsVisibleChanged">
 
     <ui:FluentWindow.Resources>
         <!-- Brand buttons (Ko-fi / GitHub), same corner radius as the standard buttons -->
@@ -77,11 +78,13 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
+                <!-- Segoe Fluent Icons ships with Windows 11 only; Segoe MDL2 Assets is the
+                     Windows 10 fallback and contains all glyphs used by this window. -->
                 <StackPanel Grid.Row="0">
                     <ui:Button x:Name="NavServers" Appearance="Primary" Click="OnNavServers" Margin="0,0,0,8"
                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                         <StackPanel>
-                            <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons" FontSize="20"
+                            <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
                                        HorizontalAlignment="Center" />
                             <TextBlock Text="Servers" Margin="0,4,0,0" HorizontalAlignment="Center" />
                         </StackPanel>
@@ -89,7 +92,7 @@
                     <ui:Button x:Name="NavMisc" Appearance="Secondary" Click="OnNavMisc" Margin="0,0,0,8"
                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                         <StackPanel>
-                            <TextBlock Text="&#xE712;" FontFamily="Segoe Fluent Icons" FontSize="20"
+                            <TextBlock Text="&#xE712;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
                                        HorizontalAlignment="Center" />
                             <TextBlock Text="Misc" Margin="0,4,0,0" HorizontalAlignment="Center" />
                         </StackPanel>
@@ -97,7 +100,7 @@
                     <ui:Button x:Name="NavOptions" Appearance="Secondary" Click="OnNavOptions"
                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                         <StackPanel>
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons" FontSize="20"
+                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
                                        HorizontalAlignment="Center" />
                             <TextBlock Text="Options" Margin="0,4,0,0" HorizontalAlignment="Center" />
                         </StackPanel>
@@ -149,7 +152,7 @@
                                Margin="0,10,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                ToolTip="A new version is available!">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center" />
+                            <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" />
                             <TextBlock Text="Update" Margin="8,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </ui:Button>
@@ -168,42 +171,95 @@
                  The whole row also drags the window manually: WPF-UI's caption drag stops working
                  once ResizeMode locks the window. -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="OnTitleBarDrag">
-                <ui:TitleBar x:Name="AppTitleBar" Title="" ShowMaximize="False" Height="50"
+                <ui:TitleBar x:Name="AppTitleBar" Title="" ShowMaximize="False" Height="48"
                              Background="{DynamicResource LayerFillColorDefaultBrush}">
                     <ui:TitleBar.Resources>
                         <!-- Full-height caption buttons, same approach as Aero Cut -->
                         <Style TargetType="{x:Type ui:TitleBarButton}"
                                BasedOn="{StaticResource {x:Type ui:TitleBarButton}}">
                             <Setter Property="Width" Value="46" />
-                            <Setter Property="Height" Value="50" />
+                            <Setter Property="Height" Value="48" />
                             <Setter Property="VerticalAlignment" Value="Stretch" />
                         </Style>
                     </ui:TitleBar.Resources>
                 </ui:TitleBar>
-                <Border CornerRadius="4" Padding="10,5" Margin="14,0,0,0"
-                        HorizontalAlignment="Left" VerticalAlignment="Center"
-                        Background="{DynamicResource ControlFillColorDefaultBrush}"
-                        BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="ConnectionDot" Text="⬤" FontSize="10" VerticalAlignment="Center"
-                                   Foreground="LightSlateGray" Margin="0,1,7,0" />
-                        <TextBlock Text="Connected to: " FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ConnectedValue" Text="Waiting for match…" FontStyle="Italic"
-                                   VerticalAlignment="Center" MaxWidth="240"
-                                   TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Border>
+                <StackPanel Orientation="Horizontal" Margin="14,0,0,0"
+                            HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Border CornerRadius="4" Padding="10,5" VerticalAlignment="Center"
+                            Background="{DynamicResource ControlFillColorDefaultBrush}"
+                            BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ConnectionDot" Text="⬤" FontSize="10" VerticalAlignment="Center"
+                                       Foreground="LightSlateGray" Margin="0,1,7,0" />
+                            <TextBlock Text="Connected to: " FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ConnectedValue" Text="Waiting for match…" FontStyle="Italic"
+                                       VerticalAlignment="Center" MaxWidth="240"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                    <!-- Active rules summary: Default (nothing applied) or Active (N regions allowed). -->
+                    <Border x:Name="RulesPill" CornerRadius="4" Padding="10,5" Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource ControlFillColorDefaultBrush}"
+                            BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="RulesPillDot" Text="⬤" FontSize="10" VerticalAlignment="Center"
+                                       Foreground="LightSlateGray" Margin="0,1,7,0" />
+                            <TextBlock x:Name="RulesPillText" Text="Rules: Default" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Grid>
 
             <!-- ── Servers tab ─────────────────────────────────────── -->
-            <Grid x:Name="ServersPanel" Grid.Row="1" Margin="16,8,16,16">
+            <Grid x:Name="ServersPanel" Grid.Row="1" Margin="16,6,16,10">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Border Grid.Row="0" CornerRadius="8"
+                <!-- Manual refresh + freshness on the left; sorting stays right. One row keeps the
+                     header compact, and sorting applies inside each group so the headers stay put. -->
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:Button x:Name="RefreshButton" Grid.Column="0" Appearance="Transparent"
+                                   Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="0"
+                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                   Click="OnRefreshNow"
+                                   ToolTip="Refresh server status, latency and queue times now">
+                            <TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" />
+                        </ui:Button>
+                        <TextBlock x:Name="LastUpdatedText" Grid.Column="1" Text="Updated —"
+                                   Margin="6,0,8,0" VerticalAlignment="Center" FontSize="12"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   ToolTip="Waiting for the first update." />
+                    </Grid>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Sort by" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ComboBox x:Name="CbSort" MinWidth="150" SelectionChanged="OnSortChanged"
+                                  ToolTip="Sort servers within each region group. Default keeps the original order.">
+                            <ComboBoxItem Content="Default" />
+                            <ComboBoxItem Content="Killer Queue" />
+                            <ComboBoxItem Content="Survivor Queue" />
+                            <ComboBoxItem Content="Ping" />
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="1" CornerRadius="8"
                         Background="{DynamicResource ControlFillColorDefaultBrush}"
                         BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                     <Grid>
@@ -211,50 +267,160 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Grid Grid.Row="0" Margin="14,10,14,8">
+                        <Grid Grid.Row="0" Margin="14,6,14,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="110" />
-                                <ColumnDefinition Width="95" />
+                                <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="100" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Server" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <TextBlock Grid.Column="1" Text="Latency" FontWeight="SemiBold"
+                            <TextBlock Grid.Column="1" Text="Killer" FontWeight="SemiBold"
+                                       Margin="10,0,10,0" TextAlignment="Right" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <TextBlock Grid.Column="2" Text="Status" FontWeight="SemiBold"
+                            <TextBlock Grid.Column="2" Text="Survivor" FontWeight="SemiBold"
+                                       Margin="10,0,10,0" TextAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Grid.Column="3" Text="Latency" FontWeight="SemiBold"
+                                       Margin="10,0,10,0" TextAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Grid.Column="4" Text="Status" FontWeight="SemiBold"
+                                       Margin="10,0,0,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </Grid>
                         <Border Grid.Row="0" Height="1" VerticalAlignment="Bottom"
                                 Background="{DynamicResource CardStrokeColorDefaultBrush}" />
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,4,0,4">
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,2,0,2">
                             <ItemsControl x:Name="RegionList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:RegionRow}">
-                                        <Grid Margin="14,0,14,0">
-                                            <!-- group divider -->
-                                            <TextBlock x:Name="DividerRow" Text="{Binding Display}"
-                                                       FontWeight="Bold" Foreground="LightSlateGray"
-                                                       Margin="0,8,0,4" Visibility="Collapsed" />
-                                            <!-- region row -->
-                                            <Grid x:Name="RegionRowGrid">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="110" />
-                                                    <ColumnDefinition Width="95" />
-                                                </Grid.ColumnDefinitions>
-                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                          Content="{Binding Display}"
-                                                          Margin="0,1,0,1" MinHeight="0" Padding="8,0,0,0" />
-                                                <TextBlock Grid.Column="1" Text="{Binding LatencyText}" FontStyle="Italic"
-                                                           Foreground="{Binding LatencyBrush}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="2" Text="{Binding StatusText}"
-                                                           Foreground="{Binding StatusBrush}" VerticalAlignment="Center" />
+                                        <Border x:Name="RowHover" Margin="14,0,14,0" CornerRadius="4"
+                                                SnapsToDevicePixels="True"
+                                                MouseLeftButtonUp="OnRegionRowClick">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                                        </Trigger>
+                                                        <!-- Checked state differs from the applied rules: tint the row. -->
+                                                        <DataTrigger Binding="{Binding IsPendingChange}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                                        </DataTrigger>
+                                                        <!-- Dividers are group labels, not selectable rows. -->
+                                                        <DataTrigger Binding="{Binding IsDivider}" Value="True">
+                                                            <Setter Property="Background" Value="Transparent" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <!-- Accent stripe marking a row whose pending tick differs from the active rules. -->
+                                                <Border x:Name="PendingBar" Width="3" CornerRadius="1.5"
+                                                        HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                                        Margin="-8,2,0,2" Visibility="Collapsed"
+                                                        Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                <!-- group divider -->
+                                                <TextBlock x:Name="DividerRow" Text="{Binding Display}"
+                                                           FontWeight="Bold" Foreground="LightSlateGray"
+                                                           Margin="0,6,0,2" Visibility="Collapsed" />
+                                                <!-- region row -->
+                                                <Grid x:Name="RegionRowGrid">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="100" />
+                                                        <ColumnDefinition Width="100" />
+                                                        <ColumnDefinition Width="100" />
+                                                        <ColumnDefinition Width="100" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox x:Name="RegionCheckBox" Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                              Content="{Binding Display}"
+                                                              VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                                              Margin="0,1,0,1" MinHeight="0" Padding="8,0,0,0" />
+                                                    <TextBlock x:Name="KillerCell" Grid.Column="1" Text="{Binding KillerQueueText}"
+                                                               Margin="10,0,10,0" TextAlignment="Right" VerticalAlignment="Center"
+                                                               Typography.NumeralAlignment="Tabular"
+                                                               ToolTip="{Binding QueueSummary}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding StatusText}" Value="Offline">
+                                                                        <Setter Property="Opacity" Value="0.72" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsKillerQueuePlaceholder}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                                        <Setter Property="Opacity" Value="0.85" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock x:Name="SurvivorCell" Grid.Column="2" Text="{Binding SurvivorQueueText}"
+                                                               Margin="10,0,10,0" TextAlignment="Right" VerticalAlignment="Center"
+                                                               Typography.NumeralAlignment="Tabular"
+                                                               ToolTip="{Binding QueueSummary}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding StatusText}" Value="Offline">
+                                                                        <Setter Property="Opacity" Value="0.72" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsSurvivorQueuePlaceholder}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                                        <Setter Property="Opacity" Value="0.85" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock x:Name="LatencyCell" Grid.Column="3" Text="{Binding LatencyText}" FontStyle="Italic"
+                                                               Margin="10,0,10,0" TextAlignment="Right" VerticalAlignment="Center"
+                                                               Typography.NumeralAlignment="Tabular"
+                                                               Foreground="{Binding LatencyBrush}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding StatusText}" Value="Offline">
+                                                                        <Setter Property="Opacity" Value="0.72" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsLatencyPlaceholder}" Value="True">
+                                                                        <Setter Property="Opacity" Value="0.55" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Column="4" Text="{Binding StatusText}"
+                                                               Margin="10,0,0,0" Foreground="{Binding StatusBrush}"
+                                                               VerticalAlignment="Center" />
+                                                </Grid>
                                             </Grid>
-                                        </Grid>
+                                        </Border>
                                         <DataTemplate.Triggers>
                                             <DataTrigger Binding="{Binding IsDivider}" Value="True">
                                                 <Setter TargetName="DividerRow" Property="Visibility" Value="Visible" />
                                                 <Setter TargetName="RegionRowGrid" Property="Visibility" Value="Collapsed" />
+                                                <Setter TargetName="PendingBar" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <!-- The ticked state no longer matches the applied rules. -->
+                                            <DataTrigger Binding="{Binding IsPendingChange}" Value="True">
+                                                <Setter TargetName="PendingBar" Property="Visibility" Value="Visible" />
+                                                <Setter TargetName="RegionCheckBox" Property="Foreground"
+                                                        Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                <Setter TargetName="RegionCheckBox" Property="FontWeight" Value="SemiBold" />
+                                                <Setter TargetName="RegionCheckBox" Property="ToolTip"
+                                                        Value="This selection differs from the rules currently applied." />
+                                            </DataTrigger>
+                                            <!-- Soften the row text for offline servers, but leave the
+                                                 status cell at full opacity so "Offline" stays readable. -->
+                                            <DataTrigger Binding="{Binding StatusText}" Value="Offline">
+                                                <Setter TargetName="RegionCheckBox" Property="Opacity" Value="0.72" />
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -264,11 +430,11 @@
                     </Grid>
                 </Border>
 
-                <TextBlock Grid.Row="1" Margin="2,10,0,0" TextWrapping="Wrap"
+                <TextBlock Grid.Row="2" Margin="2,6,0,0" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Text="Tip: You can select multiple servers. The game will decide which one to use based on latency." />
 
-                <Grid Grid.Row="2" Margin="0,12,0,0">
+                <Grid Grid.Row="3" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -287,8 +453,8 @@
                         <ProgressBar Grid.Column="1" IsIndeterminate="True" Height="6"
                                      VerticalAlignment="Center" HorizontalAlignment="Stretch" />
                     </Grid>
-                    <ui:Button Grid.Column="1" Content="Revert to Default" Click="OnRevert" />
-                    <ui:Button Grid.Column="2" Content="Apply Selection" Appearance="Primary" Margin="8,0,0,0" Click="OnApply" />
+                    <ui:Button x:Name="RevertButton" Grid.Column="1" Content="Revert to Default" Click="OnRevert" />
+                    <ui:Button x:Name="ApplyButton" Grid.Column="2" Content="Apply Selection" Appearance="Primary" Margin="8,0,0,0" Click="OnApply" />
                 </Grid>
             </Grid>
 
@@ -301,7 +467,7 @@
                     <TextBlock Text="Game" Style="{StaticResource SectionHeader}" />
                     <ui:CardAction Margin="0,0,0,8" IsChevronVisible="False" Click="OnCustomSplash">
                         <ui:CardAction.Icon>
-                            <ui:FontIcon Glyph="&#xE8B9;" FontFamily="Segoe Fluent Icons" />
+                            <ui:FontIcon Glyph="&#xE8B9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                         </ui:CardAction.Icon>
                         <StackPanel>
                             <TextBlock Text="Custom splash art" />
@@ -311,7 +477,7 @@
                     </ui:CardAction>
                     <ui:CardAction Margin="0,0,0,12" IsChevronVisible="False" Click="OnSkipTrailer">
                         <ui:CardAction.Icon>
-                            <ui:FontIcon Glyph="&#xE714;" FontFamily="Segoe Fluent Icons" />
+                            <ui:FontIcon Glyph="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                         </ui:CardAction.Icon>
                         <StackPanel>
                             <TextBlock Text="Auto-skip loading screen trailer" />
@@ -323,7 +489,7 @@
                     <TextBlock Text="Hosts file" Style="{StaticResource SectionHeader}" />
                     <ui:CardAction Margin="0,0,0,8" IsChevronVisible="False" Click="OnOpenHostsFolder">
                         <ui:CardAction.Icon>
-                            <ui:FontIcon Glyph="&#xE838;" FontFamily="Segoe Fluent Icons" />
+                            <ui:FontIcon Glyph="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                         </ui:CardAction.Icon>
                         <StackPanel>
                             <TextBlock Text="Open hosts file location" />
@@ -333,7 +499,7 @@
                     </ui:CardAction>
                     <ui:CardAction Margin="0,0,0,12" IsChevronVisible="False" Click="OnResetHosts">
                         <ui:CardAction.Icon>
-                            <ui:FontIcon Glyph="&#xE7A7;" FontFamily="Segoe Fluent Icons" />
+                            <ui:FontIcon Glyph="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                         </ui:CardAction.Icon>
                         <StackPanel>
                             <TextBlock Text="Reset hosts file" />
@@ -345,7 +511,7 @@
                     <TextBlock Text="App" Style="{StaticResource SectionHeader}" />
                     <ui:CardAction Margin="0,0,0,8" IsChevronVisible="False" Click="OnCheckUpdates">
                         <ui:CardAction.Icon>
-                            <ui:FontIcon Glyph="&#xE895;" FontFamily="Segoe Fluent Icons" />
+                            <ui:FontIcon Glyph="&#xE895;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                         </ui:CardAction.Icon>
                         <StackPanel>
                             <TextBlock Text="Check for updates" />
@@ -355,7 +521,7 @@
                     </ui:CardAction>
                     <ui:CardAction Margin="0,0,0,8" IsChevronVisible="False" Click="OnDiscord">
                         <ui:CardAction.Icon>
-                            <ui:FontIcon Glyph="&#xE8F2;" FontFamily="Segoe Fluent Icons" />
+                            <ui:FontIcon Glyph="&#xE8F2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                         </ui:CardAction.Icon>
                         <StackPanel>
                             <TextBlock Text="Discord" />

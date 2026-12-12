@@ -5,3 +5,5 @@
 /win/*_wpftmp.csproj
 /dist/
 /.claude/
+/tests/*/bin/
+/tests/*/obj/

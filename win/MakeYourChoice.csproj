@@ -7,7 +7,23 @@
         <OutputType>WinExe</OutputType>
         <EnableWindowsTargeting>true</EnableWindowsTargeting>
 
-        <!-- core single-file settings -->
+        <!-- auto-elevation and icon  -->
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <ApplicationIcon>icon.ico</ApplicationIcon>
+
+        <InvariantGlobalization>false</InvariantGlobalization>
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+        <DebugType>embedded</DebugType>
+    </PropertyGroup>
+
+    <!--
+        Single-file self-contained packaging. Guarded on _IsPublishing so it only applies to
+        `dotnet publish`: a ProjectReference build (dotnet build / dotnet test) restores
+        framework-dependent assets instead of a RID-specific self-contained app the test host
+        cannot load. The release command still passes the runtime and self-contained flags
+        explicitly, which override these as global properties.
+    -->
+    <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
         <PublishSingleFile>true</PublishSingleFile>
         <SelfContained>true</SelfContained>
         <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -17,16 +33,13 @@
         <!-- bundle _all_ content for self-extract at runtime -->
         <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
 
-        <!-- auto-elevation and icon  -->
-        <ApplicationManifest>app.manifest</ApplicationManifest>
-        <ApplicationIcon>icon.ico</ApplicationIcon>
-
         <!-- size optimization (trimming is not supported by WPF) -->
         <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-        <InvariantGlobalization>false</InvariantGlobalization>
-        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-        <DebugType>embedded</DebugType>
     </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="MakeYourChoice.Tests" />
+    </ItemGroup>
 
     <ItemGroup>
         <Content Include="icon.ico">
