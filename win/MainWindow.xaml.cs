@@ -2278,7 +2278,7 @@ namespace MakeYourChoice
 
                 // assume first is latest (API returns newest first)
                 var latest = root[0].GetProperty("tag_name").GetString();
-                if (string.Equals(latest, CurrentVersion, StringComparison.OrdinalIgnoreCase))
+                if (!ReleaseVersion.IsNewer(latest, CurrentVersion))
                 {
                     if (!silent)
                     {
