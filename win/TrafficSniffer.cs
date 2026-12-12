@@ -26,6 +26,7 @@ namespace MakeYourChoice
         // (remoteIp, remotePort, localPort)
         public event Action<string, int, int> TrafficDetected;
         public IPAddress ListeningIP { get; private set; }
+        private byte[] _localAddressBytes; // ListeningIP as bytes, for the packet direction check
 
         public void Start()
         {
@@ -40,6 +41,7 @@ namespace MakeYourChoice
             }
 
             ListeningIP = localIp;
+            _localAddressBytes = localIp.GetAddressBytes();
 
             Socket socket = null;
             try
@@ -160,7 +162,8 @@ namespace MakeYourChoice
 
         private void ParsePacket(byte[] buffer, int length)
         {
-            if (!TryParseGamePacket(buffer.AsSpan(0, length), out var remoteIp, out var remotePort, out var localPort))
+            var local = _localAddressBytes;
+            if (!TryParseGamePacket(buffer.AsSpan(0, length), out var remoteIp, out var remotePort, out var localPort, local))
                 return;
 
             // A subscriber exception must not terminate the capture loop.
@@ -179,12 +182,18 @@ namespace MakeYourChoice
         /// false for IPv6, malformed/truncated packets, non-first fragments, non-UDP protocols, and
         /// traffic outside the game port range. Kept static and pure so it can be unit-tested
         /// without an elevated raw socket.
+        ///
+        /// When <paramref name="localAddress"/> (our IPv4 address) is given, the direction comes from
+        /// the ADDRESSES and only the REMOTE port has to be a game port, and LAN/private peers are
+        /// rejected. Deciding by port alone misread outbound packets from a local port in the range
+        /// (e.g. another game hosting on 7777) as inbound, reporting our own LAN IP as the server.
         /// </summary>
         internal static bool TryParseGamePacket(
             ReadOnlySpan<byte> buffer,
             out string remoteIp,
             out int remotePort,
-            out int localPort)
+            out int localPort,
+            ReadOnlySpan<byte> localAddress = default)
         {
             remoteIp = null;
             remotePort = 0;
@@ -229,6 +238,23 @@ namespace MakeYourChoice
             bool isDestInRange = dstPort >= GamePortMin && dstPort <= GamePortMax;
             if (!isSourceInRange && !isDestInRange) return false;
 
+            if (localAddress.Length == 4)
+            {
+                bool outbound = buffer.Slice(12, 4).SequenceEqual(localAddress);
+                bool inbound = buffer.Slice(16, 4).SequenceEqual(localAddress);
+                if (outbound == inbound) return false; // not our traffic, or loopback
+
+                var peer = buffer.Slice(outbound ? 16 : 12, 4);
+                int peerPort = outbound ? dstPort : srcPort;
+                if (peerPort < GamePortMin || peerPort > GamePortMax) return false;
+                if (!IsPublicAddress(peer[0], peer[1])) return false; // DBD servers are never on the LAN
+
+                remoteIp = $"{peer[0]}.{peer[1]}.{peer[2]}.{peer[3]}";
+                remotePort = peerPort;
+                localPort = outbound ? srcPort : dstPort;
+                return true;
+            }
+
             ReadOnlySpan<byte> remoteAddress;
             if (isSourceInRange)
             {
@@ -246,6 +272,16 @@ namespace MakeYourChoice
             }
 
             remoteIp = $"{remoteAddress[0]}.{remoteAddress[1]}.{remoteAddress[2]}.{remoteAddress[3]}";
+            return true;
+        }
+
+        internal static bool IsPublicAddress(byte a, byte b)
+        {
+            if (a == 0 || a == 10 || a == 127 || a >= 224) return false;      // this-net, private, loopback, multicast/reserved
+            if (a == 169 && b == 254) return false;                           // link-local
+            if (a == 172 && b >= 16 && b <= 31) return false;                 // private
+            if (a == 192 && b == 168) return false;                           // private
+            if (a == 100 && b >= 64 && b <= 127) return false;                // carrier-grade NAT
             return true;
         }
 

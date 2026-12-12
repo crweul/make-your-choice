@@ -202,6 +202,10 @@ namespace MakeYourChoice
         private string _lastDetectedIp;
         private int _lastDetectedPort;
         private string _lastDetectedRegion;
+        private string _lastConnectionDetail; // IP, AWS range and reverse DNS of the last server, for the tooltip
+        // Server IP -> region lookup, shared by every packet from that server.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<AwsIpService.IpRegionInfo>> _ipLookups = new();
+        private long _lastConnectionUiTicks;
         private DispatcherTimer _pingTimer;
         private bool _pingRefreshInFlight;
         private DateTime? _lastPingRefreshUtc;
@@ -1306,71 +1310,109 @@ namespace MakeYourChoice
 
         // ── Connected-to (sniffer) ──────────────────────────────────
 
+        // Called on the sniffer thread for EVERY game packet (dozens per second during a match).
         private void OnTrafficDetected(string ip, int port, int localPort)
         {
+            if (_closed || _awsService == null) return;
+
+            // Resolve each server IP once (ip-ranges lookup, maybe a reverse-DNS query) and reuse it.
+            bool isNewIp = !_ipLookups.ContainsKey(ip);
+            if (isNewIp && _ipLookups.Count > 256) _ipLookups.Clear(); // a session sees a few dozen at most
+            var lookup = _ipLookups.GetOrAdd(ip, key => Task.Run(() => _awsService.ResolveIp(key)));
+
+            // Throttle UI work to once a second: the old per-packet update re-read the hosts file on
+            // every packet. A server we haven't shown yet goes through immediately.
+            long now = Environment.TickCount64;
+            if (!isNewIp && now - Interlocked.Read(ref _lastConnectionUiTicks) < 1000) return;
+            Interlocked.Exchange(ref _lastConnectionUiTicks, now);
+
+            // A new server: don't leave the previous server's region on screen while this one is
+            // looked up (reverse DNS can take a moment).
+            if (isNewIp && !lookup.IsCompleted)
+            {
+                try { Dispatcher.BeginInvoke((Action)(() => ShowConnectionLookup(ip, port))); }
+                catch { /* window is gone */ }
+            }
+
+            lookup.ContinueWith(t =>
+            {
+                if (_closed || t.Status != TaskStatus.RanToCompletion) { _ipLookups.TryRemove(ip, out _); return; }
+                var info = t.Result;
+                // Answered while the AWS ranges were still unavailable (offline at launch): show it, but
+                // don't cache it, so a later packet retries once the ranges load.
+                if (!info.RangesLoaded) _ipLookups.TryRemove(ip, out _);
+                try { Dispatcher.BeginInvoke((Action)(() => ApplyConnection(ip, port, info))); }
+                catch { /* window is gone */ }
+            }, TaskScheduler.Default);
+        }
+
+        // UI thread: a new server was seen and its region is still being looked up.
+        private void ShowConnectionLookup(string ip, int port)
+        {
             if (_closed) return;
+            _lastDetectedIp = ip;
+            _lastDetectedPort = port;
+            _lastDetectedRegion = null;
+            ConnectedValue.Text = "Looking up server…";
+            ConnectionDot.Foreground = Brushes.LightSlateGray;
+            _lastConnectionDetail = $"Server: {ip}:{port}";
+            _lastConnectionUpdate = DateTime.Now;
+            UpdateConnectionTooltip();
+        }
 
-            void ApplyUi(string regionName)
-            {
-                if (_closed) return;
-
-                string text = !string.IsNullOrEmpty(regionName)
-                    ? regionName
-                    : $"Unknown Region [{ip}]";
-
-                ConnectedValue.Text = text;
-
-                Brush dotBrush;
-                if (string.IsNullOrEmpty(regionName))
-                {
-                    dotBrush = text.Contains("Waiting") ? Brushes.LightSlateGray : Brushes.Orange;
-                }
-                else
-                {
-                    var blockedHosts = _hosts.GetBlockedHostnames();
-                    var isBlocked = IsRegionBlockedByHosts(regionName, blockedHosts);
-                    dotBrush = isBlocked ? Brushes.Red : Brushes.Green;
-                }
-
-                ConnectionDot.Foreground = dotBrush;
-                _lastConnectionUpdate = DateTime.Now;
-                UpdateConnectionTooltip();
-            }
-
-            void UpdateUi(string regionName)
-            {
-                if (_closed) return;
-                try { Dispatcher.BeginInvoke((Action)(() => ApplyUi(regionName))); }
-                catch { /* ignore if window is gone mid-invoke */ }
-            }
-
-            if (string.Equals(_lastDetectedIp, ip, StringComparison.Ordinal))
-            {
-                // Same server we're already connected to: refresh the "live" timestamp so the region
-                // stays live for the whole match, not just the first packet.
-                MarkRegionOnlineFromConnection(_lastDetectedRegion);
-                UpdateUi(_lastDetectedRegion);
-                return;
-            }
+        // UI thread: show the server we're connected to.
+        private void ApplyConnection(string ip, int port, AwsIpService.IpRegionInfo info)
+        {
+            if (_closed) return;
 
             _lastDetectedIp = ip;
             _lastDetectedPort = port;
 
-            Task.Run(() =>
-            {
-                try
-                {
-                    if (_awsService == null) return;
-                    var regionName = _awsService.GetRegionForIp(ip);
+            // The UI's region name for this server ("Asia Pacific (Singapore)"), or null when unknown.
+            string regionName = info.PrettyRegion;
+            _lastDetectedRegion = regionName;
 
-                    _lastDetectedRegion = regionName;
-                    // Live ground truth: we actually connected to a server in this region, so it's
-                    // online right now — override DBQ's lagged data immediately.
-                    MarkRegionOnlineFromConnection(regionName);
-                    UpdateUi(regionName);
-                }
-                catch { /* Ignore if UI is gone */ }
-            });
+            // Live ground truth: we're connected to a server in this region, so it's online right now —
+            // override DBQ's lagged data. Done here, on the UI thread, because the status dictionaries
+            // are read by the UI timers.
+            MarkRegionOnlineFromConnection(regionName);
+
+            Brush dotBrush;
+            if (regionName == null)
+            {
+                // Issue #50: AWS publishes some address space under the pseudo-region "GLOBAL" (relays,
+                // anycast, cross-region pools). It is not a server location, so never show it as one.
+                ConnectedValue.Text = info.IsAwsGlobal ? "Unknown region (AWS global IP)" : $"Unknown region [{ip}]";
+                dotBrush = Brushes.Orange;
+            }
+            else if (!RegionCatalog.ContainsName(regionName))
+            {
+                // A region Make Your Choice doesn't manage: it can't tell whether you allowed it.
+                ConnectedValue.Text = regionName;
+                dotBrush = Brushes.Orange;
+            }
+            else
+            {
+                ConnectedValue.Text = regionName;
+                dotBrush = IsRegionBlockedByHosts(regionName, _hosts.GetBlockedHostnames()) ? Brushes.Red : Brushes.Green;
+            }
+            ConnectionDot.Foreground = dotBrush;
+
+            var detail = new StringBuilder($"Server: {ip}:{port}");
+            if (info.Service != null)
+                detail.Append(info.IsAwsGlobal ? $" (AWS {info.Service}, region GLOBAL)" : $" (AWS {info.Service})");
+            if (info.ReverseDns != null)
+                detail.Append($"\nReverse DNS: {info.ReverseDns}");
+            if (regionName == null && info.IsAwsGlobal)
+                detail.Append("\n\nAWS lists this address as GLOBAL rather than under a region\n" +
+                              "(e.g. a relay or anycast address), so the server's region\n" +
+                              "can't be read from it.");
+            else if (regionName == null && !info.RangesLoaded)
+                detail.Append("\n\nAWS IP ranges couldn't be downloaded yet; retrying.");
+            _lastConnectionDetail = detail.ToString();
+
+            _lastConnectionUpdate = DateTime.Now;
+            UpdateConnectionTooltip();
         }
 
         private void UpdateConnectionTooltip()
@@ -1397,6 +1439,7 @@ namespace MakeYourChoice
 
             ConnectedValue.ToolTip =
                 header + "\n\n" +
+                (_lastConnectionDetail != null ? _lastConnectionDetail + "\n\n" : "") +
                 "This is the region that Dead by Daylight chose\n" +
                 "when connecting you to their game.";
         }
