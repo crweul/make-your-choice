@@ -1,11 +1,20 @@
 name: Build for Release
 
+# Builds the Windows and Linux binaries. A published release gets them attached; a manual run
+# (Actions tab -> Run workflow) uploads them as workflow artifacts instead, to try a build before
+# releasing it.
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  CARGO_TERM_COLOR: always
 
 jobs:
   build-linux:
@@ -22,6 +31,11 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+
       - name: Verify toolchain (Linux)
         run: |
           zsh --version
@@ -33,6 +47,11 @@ jobs:
           VERSION=$(sed -n 's/^version:[[:space:]]*//p' VERSINF.yml | head -n1)
           echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      # A release must not ship a build whose tests fail.
+      - name: Test (Linux)
+        working-directory: linux
+        run: cargo test --locked --release
+
       - name: Build (Linux)
         working-directory: linux
         run: zsh build.zsh
@@ -43,9 +62,17 @@ jobs:
           cp linux/target/release/make-your-choice "dist/MakeYourChoice-${RELEASE_VERSION}-Linux"
 
       - name: Upload to Release (Linux)
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/MakeYourChoice-${{ env.RELEASE_VERSION }}-Linux
+
+      - name: Upload artifact (Linux)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MakeYourChoice-${{ env.RELEASE_VERSION }}-Linux
+          path: dist/MakeYourChoice-${{ env.RELEASE_VERSION }}-Linux
 
 
   build-windows:
@@ -59,6 +86,13 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - name: Verify .NET (Windows)
         shell: pwsh
         run: dotnet --version
@@ -70,6 +104,10 @@ jobs:
           if (-not $versionLine) { throw 'version not found in VERSINF.yml' }
           $version = $versionLine.Line -replace '^version:\s*', ''
           Add-Content $env:GITHUB_ENV "RELEASE_VERSION=$version"
+
+      # A release must not ship a build whose tests fail.
+      - name: Test (Windows)
+        run: dotnet test tests/MakeYourChoice.Tests/MakeYourChoice.Tests.csproj -c Release
 
       - name: Build (Windows)
         working-directory: win
@@ -84,6 +122,14 @@ jobs:
           Copy-Item -Path win/bin/Release/net10.0-windows/win-x64/publish/MakeYourChoice.exe -Destination $dest
 
       - name: Upload to Release (Windows)
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/MakeYourChoice-${{ env.RELEASE_VERSION }}-Win.exe
+
+      - name: Upload artifact (Windows)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MakeYourChoice-${{ env.RELEASE_VERSION }}-Win
+          path: dist/MakeYourChoice-${{ env.RELEASE_VERSION }}-Win.exe
