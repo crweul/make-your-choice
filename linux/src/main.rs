@@ -38,6 +38,9 @@ const APP_ID: &str = "dev.lawliet.makeyourchoice";
 #[derive(Debug, serde::Deserialize)]
 struct PatchNotes {
     version: String,
+    // VERSINF.yml no longer carries release notes (the Windows app reads only `version`), so
+    // requiring them made the parse fail and the app report v0.0.0.
+    #[serde(default)]
     notes: Vec<String>,
 }
 
@@ -53,7 +56,11 @@ fn load_versinf() -> (String, String) {
                 .collect::<Vec<_>>()
                 .join("\n");
 
-            let message = format!("Here are some new features and changes:\n\n{}", notes);
+            let message = if notes.is_empty() {
+                String::new() // nothing to announce: no "what's new" dialog
+            } else {
+                format!("Here are some new features and changes:\n\n{}", notes)
+            };
             (version, message)
         }
         Err(_) => {
@@ -2926,4 +2933,16 @@ fn format_update_tooltip(last_update: DateTime<Local>) -> String {
         "Most recent connection: {}s ago, at {}\n\nThis is the region that Dead by Daylight chose\nwhen connecting you to their game.",
         seconds, time
     )
+}
+
+#[cfg(test)]
+mod tests {
+    // VERSINF.yml is shared with the Windows build; its format changing must not turn the
+    // version into the "v0.0.0" fallback (which also breaks the update check).
+    #[test]
+    fn versinf_parses() {
+        let (version, _) = super::load_versinf();
+        assert_ne!(version, "v0.0.0");
+        assert!(version.starts_with('v'), "{}", version);
+    }
 }
