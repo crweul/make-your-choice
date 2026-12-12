@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using Xunit;
 
 namespace MakeYourChoice.Tests
@@ -40,6 +42,45 @@ namespace MakeYourChoice.Tests
         {
             Assert.Empty(GameInstalls.ParseSteamLibraryPaths(""));
             Assert.Empty(GameInstalls.ParseSteamLibraryPaths(null));
+        }
+
+        [Theory]
+        [InlineData("Dead by Daylight", "Win64", "DeadByDaylight-Win64-Shipping.exe")] // Steam
+        [InlineData("DeadByDaylight", "Win64", "DeadByDaylight-EGS-Shipping.exe")]     // Epic
+        public void IsUsableGamePath_AcceptsSteamAndEpicFolders(string rootName, string platform, string exe)
+        {
+            var temp = Path.Combine(Path.GetTempPath(), "myc-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var root = Path.Combine(temp, rootName);
+                var bin = Path.Combine(root, "DeadByDaylight", "Binaries", platform);
+                Directory.CreateDirectory(bin);
+                File.WriteAllText(Path.Combine(bin, exe), "");
+
+                Assert.True(GameInstalls.IsUsableGamePath(root));
+                Assert.True(GameInstalls.IsUsableGamePath(Path.Combine(bin, exe)));
+                Assert.False(GameInstalls.IsUsableGamePath(Path.Combine(temp, "missing")));
+                Assert.False(GameInstalls.IsUsableGamePath(""));
+            }
+            finally
+            {
+                try { Directory.Delete(temp, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void IsUsableGamePath_AcceptsInstallRootBeforeBinariesExist()
+        {
+            var temp = Path.Combine(Path.GetTempPath(), "myc-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(temp, "EasyAntiCheat"));
+                Assert.True(GameInstalls.IsUsableGamePath(temp));
+            }
+            finally
+            {
+                try { Directory.Delete(temp, true); } catch { }
+            }
         }
 
         [Fact]

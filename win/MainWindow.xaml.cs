@@ -2409,8 +2409,34 @@ namespace MakeYourChoice
             TsStartup.IsChecked = _startWithWindows;
             CbTheme.SelectedIndex = _theme == ThemeSetting.Dark ? 2 : _theme == ThemeSetting.Light ? 1 : 0;
             TbGamePath.Text = _gamePath ?? string.Empty;
+            UpdateGameFolderStatus();
             GatekeepCard.IsEnabled = CbApplyMode.SelectedIndex != 2;
         }
+
+        // The line under the game folder field: which install is in use, so the user can see the
+        // setting is optional when the game was found on its own.
+        private void UpdateGameFolderStatus()
+        {
+            if (GameFolderStatus == null) return;
+            var typed = TbGamePath.Text?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(typed))
+            {
+                GameFolderStatus.Text = GameInstalls.IsUsableGamePath(typed)
+                    ? "Using this folder."
+                    : "No Dead by Daylight install was found at this path.";
+                return;
+            }
+
+            var detected = GameInstalls.AutoDetectInstallRoots();
+            GameFolderStatus.Text = detected.Count switch
+            {
+                0 => "Not found automatically. Set it only if you want custom splash art or the trailer skip.",
+                1 => $"Found automatically: {detected[0]}",
+                _ => $"Found automatically: {detected[0]} (+{detected.Count - 1} more)",
+            };
+        }
+
+        private void OnGamePathChanged(object sender, TextChangedEventArgs e) => UpdateGameFolderStatus();
 
         private void OnApplyModeChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -2429,11 +2455,12 @@ namespace MakeYourChoice
             if (dialog.ShowDialog(this) == true)
             {
                 var selected = dialog.FolderName;
-                var name = Path.GetFileName(selected.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                if (!string.Equals(name, "Dead by Daylight", StringComparison.Ordinal))
+                if (!GameInstalls.IsUsableGamePath(selected))
                 {
                     MessageBox.Show(this,
-                        "Please select the folder named \"Dead by Daylight\".",
+                        "That folder doesn't look like a Dead by Daylight install.\n\n" +
+                        "Pick the folder that contains the DeadByDaylight and EasyAntiCheat folders " +
+                        "(Steam: \"Dead by Daylight\", Epic: \"DeadByDaylight\").",
                         "Invalid game folder",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
@@ -2460,15 +2487,18 @@ namespace MakeYourChoice
             if (!string.IsNullOrEmpty(gamePathText))
             {
                 var name = Path.GetFileName(gamePathText.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                // Accept the install folder, or a direct path to one of the storefront binaries —
+                // Accept an install folder (Steam's "Dead by Daylight", Epic's "DeadByDaylight", or any
+                // folder with the game under it), or a direct path to one of the storefront binaries;
                 // the latter is the only route for installs we can't browse to (e.g. WindowsApps).
-                bool isGameFolder = string.Equals(name, "Dead by Daylight", StringComparison.Ordinal);
+                bool isGameFolder = string.Equals(name, "Dead by Daylight", StringComparison.Ordinal)
+                                    || GameInstalls.IsUsableGamePath(gamePathText);
                 bool isGameExe = GameInstalls.ExeNames.Any(
                     n => string.Equals(name, n, StringComparison.OrdinalIgnoreCase));
                 if (!isGameFolder && !isGameExe)
                 {
                     MessageBox.Show(this,
-                        "Please select the folder named \"Dead by Daylight\", or point directly at one of:\n\n" +
+                        "That doesn't look like a Dead by Daylight install. Pick the folder that contains the " +
+                        "DeadByDaylight and EasyAntiCheat folders, or point directly at one of:\n\n" +
                         string.Join("\n", GameInstalls.ExeNames),
                         "Invalid game folder",
                         MessageBoxButton.OK,

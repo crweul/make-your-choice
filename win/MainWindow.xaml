@@ -193,7 +193,7 @@
                                        Foreground="LightSlateGray" Margin="0,1,7,0" />
                             <TextBlock Text="Connected to: " FontWeight="SemiBold" VerticalAlignment="Center" />
                             <TextBlock x:Name="ConnectedValue" Text="Waiting for match…" FontStyle="Italic"
-                                       VerticalAlignment="Center" MaxWidth="240"
+                                       VerticalAlignment="Center" MaxWidth="300"
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </Border>
@@ -599,10 +599,13 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox x:Name="TbGamePath" Grid.Column="0" PlaceholderText="Found automatically for Steam and Epic installs" />
+                                <ui:TextBox x:Name="TbGamePath" Grid.Column="0" PlaceholderText="Found automatically for Steam and Epic installs"
+                                            TextChanged="OnGamePathChanged" />
                                 <ui:Button Grid.Column="1" Content="Browse…" Margin="8,0,0,0" Click="OnBrowseGameFolder" />
                             </Grid>
-                            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                            <TextBlock x:Name="GameFolderStatus" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        Text="Only needed for custom splash art and skipping the trailer, and only when Dead by Daylight isn't found automatically. In Steam: right-click Dead by Daylight → Manage → Browse local files." />
                         </StackPanel>

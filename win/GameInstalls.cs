@@ -88,6 +88,26 @@ namespace MakeYourChoice
         }
 
         /// <summary>
+        /// True when <paramref name="path"/> can be used as the game folder setting: an install root
+        /// (holds DeadByDaylight\), a folder with a DBD executable under it, or one of the
+        /// executables itself. Steam names the root "Dead by Daylight" and Epic "DeadByDaylight".
+        /// </summary>
+        public static bool IsUsableGamePath(string path)
+        {
+            path = path?.Trim();
+            if (string.IsNullOrEmpty(path)) return false;
+            try
+            {
+                if (Find(path).Count > 0) return true;
+                return Directory.Exists(path) && LooksLikeInstallRoot(path);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// The configured install root, or the first automatically detected one. Null when neither is
         /// available. Used by the content features (custom splash art, skip trailer).
         /// </summary>
