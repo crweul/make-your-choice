@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Net.NetworkInformation;
-using System.Windows.Forms;
 using System.Linq;
 
 namespace MakeYourChoice
@@ -84,7 +83,7 @@ namespace MakeYourChoice
                 _socket = null;
                 try { socket?.Dispose(); } catch { /* best effort */ }
                 _started = false;
-                MessageBox.Show($"Sniffer failed to start: {ex.Message}\n\nEnsure you are running as Administrator.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show(null, $"Sniffer failed to start: {ex.Message}\n\nEnsure you are running as Administrator.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
 
