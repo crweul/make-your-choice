@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -29,22 +30,29 @@ namespace MakeYourChoice
         // For offline -> online notifications: the preferred region and its last seen online state.
         private string _prevPreferredRegion;
         private bool? _prevPreferredOnline;
-        // Queue times refresh on their own 60-second cadence, independently of the 30-second status
-        // poll. The cache is keyed by AWS region code and only ever holds values for regions whose
-        // resolved status is online.
-        private const int QueueRefreshSeconds = 60;
-        private const int QueueRefreshPolls = QueueRefreshSeconds / PollIntervalSeconds; // two 30s polls
-        private const int QueueMaxConcurrency = 4;
+        // Queue times arrive with each status poll: one /queues response covers every region. The
+        // cache is keyed by AWS region code and only ever holds values for regions whose resolved
+        // status is online.
         private readonly Dictionary<string, QueueResult> _queueByCode =
             new(StringComparer.OrdinalIgnoreCase);
-        // Freshness state for the Servers header: the last queue attempt (used for the 60-second
-        // cadence), the last attempt that actually produced data (shown to the user), and whether
-        // the last status fetch reached Dead by Queue.
+        // Freshness state for the Servers header: the last poll, the last poll that brought queue
+        // data, when Dead by Queue measured that data, and whether the last status fetch worked.
         private DateTime _lastQueueRefreshUtc = DateTime.MinValue;
         private DateTime _lastQueueSuccessUtc = DateTime.MinValue;
+        private long? _queueDataUnix;
         private bool _queueRefreshFailed;
-        private int _queuePollCounter;
-        private bool _queueRefreshInFlight;
+        // Where the status came from ("Dead by Queue" / "kaery.fr") and whether the newer queue
+        // measurement decided it (see DbqClient.Combine).
+        private string _statusSourceName;
+        private bool _statusFromQueues;
+        // AWS region code -> unix time Dead by Queue last saw it online, for offline rows. Fetched
+        // only while something is offline, at most every LastSeenRefreshInterval.
+        private readonly Dictionary<string, long> _lastSeenOnlineUnix = new(StringComparer.OrdinalIgnoreCase);
+        private DateTime _lastSeenFetchUtc = DateTime.MinValue;
+        private static readonly TimeSpan LastSeenRefreshInterval = TimeSpan.FromMinutes(5);
+        // AWS region code -> when this session saw it go from offline to online.
+        private readonly Dictionary<string, DateTime> _backOnlineUtc = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan BackOnlineNoticeWindow = TimeSpan.FromMinutes(20);
         // The running status poll, so a manual refresh can await it instead of stacking another.
         private Task _statusRefreshTask = Task.CompletedTask;
         private bool _statusRefreshInFlight;
@@ -95,12 +103,11 @@ namespace MakeYourChoice
 
         private void StartDbqTimer()
         {
-            // Status poll: refresh real online/offline from Dead by Queue and update the tray. Queue
-            // times ride a slower 60-second cadence inside the same poll. Dead by Queue is the status
-            // source; the sniffer's recent-connection signal overrides it for the region you are
-            // actually playing on. The initial status fetch is kicked together with latency from
-            // Loaded so neither waits for this timer's first 30-second tick.
-            _dbqTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(PollIntervalSeconds) };
+            // Status poll: refresh online/offline and queue times from Dead by Queue and update the
+            // tray, at the interval chosen in Options. The sniffer's recent-connection signal
+            // overrides the status for the region you are actually playing on. The initial fetch is
+            // kicked together with latency from Loaded so neither waits for this timer's first tick.
+            _dbqTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_pollIntervalSeconds) };
             _dbqTimer.Tick += async (_, __) => await RefreshStatusAsync();
             _dbqTimer.Start();
         }
@@ -188,6 +195,8 @@ namespace MakeYourChoice
                     : (bool?)null;
                 if (previousOnline != currentOnline)
                     statusChanged = true;
+                if (previousOnline == false && currentOnline == true)
+                    _backOnlineUtc[code] = now;
             }
 
             // Online/offline flips reset latency to its normal cadence so the next pass confirms
@@ -196,25 +205,22 @@ namespace MakeYourChoice
                 RequestPingCadenceReset();
         }
 
-        // Poll Dead by Queue for real online/offline status, refresh queue times on their slower
-        // cadence, and update the tray. The status poll itself stays at 30 seconds.
-        private Task RefreshStatusAsync(bool forceQueues = false)
+        // Poll Dead by Queue for online/offline status and queue times, and update the tray.
+        private Task RefreshStatusAsync()
         {
-            // The status fetch tries two DBQ mirrors in order, so it can outlast the 30-second
-            // interval. Ignore ticks while a poll is still running instead of overlapping it;
-            // manual refreshes await the running poll instead. Queue refreshes have their own
-            // in-flight guard and no longer hold this status cycle open.
+            // A poll can outlast a short interval (mirror fallbacks, the kaery.fr fallback). Ignore
+            // ticks while one is running instead of overlapping it; manual refreshes await it.
             if (_statusRefreshInFlight) return _statusRefreshTask;
             _statusRefreshInFlight = true;
-            _statusRefreshTask = RefreshStatusAsyncCore(forceQueues);
+            _statusRefreshTask = RefreshStatusAsyncCore();
             return _statusRefreshTask;
         }
 
-        private async System.Threading.Tasks.Task RefreshStatusAsyncCore(bool forceQueues)
+        private async System.Threading.Tasks.Task RefreshStatusAsyncCore()
         {
             try
             {
-                await RefreshStatusCoreAsync(forceQueues);
+                await RefreshStatusCoreAsync();
             }
             catch
             {
@@ -226,59 +232,53 @@ namespace MakeYourChoice
             }
         }
 
-        private async System.Threading.Tasks.Task RefreshStatusCoreAsync(bool forceQueues)
+        private async System.Threading.Tasks.Task RefreshStatusCoreAsync()
         {
             if (_exiting || _closed || _tray == null) return;
 
-            var (status, dataUnix) = await DbqClient.GetRegionStatusAsync();
-            // The close/exit can start while /regions is in flight; don't touch the UI afterwards.
+            var snapshot = await DbqClient.GetSnapshotAsync();
+            // The close/exit can start while the poll is in flight; don't touch the UI afterwards.
             if (_exiting || _closed) return;
-            _statusFetchFailed = status.Count == 0;
-            if (status.Count > 0)
+
+            _statusFetchFailed = snapshot.Online.Count == 0;
+            if (!_statusFetchFailed)
             {
-                foreach (var kv in status) _dbqRaw[kv.Key] = kv.Value; // DBQ's own view
-                _dbqDataUnix = dataUnix;                               // how current that view is
+                foreach (var kv in snapshot.Online) _dbqRaw[kv.Key] = kv.Value; // DBQ's own view
+                _dbqDataUnix = snapshot.StatusUnix;                             // when it was measured
+                _statusSourceName = snapshot.Source;
+                _statusFromQueues = snapshot.StatusFromQueues;
             }
 
             // Resolve the displayed status: recent live > DBQ.
             ResolveStatuses();
             _statusResolved = true;
-            UpdateFreshnessLabel();
 
+            // Queue times come with the status. On a failed fetch, keep the last known values.
+            _queueCycleCompleted = true;
+            _lastQueueRefreshUtc = DateTime.UtcNow;
+            _queueRefreshFailed = !snapshot.QueuesUnix.HasValue;
+            if (snapshot.QueuesUnix.HasValue)
+            {
+                _queueByCode.Clear();
+                foreach (var kv in snapshot.Queues) _queueByCode[kv.Key] = kv.Value;
+                _queueDataUnix = snapshot.QueuesUnix;
+                _lastQueueSuccessUtc = _lastQueueRefreshUtc;
+            }
+
+            // "Last seen online" for offline rows: only while something is offline, and at most
+            // every few minutes (Dead by Queue updates it far less often than that).
+            if (_dbqRaw.Values.Any(v => !v) && DateTime.UtcNow - _lastSeenFetchUtc > LastSeenRefreshInterval)
+            {
+                _lastSeenFetchUtc = DateTime.UtcNow;
+                var seen = await DbqClient.GetLastSeenOnlineAsync();
+                if (_exiting || _closed) return;
+                foreach (var kv in seen) _lastSeenOnlineUnix[kv.Key] = kv.Value;
+            }
+
+            UpdateFreshnessLabel();
             if (_exiting || _closed || _tray == null) return;
 
-            // Queue times use a slower cadence than the status poll: every second poll (60 seconds
-            // at the 30-second interval). The counter is not reset while a cycle is skipped, so an
-            // in-flight or offline-only poll is retried on the next tick. A manual refresh forces
-            // the queue pass regardless of the counter.
-            // Queue polling is paused while the window is hidden/minimized; the status poll itself
-            // can keep running for the tray's online notification.
-            bool queueDue = false;
-            if (!_pollingPaused)
-            {
-                _queuePollCounter++;
-                queueDue = forceQueues
-                    || _lastQueueRefreshUtc == DateTime.MinValue
-                    || _queuePollCounter >= QueueRefreshPolls;
-            }
-
-            // Start the queue pass, but don't await it: a slow queue request must not hold up the
-            // next 30-second status poll. The queue cycle paints and sorts once when it completes.
-            bool queueStarted = false;
-            if (queueDue && !_queueRefreshInFlight && HasOnlineRows())
-            {
-                _queuePollCounter = 0;
-                queueStarted = true;
-            }
-
-            // Paint resolved online/offline status and the current queue gating immediately. When
-            // a queue pass is starting, defer the single sort until its data lands; otherwise this
-            // is the one sort for this status cycle.
-            ApplyRowDisplay(applySort: !queueStarted);
-
-            if (queueStarted)
-                _ = RefreshQueuesAsync();
-
+            ApplyRowDisplay();
             UpdateTrayStatus();
         }
 
@@ -352,106 +352,6 @@ namespace MakeYourChoice
         private bool IsResolvedOnline(string code) =>
             code != null && _dbqOnline.TryGetValue(code, out var online) && online;
 
-        // Refresh queue times for every currently-online region. Requests run in parallel with a
-        // concurrency cap; a single in-flight cycle is allowed so a slow response can't overlap the
-        // next timer tick.
-        private async System.Threading.Tasks.Task RefreshQueuesAsync()
-        {
-            if (_queueRefreshInFlight || _exiting || _closed || _pollingPaused) return;
-            _queueRefreshInFlight = true;
-            bool attempted = false;
-            bool anySuccess = false;
-            try
-            {
-                var codes = RegionRowsOnly()
-                    .Select(r => AwsCodeForRegion(r.Key))
-                    .Where(IsResolvedOnline)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                if (codes.Count == 0) return;
-                attempted = true;
-
-                using var gate = new SemaphoreSlim(QueueMaxConcurrency);
-                var tasks = codes.Select(async code =>
-                {
-                    await gate.WaitAsync();
-                    try
-                    {
-                        return (code, result: await DbqClient.GetQueueAsync(code));
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-                }).ToList();
-
-                var results = await Task.WhenAll(tasks);
-                if (_exiting || _closed) return;
-
-                bool anyDbqFailure = false;
-                var missing = new List<string>();
-                foreach (var (code, result) in results)
-                {
-                    if (result.HasData && IsResolvedOnline(code))
-                    {
-                        _queueByCode[code] = result;
-                        anySuccess = true;
-                    }
-                    else
-                    {
-                        anyDbqFailure = true;
-                        // Keep a last known good value while the region is still online. Only rows
-                        // with no cached value are eligible for the Kaery fallback.
-                        if (!_queueByCode.ContainsKey(code)) missing.Add(code);
-                    }
-                }
-
-                if (anyDbqFailure)
-                {
-                    var kaery = await DbqClient.GetKaeryQueuesAsync();
-                    if (_exiting || _closed) return;
-                    foreach (var code in missing)
-                    {
-                        if (IsResolvedOnline(code)
-                            && !_queueByCode.ContainsKey(code)
-                            && kaery.TryGetValue(code, out var queue)
-                            && queue.HasData)
-                        {
-                            _queueByCode[code] = queue;
-                            anySuccess = true;
-                        }
-                    }
-                }
-            }
-            catch
-            {
-                // Best effort: keep the last known values rather than blanking the table.
-            }
-            finally
-            {
-                if (attempted)
-                {
-                    _queueCycleCompleted = true;
-                    _lastQueueRefreshUtc = DateTime.UtcNow;
-                    if (anySuccess) _lastQueueSuccessUtc = _lastQueueRefreshUtc;
-                    _queueRefreshFailed = !anySuccess;
-                    // Paint the finished queue cycle once (one sort) and refresh the tray text, even
-                    // though the status poll that started it has already returned. A cycle can
-                    // finish after a close began; skip the UI in that case.
-                    if (!_exiting && !_closed)
-                    {
-                        ApplyRowDisplay();
-                        UpdateTrayStatus();
-                        // Leave the frozen header alone while hidden; the cached timestamps are
-                        // shown on the next restore.
-                        if (!_pollingPaused)
-                            UpdateFreshnessLabel();
-                    }
-                }
-                _queueRefreshInFlight = false;
-            }
-        }
-
         // Push the resolved online/offline status and queue cache into the row cells, gated on
         // that status. Offline/unknown rows always show "—" and their cached queue values are
         // dropped, even if DBQ returned a mirrored sibling's times for them. The caller can defer
@@ -482,6 +382,9 @@ namespace MakeYourChoice
                                 : System.Windows.Media.Brushes.Gray;
                 if (!ReferenceEquals(row.StatusBrush, statusBrush))
                     row.StatusBrush = statusBrush;
+                var statusDetail = BuildStatusDetail(code, online);
+                if (!string.Equals(row.StatusDetail, statusDetail, StringComparison.Ordinal))
+                    row.StatusDetail = statusDetail;
 
                 // Before the first /regions resolution, leave the initial loading ellipsis alone.
                 if (!_statusResolved && !_queueCycleCompleted)
@@ -518,6 +421,38 @@ namespace MakeYourChoice
             // the rows stay ordered without touching the user's selected mode.
             if (applySort)
                 ApplySort();
+        }
+
+        // Tooltip for a row's status: where it came from and how old it is, when an offline server
+        // was last seen online, and a caution for a server that only just came back.
+        private string BuildStatusDetail(string code, bool? online)
+        {
+            if (code == null) return null;
+            var sb = new StringBuilder();
+            if (_statusSource.TryGetValue(code, out var src) && src == "live" && _lastConnection.TryGetValue(code, out var connected))
+            {
+                sb.Append($"Online: you connected to it at {connected.ToLocalTime():HH:mm}.");
+            }
+            else if (online == null)
+            {
+                sb.Append("No status from Dead by Queue yet.");
+            }
+            else
+            {
+                sb.Append(online == true ? "Online" : "Offline");
+                sb.Append(" per ").Append(_statusSourceName ?? "Dead by Queue");
+                var measured = UnixToUtc(_dbqDataUnix);
+                if (measured.HasValue) sb.Append($", measured at {measured.Value.ToLocalTime():HH:mm}");
+                sb.Append('.');
+            }
+
+            if (online == false && _lastSeenOnlineUnix.TryGetValue(code, out var seenUnix) && UnixToUtc(seenUnix) is DateTime seen)
+                sb.Append($"\nLast seen online at {seen.ToLocalTime():HH:mm} ({FormatAge(seen)}).");
+
+            if (online == true && _backOnlineUtc.TryGetValue(code, out var back) && DateTime.UtcNow - back < BackOnlineNoticeWindow)
+                sb.Append($"\nCame back online at {back.ToLocalTime():HH:mm}. A server that just came back")
+                  .Append("\ncan still fail to find matches for a few minutes.");
+            return sb.ToString();
         }
 
         private static void SetQueueText(RegionRow row, string killer, string survivor, string summary)

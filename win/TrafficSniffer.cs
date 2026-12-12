@@ -16,31 +16,101 @@ namespace MakeYourChoice
         // A persistent receive error must not turn the worker into a tight CPU loop.
         private const int ReceiveErrorBackoffMs = 100;
 
-        private Socket _socket;
-        private readonly byte[] _buffer = new byte[65535];
-        private volatile bool _stopped;
-        private volatile bool _started;
-        private Thread _workerThread;
+        // Network changes (Wi-Fi switch, VPN, DHCP renew) are coalesced for this long before the
+        // sniffer checks whether its address still exists.
+        private const int NetworkSettleMs = 2000;
+
+        // One capture: its own socket, buffer and stop flag, so a quick Stop/Start (the game
+        // watcher does this) can never share state with a worker that is still winding down.
+        private sealed class Capture
+        {
+            public Socket Socket;
+            public Thread Thread;
+            public readonly byte[] Buffer = new byte[65535];
+            public byte[] LocalAddress; // the bound IPv4 address, for the packet direction check
+            public volatile bool Stopped;
+        }
+
+        private readonly object _gate = new();
+        private Capture _capture;
+        private bool _wanted;        // Start() was called and Stop() wasn't
+        private bool _errorShown;    // errors are shown once per run, not on every retry
+        private Timer _networkSettleTimer;
 
         // (remoteIp, remotePort, localPort)
         public event Action<string, int, int> TrafficDetected;
         public IPAddress ListeningIP { get; private set; }
-        private byte[] _localAddressBytes; // ListeningIP as bytes, for the packet direction check
 
+        /// <summary>True while a capture is running.</summary>
+        public bool IsRunning
+        {
+            get { lock (_gate) return _capture != null; }
+        }
+
+        /// <summary>
+        /// Start capturing. Idempotent. Keeps itself running afterwards: when the PC's address
+        /// changes (another network, a VPN, a DHCP renew) the capture moves to the new address, and
+        /// a start that failed because there was no network yet is retried once there is one.
+        /// </summary>
         public void Start()
         {
-            // Start is idempotent; a second call would otherwise leak a raw socket and thread.
-            if (_started) return;
+            lock (_gate)
+            {
+                if (_wanted) return;
+                _wanted = true;
+                NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+                StartCapture();
+            }
+        }
 
-            var localIp = GetLocalIP();
+        private void OnNetworkAddressChanged(object sender, EventArgs e)
+        {
+            lock (_gate)
+            {
+                if (!_wanted) return;
+                _networkSettleTimer ??= new Timer(_ => OnNetworkSettled(), null, Timeout.Infinite, Timeout.Infinite);
+                _networkSettleTimer.Change(NetworkSettleMs, Timeout.Infinite);
+            }
+        }
+
+        private void OnNetworkSettled()
+        {
+            lock (_gate)
+            {
+                if (!_wanted) return;
+                var localIp = GetLocalIP();
+                if (_capture != null && localIp != null && localIp.Equals(ListeningIP)) return; // unchanged
+                StopCapture();
+                if (localIp != null) StartCapture(localIp);
+            }
+        }
+
+        // Errors can come from a network change on a thread-pool thread, and a dialog must neither
+        // open off the UI thread nor block while _gate is held, so it is posted to the UI.
+        private void ShowErrorOnce(string message)
+        {
+            if (_errorShown) return;
+            _errorShown = true;
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+            dispatcher.BeginInvoke((Action)(() =>
+                Dialogs.Show(null, message, "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error)));
+        }
+
+        // Caller holds _gate.
+        private void StartCapture(IPAddress localIp = null)
+        {
+            if (_capture != null) return;
+
+            localIp ??= GetLocalIP();
             if (localIp == null)
             {
-                Dialogs.Show(null, "Sniffer Error: Could not find a valid local IPv4 address with an active gateway.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                // No network yet: OnNetworkAddressChanged starts the capture once there is one.
+                ShowErrorOnce("Sniffer Error: Could not find a valid local IPv4 address with an active gateway.");
                 return;
             }
 
             ListeningIP = localIp;
-            _localAddressBytes = localIp.GetAddressBytes();
 
             Socket socket = null;
             try
@@ -61,29 +131,25 @@ namespace MakeYourChoice
                 {
                     // This often happens if not running as admin or on some specific network setups
                     socket.Dispose();
-                    Dialogs.Show(null, "Sniffer Error: Could not set IOControl ReceiveAll. Ensure you are running as Administrator.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    ShowErrorOnce("Sniffer Error: Could not set IOControl ReceiveAll. Ensure you are running as Administrator.");
                     return;
                 }
 
-                _socket = socket;
-                socket = null; // ownership transferred to the worker/socket field
-                _stopped = false;
-
-                var thread = new Thread(Listen);
-                thread.IsBackground = true;
+                var capture = new Capture { Socket = socket, LocalAddress = localIp.GetAddressBytes() };
+                socket = null; // owned by the capture now
+                var thread = new Thread(() => Listen(capture)) { IsBackground = true, Name = "Traffic sniffer" };
+                capture.Thread = thread;
+                _capture = capture;
                 thread.Start();
-                _workerThread = thread;
-                _started = true;
             }
             catch (Exception ex)
             {
-                // Never leave a half-configured raw socket behind after a failed Start(). The
-                // socket may already have been transferred to _socket before thread.Start() threw.
-                try { _socket?.Close(); } catch { /* best effort */ }
-                _socket = null;
+                // Never leave a half-configured raw socket behind after a failed start.
+                var failed = _capture;
+                _capture = null;
+                try { failed?.Socket?.Close(); } catch { /* best effort */ }
                 try { socket?.Dispose(); } catch { /* best effort */ }
-                _started = false;
-                Dialogs.Show(null, $"Sniffer failed to start: {ex.Message}\n\nEnsure you are running as Administrator.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowErrorOnce($"Sniffer failed to start: {ex.Message}\n\nEnsure you are running as Administrator.");
             }
         }
 
@@ -123,35 +189,35 @@ namespace MakeYourChoice
             return null;
         }
 
-        private void Listen()
+        private void Listen(Capture capture)
         {
-            var socket = _socket;
-            if (socket == null) return;
+            var socket = capture.Socket;
+            var buffer = capture.Buffer;
 
-            while (!_stopped)
+            while (!capture.Stopped)
             {
                 try
                 {
-                    int received = socket.Receive(_buffer);
+                    int received = socket.Receive(buffer);
                     if (received <= 0)
                     {
                         Thread.Sleep(ReceiveErrorBackoffMs);
                         continue;
                     }
 
-                    ParsePacket(_buffer, received);
+                    ParsePacket(buffer, received, capture.LocalAddress);
                 }
                 catch (ObjectDisposedException)
                 {
                     break; // Stop() closed the socket
                 }
-                catch (SocketException) when (_stopped)
+                catch (SocketException) when (capture.Stopped)
                 {
                     break;
                 }
                 catch
                 {
-                    if (_stopped) break;
+                    if (capture.Stopped) break;
                     // Transient socket errors (or a malformed frame slipping past the parser) must
                     // not make this loop retry instantly and peg a CPU core.
                     Thread.Sleep(ReceiveErrorBackoffMs);
@@ -159,9 +225,8 @@ namespace MakeYourChoice
             }
         }
 
-        private void ParsePacket(byte[] buffer, int length)
+        private void ParsePacket(byte[] buffer, int length, byte[] local)
         {
-            var local = _localAddressBytes;
             if (!TryParseGamePacket(buffer.AsSpan(0, length), out var remoteIp, out var remotePort, out var localPort, local))
                 return;
 
@@ -284,17 +349,32 @@ namespace MakeYourChoice
             return true;
         }
 
+        /// <summary>Stop capturing and stop following network changes.</summary>
         public void Stop()
         {
-            _stopped = true;
-            _started = false;
+            lock (_gate)
+            {
+                if (_wanted)
+                {
+                    _wanted = false;
+                    NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+                }
+                _networkSettleTimer?.Dispose();
+                _networkSettleTimer = null;
+                StopCapture();
+            }
+        }
 
-            var socket = _socket;
-            _socket = null;
-            try { socket?.Close(); } catch { /* best effort */ }
+        // Caller holds _gate.
+        private void StopCapture()
+        {
+            var capture = _capture;
+            _capture = null;
+            if (capture == null) return;
 
-            var thread = _workerThread;
-            _workerThread = null;
+            capture.Stopped = true;
+            try { capture.Socket?.Close(); } catch { /* best effort */ }
+            var thread = capture.Thread;
             if (thread != null && thread != Thread.CurrentThread)
             {
                 try { thread.Join(250); } catch { /* best effort */ }

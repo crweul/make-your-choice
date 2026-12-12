@@ -69,6 +69,10 @@ namespace MakeYourChoice
         private Brush _statusBrush = Brushes.Gray;
         public Brush StatusBrush { get => _statusBrush; set { _statusBrush = value; Raise(nameof(StatusBrush)); } }
 
+        // Status tooltip: source, measurement time, last seen online (see BuildStatusDetail).
+        private string _statusDetail;
+        public string StatusDetail { get => _statusDetail; set { _statusDetail = value; Raise(nameof(StatusDetail)); } }
+
         private string _killerQueueText = "…";
         public string KillerQueueText { get => _killerQueueText; set { _killerQueueText = value; Raise(nameof(KillerQueueText)); Raise(nameof(IsKillerQueuePlaceholder)); } }
 
@@ -159,8 +163,13 @@ namespace MakeYourChoice
         private bool _minimizeToTray = true;
         // Notify (tray balloon) when the preferred server transitions offline -> online.
         private bool _notifyServerOnline = false;
-        // How often (seconds) the Dead by Queue poll runs. Fixed at 30s.
-        private const int PollIntervalSeconds = 30;
+        // How often (seconds) the Dead by Queue poll runs (Options; see PollIntervals).
+        private int _pollIntervalSeconds = PollIntervals.DefaultSeconds;
+        // Run the "Connected to" packet watcher only while Dead by Daylight is running (Options,
+        // default off). The game watcher costs one process snapshot every 5 s while the game is
+        // closed and nothing while it runs.
+        private bool _sniffOnlyWhileGameRunning;
+        private GameProcessWatcher _gameWatcher;
         // Start automatically at Windows logon (via a scheduled task so the elevated app launches
         // without a UAC prompt each login).
         private bool _startWithWindows = false;
@@ -197,14 +206,28 @@ namespace MakeYourChoice
             @"^(?<ms>\d+)\s*ms$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private TrafficSniffer _sniffer;
-        private bool _snifferStarted;
         private AwsIpService _awsService;
         private string _lastDetectedIp;
         private int _lastDetectedPort;
         private string _lastDetectedRegion;
         private string _lastConnectionDetail; // IP, AWS range and reverse DNS of the last server, for the tooltip
-        // Server IP -> region lookup, shared by every packet from that server.
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<AwsIpService.IpRegionInfo>> _ipLookups = new();
+        // Server IP -> region lookup, shared by every packet from that server. An answer that
+        // couldn't name the region isn't final: it is asked again on a backoff schedule
+        // (AwsIpService.UnplacedRetryDelay), so a reverse-DNS timeout or a missing AWS list heals
+        // itself during the match instead of leaving "Unknown region" up for the rest of the session.
+        private sealed class IpLookup
+        {
+            public IpLookup(Task<AwsIpService.IpRegionInfo> task, int attempt)
+            {
+                Task = task;
+                Attempt = attempt;
+            }
+
+            public Task<AwsIpService.IpRegionInfo> Task { get; }
+            public int Attempt { get; }
+            public long RetryAtTicks = long.MaxValue; // set when an unplaced answer lands
+        }
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IpLookup> _ipLookups = new();
         private long _lastConnectionUiTicks;
         private DispatcherTimer _pingTimer;
         private bool _pingRefreshInFlight;
@@ -268,6 +291,9 @@ namespace MakeYourChoice
             public bool MinimizeToTray { get; set; } = true;
             public bool NotifyServerOnline { get; set; }
             public bool StartWithWindows { get; set; }
+            // Same key the 3.0 fork used; any stored number is snapped to a current choice.
+            public int PollIntervalSeconds { get; set; } = PollIntervals.DefaultSeconds;
+            public bool SniffOnlyWhileGameRunning { get; set; }
             public List<string> SelectedRegions { get; set; }
             // The selection that was actually applied, kept apart from the (possibly pending) ticks.
             // Missing in older configs; LoadActiveRules falls back to SelectedRegions for those.
@@ -297,12 +323,15 @@ namespace MakeYourChoice
 
             // Initialize AWS Service and Sniffer
             _awsService = new AwsIpService();
+            // Newer AWS ranges can place servers differently: look every server up again.
+            _awsService.RangesUpdated += () => _ipLookups.Clear();
             _sniffer = new TrafficSniffer();
             _sniffer.TrafficDetected += OnTrafficDetected;
 
             BuildRegionRows();
             RegionList.ItemsSource = _rows;
             CbSort.SelectedIndex = 0; // Default (original) order
+            foreach (var label in PollIntervals.Labels) CbPollInterval.Items.Add(label);
 
             LoadSettings();
             LoadActiveRules();
@@ -550,24 +579,14 @@ namespace MakeYourChoice
 
             try
             {
-                var queueAttemptBefore = _lastQueueRefreshUtc;
-
-                // Start latency first, then let the status/queue fetch run alongside it. Starting
-                // latency after awaiting status made the manual refresh wait on the slowest queue
-                // request before the first ping even left the machine.
+                // Start latency first, then let the status/queue fetch run alongside it, so the
+                // first ping doesn't wait on Dead by Queue.
                 ResetPingCadence();
                 _ = RefreshPingsAsync();
 
-                // Both loops use their own in-flight guards; this await covers the status pass. Any
-                // queue refresh it starts runs in the background, so the click doesn't wait on
-                // queue HTTP calls before the UI responds.
-                await RefreshStatusAsync(forceQueues: true);
-
-                // If an automatic poll was already running, the forced queue pass above may have
-                // been skipped; make sure this click still refreshes queue times. The attempt
-                // timestamp (not the success timestamp) avoids retrying a failed pass immediately.
-                if (_lastQueueRefreshUtc == queueAttemptBefore && !_queueRefreshInFlight)
-                    await RefreshQueuesAsync();
+                // Status and queue times arrive in one poll. If an automatic poll is already
+                // running, this awaits it instead of stacking a second one.
+                await RefreshStatusAsync();
             }
             catch
             {
@@ -628,18 +647,23 @@ namespace MakeYourChoice
                 text = "Queue update failed";
                 warning = true;
             }
-            else if (_queueRefreshFailed)
-            {
-                text = $"Updated {queueTime.Value.ToLocalTime():HH:mm:ss} · retrying";
-                warning = true;
-            }
             else if (!hasQueueTime)
             {
                 text = "Loading queues…";
             }
             else
             {
-                text = $"Updated {queueTime.Value.ToLocalTime():HH:mm:ss}";
+                // Show when Dead by Queue measured the data, not when we fetched it: its data can
+                // be far older than our poll, and that age is what matters when picking a server.
+                var measured = NewestDataUtc();
+                text = measured.HasValue
+                    ? $"Data from {measured.Value.ToLocalTime():HH:mm}"
+                    : $"Updated {queueTime.Value.ToLocalTime():HH:mm:ss}";
+                if (_queueRefreshFailed)
+                {
+                    text += " · retrying";
+                    warning = true;
+                }
             }
 
             LastUpdatedText.Text = text;
@@ -648,9 +672,21 @@ namespace MakeYourChoice
                 : (TryFindResource("TextFillColorTertiaryBrush") as Brush ?? Brushes.Gray);
 
             var tip = new StringBuilder();
-            tip.Append(hasQueueTime
-                ? $"Queue times: {queueTime.Value.ToLocalTime():HH:mm:ss} ({FormatAge(queueTime.Value)})"
+            var source = _statusSourceName ?? "Dead by Queue";
+            var statusUtc = UnixToUtc(_dbqDataUnix);
+            var queueUtc = UnixToUtc(_queueDataUnix);
+            tip.Append(statusUtc.HasValue
+                ? $"Server status: measured by {source} at {statusUtc.Value.ToLocalTime():HH:mm} ({FormatAge(statusUtc.Value)})"
+                  + (_statusFromQueues ? ", from its queue data" : "")
+                : "Server status: not loaded yet");
+            tip.Append('\n');
+            tip.Append(queueUtc.HasValue
+                ? $"Queue times: measured at {queueUtc.Value.ToLocalTime():HH:mm} ({FormatAge(queueUtc.Value)})"
                 : "Queue times: not loaded yet");
+            tip.Append('\n');
+            tip.Append(hasQueueTime
+                ? $"Last checked: {queueTime.Value.ToLocalTime():HH:mm:ss}, every {FormatInterval(_pollIntervalSeconds)}"
+                : "Last checked: —");
             tip.Append('\n');
             tip.Append(_lastPingRefreshUtc.HasValue
                 ? $"Latency: {_lastPingRefreshUtc.Value.ToLocalTime():HH:mm:ss} ({FormatAge(_lastPingRefreshUtc.Value)})"
@@ -659,8 +695,26 @@ namespace MakeYourChoice
                 tip.Append("\nServer status: update failed; showing the last known values.");
             if (_queueRefreshFailed)
                 tip.Append("\nQueue update failed; keeping the last known values while retrying.");
+            tip.Append("\n\nDead by Queue measures queue times about every 20 minutes and server status once an hour;");
+            tip.Append("\nthe newer of the two decides Online/Offline.");
             LastUpdatedText.ToolTip = tip.ToString();
         }
+
+        private static DateTime? UnixToUtc(long? unix) =>
+            unix.HasValue && unix.Value > 0 ? DateTimeOffset.FromUnixTimeSeconds(unix.Value).UtcDateTime : null;
+
+        // The newer of the status and queue measurement times.
+        private DateTime? NewestDataUtc()
+        {
+            var a = UnixToUtc(_dbqDataUnix);
+            var b = UnixToUtc(_queueDataUnix);
+            if (a == null) return b;
+            if (b == null) return a;
+            return a > b ? a : b;
+        }
+
+        private static string FormatInterval(int seconds) =>
+            seconds < 60 ? $"{seconds} seconds" : seconds == 60 ? "minute" : $"{seconds / 60} minutes";
 
         private static string FormatAge(DateTime utc)
         {
@@ -844,7 +898,7 @@ namespace MakeYourChoice
                     if (Directory.Exists(Path.GetDirectoryName(SettingsFilePath)) && File.Exists(SettingsFilePath))
                     {
                         var yaml = File.ReadAllText(SettingsFilePath);
-                        // IgnoreUnmatchedProperties so retired keys (e.g. PollIntervalSeconds) in an older
+                        // IgnoreUnmatchedProperties so retired keys (e.g. UseHardRegionLock) in an older
                         // config don't fail the whole load.
                         var deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
                         var settings = deserializer.Deserialize<UserSettings>(yaml);
@@ -868,6 +922,8 @@ namespace MakeYourChoice
                             _minimizeToTray = settings.MinimizeToTray;
                             _notifyServerOnline = settings.NotifyServerOnline;
                             _startWithWindows = settings.StartWithWindows;
+                            _pollIntervalSeconds = PollIntervals.Normalize(settings.PollIntervalSeconds);
+                            _sniffOnlyWhileGameRunning = settings.SniffOnlyWhileGameRunning;
                             _savedSelection = settings.SelectedRegions ?? new List<string>();
                             _persistedAppliedSelection = settings.AppliedRegions ?? new List<string>();
                             restoredSortMode = SortModePersistence.Parse(settings.SortMode);
@@ -910,6 +966,8 @@ namespace MakeYourChoice
                     MinimizeToTray = _minimizeToTray,
                     NotifyServerOnline = _notifyServerOnline,
                     StartWithWindows = _startWithWindows,
+                    PollIntervalSeconds = _pollIntervalSeconds,
+                    SniffOnlyWhileGameRunning = _sniffOnlyWhileGameRunning,
                     SelectedRegions = GetCheckedRegionKeys(),
                     AppliedRegions = RegionCatalog.SelectableNames.Where(_activeRegions.Contains).ToList(),
                     SortMode = SortModePersistence.Serialize(_sortMode),
@@ -1053,7 +1111,41 @@ namespace MakeYourChoice
         private void OnNavMisc(object sender, RoutedEventArgs e) => SetTab(Tab.Misc);
         private void OnNavOptions(object sender, RoutedEventArgs e) => SetTab(Tab.Options);
 
-        private void OnKofi(object sender, RoutedEventArgs e) => OpenUrl("https://ko-fi.com/kylo");
+        // The people behind Make Your Choice, in the order the menu lists them. Someone without a
+        // Ko-fi page gets their GitHub profile; adding one later is a one-line change here.
+        internal static readonly (string Name, string Role, string Url, bool IsKofi)[] Supporters =
+        {
+            ("Kaii", "Creator", "https://ko-fi.com/kaii", true),
+            ("snoggles", "Contributor", "https://github.com/snoggles", false),
+            ("amazedturnip", "Contributor", "https://ko-fi.com/amazedturnip", true),
+            ("Owzzzz", "Contributor", "https://github.com/Owzzzz", false),
+        };
+
+        // Ko-fi button: a menu with one entry per person.
+        private void OnKofi(object sender, RoutedEventArgs e)
+        {
+            var menu = new ContextMenu
+            {
+                PlacementTarget = KofiButton,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Right,
+                HorizontalOffset = 6,
+            };
+            menu.Items.Add(new MenuItem { Header = "Support the people who made this", IsEnabled = false });
+            menu.Items.Add(new Separator());
+            foreach (var (name, role, url, isKofi) in Supporters)
+            {
+                var item = new MenuItem
+                {
+                    Header = $"{name} — {role.ToLowerInvariant()}",
+                    InputGestureText = isKofi ? "Ko-fi" : "GitHub",
+                    ToolTip = isKofi ? url : $"No Ko-fi page yet. Opens {name}'s GitHub profile.",
+                };
+                var target = url;
+                item.Click += (_, __) => OpenUrl(target);
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        }
 
         private void OnGitHub(object sender, RoutedEventArgs e)
         {
@@ -1134,13 +1226,43 @@ namespace MakeYourChoice
 
         // ── Lifecycle ───────────────────────────────────────────────
 
-        private void StartSniffer()
+        private void StartSniffer() => ApplySnifferMode();
+
+        // Run the sniffer all the time, or only while Dead by Daylight runs (Options). Safe to call
+        // repeatedly: it reconciles the sniffer with the setting and the game's state.
+        private void ApplySnifferMode()
         {
-            if (_snifferStarted || _sniffer == null)
-                return;
-            _snifferStarted = true;
-            _sniffer.Start();
+            if (_closed || _sniffer == null) return;
+
+            if (!_sniffOnlyWhileGameRunning)
+            {
+                _gameWatcher?.Dispose();
+                _gameWatcher = null;
+                _sniffer.Start();
+            }
+            else
+            {
+                if (_gameWatcher == null)
+                {
+                    _gameWatcher = new GameProcessWatcher();
+                    _gameWatcher.RunningChanged += _ =>
+                    {
+                        try { Dispatcher.BeginInvoke((Action)ApplySnifferMode); }
+                        catch { /* window is gone */ }
+                    };
+                    _gameWatcher.Start();
+                }
+                if (_gameWatcher.IsRunning) _sniffer.Start();
+                else _sniffer.Stop();
+            }
+            UpdateConnectionTooltip();
         }
+
+        // True while the setting keeps the sniffer off because the game isn't running.
+        private bool IsWaitingForGame =>
+            _sniffOnlyWhileGameRunning && !(_gameWatcher?.IsRunning ?? false);
+
+        private string IdleConnectionText => IsWaitingForGame ? "Waiting for Dead by Daylight…" : "Waiting for match…";
 
         private async Task FetchGitIdentityAsync()
         {
@@ -1179,6 +1301,8 @@ namespace MakeYourChoice
             _closed = true;
             // Remember this session's ticked regions for next launch.
             try { SaveSettings(); } catch { /* ignore */ }
+            _gameWatcher?.Dispose();
+            _gameWatcher = null;
             if (_sniffer != null)
             {
                 _sniffer.TrafficDetected -= OnTrafficDetected;
@@ -1267,14 +1391,8 @@ namespace MakeYourChoice
             // Latency can run alongside the status/queue cycle; it has its own in-flight guard.
             _ = RefreshPingsAsync();
 
-            var queueAttemptBefore = _lastQueueRefreshUtc;
-            await RefreshStatusAsync(forceQueues: true);
+            await RefreshStatusAsync();
             if (_closed || _exiting || _pollingPaused) return;
-
-            // A status poll that was already running when we resumed may have skipped its queue
-            // step (it was paused), so make sure this catch-up still refreshes queue times.
-            if (_lastQueueRefreshUtc == queueAttemptBefore && !_queueRefreshInFlight)
-                await RefreshQueuesAsync();
 
             UpdateFreshnessLabel();
         }
@@ -1287,15 +1405,26 @@ namespace MakeYourChoice
             if (_closed || _awsService == null) return;
 
             // Resolve each server IP once (ip-ranges lookup, maybe a reverse-DNS query) and reuse it.
-            bool isNewIp = !_ipLookups.ContainsKey(ip);
-            if (isNewIp && _ipLookups.Count > 256) _ipLookups.Clear(); // a session sees a few dozen at most
-            var lookup = _ipLookups.GetOrAdd(ip, key => Task.Run(() => _awsService.ResolveIp(key)));
+            long nowTicks = Environment.TickCount64;
+            bool isNewIp = !_ipLookups.TryGetValue(ip, out var entry);
+            if (isNewIp)
+            {
+                if (_ipLookups.Count > 256) _ipLookups.Clear(); // a session sees a few dozen at most
+                entry = _ipLookups.GetOrAdd(ip, key => StartIpLookup(key, 1));
+            }
+            else if (nowTicks >= Interlocked.Read(ref entry.RetryAtTicks))
+            {
+                // The last answer couldn't name the region: ask again. The chip keeps showing the
+                // current answer meanwhile and updates when a better one lands.
+                var retry = StartIpLookup(ip, entry.Attempt + 1);
+                entry = _ipLookups.TryUpdate(ip, retry, entry) ? retry : _ipLookups.GetOrAdd(ip, retry);
+            }
+            var lookup = entry.Task;
 
             // Throttle UI work to once a second: the old per-packet update re-read the hosts file on
             // every packet. A server we haven't shown yet goes through immediately.
-            long now = Environment.TickCount64;
-            if (!isNewIp && now - Interlocked.Read(ref _lastConnectionUiTicks) < 1000) return;
-            Interlocked.Exchange(ref _lastConnectionUiTicks, now);
+            if (!isNewIp && nowTicks - Interlocked.Read(ref _lastConnectionUiTicks) < 1000) return;
+            Interlocked.Exchange(ref _lastConnectionUiTicks, nowTicks);
 
             // A new server: don't leave the previous server's region on screen while this one is
             // looked up (reverse DNS can take a moment).
@@ -1307,20 +1436,33 @@ namespace MakeYourChoice
 
             lookup.ContinueWith(t =>
             {
-                if (_closed || t.Status != TaskStatus.RanToCompletion) { _ipLookups.TryRemove(ip, out _); return; }
+                // A failed lookup is retried on the same schedule as an unplaced answer.
+                if (_closed || t.Status != TaskStatus.RanToCompletion) return;
                 var info = t.Result;
-                // Answered while the AWS ranges were still unavailable (offline at launch): show it, but
-                // don't cache it, so a later packet retries once the ranges load.
-                if (!info.RangesLoaded) _ipLookups.TryRemove(ip, out _);
                 try { Dispatcher.BeginInvoke((Action)(() => ApplyConnection(ip, port, info))); }
                 catch { /* window is gone */ }
             }, TaskScheduler.Default);
+        }
+
+        private IpLookup StartIpLookup(string ip, int attempt)
+        {
+            var entry = new IpLookup(Task.Run(() => _awsService.ResolveIp(ip)), attempt);
+            entry.Task.ContinueWith(t =>
+            {
+                bool placed = t.Status == TaskStatus.RanToCompletion && t.Result.RegionCode != null;
+                Interlocked.Exchange(ref entry.RetryAtTicks, placed
+                    ? long.MaxValue
+                    : Environment.TickCount64 + (long)AwsIpService.UnplacedRetryDelay(attempt).TotalMilliseconds);
+            }, TaskScheduler.Default);
+            return entry;
         }
 
         // UI thread: a new server was seen and its region is still being looked up.
         private void ShowConnectionLookup(string ip, int port)
         {
             if (_closed) return;
+            // Already showing this server (its answer is being refreshed): keep the current text.
+            if (ip == _lastDetectedIp) return;
             _lastDetectedIp = ip;
             _lastDetectedPort = port;
             _lastDetectedRegion = null;
@@ -1399,20 +1541,24 @@ namespace MakeYourChoice
 
                 if (seconds >= 5)
                 {
-                    ConnectedValue.Text = "Waiting for match…";
+                    ConnectedValue.Text = IdleConnectionText;
                     ConnectionDot.Foreground = Brushes.LightSlateGray;
                 }
             }
             else
             {
                 header = "Most recent connection: —";
+                ConnectedValue.Text = IdleConnectionText;
             }
 
             ConnectedValue.ToolTip =
                 header + "\n\n" +
                 (_lastConnectionDetail != null ? _lastConnectionDetail + "\n\n" : "") +
                 "This is the region that Dead by Daylight chose\n" +
-                "when connecting you to their game.";
+                "when connecting you to their game." +
+                (_sniffOnlyWhileGameRunning
+                    ? "\n\nConnections are only watched while Dead by Daylight\nis running (Options)."
+                    : "");
         }
 
         private static string FormatSmallCapsTime(DateTime dt)
@@ -2407,6 +2553,8 @@ namespace MakeYourChoice
             TsMinTray.IsChecked = _minimizeToTray;
             TsNotify.IsChecked = _notifyServerOnline;
             TsStartup.IsChecked = _startWithWindows;
+            CbPollInterval.SelectedIndex = PollIntervals.IndexOf(_pollIntervalSeconds);
+            TsSniffOnlyGame.IsChecked = _sniffOnlyWhileGameRunning;
             CbTheme.SelectedIndex = _theme == ThemeSetting.Dark ? 2 : _theme == ThemeSetting.Light ? 1 : 0;
             TbGamePath.Text = _gamePath ?? string.Empty;
             UpdateGameFolderStatus();
@@ -2479,6 +2627,8 @@ namespace MakeYourChoice
             TsMinTray.IsChecked = true;
             TsNotify.IsChecked = false;
             TsStartup.IsChecked = false;
+            CbPollInterval.SelectedIndex = PollIntervals.IndexOf(PollIntervals.DefaultSeconds);
+            TsSniffOnlyGame.IsChecked = false;
         }
 
         private void OnOptionsApply(object sender, RoutedEventArgs e)
@@ -2535,8 +2685,20 @@ namespace MakeYourChoice
             _notifyServerOnline = TsNotify.IsChecked == true;
             bool startupChanged = _startWithWindows != (TsStartup.IsChecked == true);
             _startWithWindows = TsStartup.IsChecked == true;
+            int pollSeconds = PollIntervals.FromIndex(CbPollInterval.SelectedIndex);
+            bool pollChanged = pollSeconds != _pollIntervalSeconds;
+            _pollIntervalSeconds = pollSeconds;
+            bool sniffModeChanged = _sniffOnlyWhileGameRunning != (TsSniffOnlyGame.IsChecked == true);
+            _sniffOnlyWhileGameRunning = TsSniffOnlyGame.IsChecked == true;
             SaveSettings();
             if (startupChanged) SetAutoStart(_startWithWindows);
+            if (pollChanged && _dbqTimer != null)
+            {
+                // Takes effect now: restart the countdown at the new interval.
+                _dbqTimer.Interval = TimeSpan.FromSeconds(_pollIntervalSeconds);
+                if (_dbqTimer.IsEnabled) { _dbqTimer.Stop(); _dbqTimer.Start(); }
+            }
+            if (sniffModeChanged) ApplySnifferMode();
 
             // Keep the backend in sync with the UI on demand: if a gatekeep-based selection is
             // already applied and the firewall rules changed, re-apply now so the hosts entries and

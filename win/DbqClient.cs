@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace MakeYourChoice
@@ -26,15 +25,38 @@ namespace MakeYourChoice
     }
 
     /// <summary>
+    /// One poll's view of the servers: online/offline per AWS region, queue times for the online
+    /// ones, and when the data was measured (unix seconds, UTC).
+    /// </summary>
+    public sealed class StatusSnapshot
+    {
+        public Dictionary<string, bool> Online { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, QueueResult> Queues { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>When the online/offline view was measured.</summary>
+        public long? StatusUnix { get; set; }
+        /// <summary>When the queue times were measured; null when no queue data could be fetched.</summary>
+        public long? QueuesUnix { get; set; }
+        /// <summary>True when the newer queue measurement decided online/offline (see Combine).</summary>
+        public bool StatusFromQueues { get; set; }
+        /// <summary>"Dead by Queue", or "kaery.fr" when the relay had to stand in.</summary>
+        public string Source { get; set; }
+    }
+
+    /// <summary>
     /// Client for the public Dead by Queue API (https://www.deadbyqueue.com), used to show real
-    /// server online/offline status and killer/survivor queue times.
+    /// server online/offline status and killer/survivor queue times. These are the endpoints DBQ's
+    /// own site uses:
     ///
-    ///   GET /regions                  -> {"regions":{"us-east-2":false,"eu-west-2":true, ...}}
-    ///                                    true = region online, false = offline / ramped down
-    ///   GET /queuetime?region=<code>  -> "Killer: 10m24s | Survivor: 12s"  (plain text)
+    ///   GET /regions      -> {"lastupdated2":…,"regions":{"us-east-2":false,"eu-west-2":true,…}}
+    ///                        true = region online, false = offline / ramped down
+    ///   GET /queues       -> {"lastupdated2":…,"queues":{"live":{"us-east-1":{"killer":{"time":"206"},…}}}}
+    ///                        every region's queue times in one response; ramped-down regions are absent
+    ///   GET /region/when  -> {"regions":{"ca-central-1":<unix last seen online>,…}}
     ///
-    /// NOTE: the queue endpoint returns "HTTP 500" for browser-like ("Mozilla/...") User-Agents,
-    /// so we send a simple product token instead.
+    /// Measured 2026-12-12 (one sample a minute for 20 minutes): /regions is refreshed once an hour
+    /// (20:06, 21:06 UTC) and /queues about every 19 minutes (20:37, 20:56), so the newer of the two
+    /// decides the status. kaery.fr relays the same data with the same timestamps, a minute or two
+    /// later, so it is only asked when Dead by Queue fails.
     /// </summary>
     public static class DbqClient
     {
@@ -47,21 +69,16 @@ namespace MakeYourChoice
             "https://api2.deadbyqueue.com/regions",
             "https://api.deadbyqueue.com/regions",
         };
-        // The queue endpoint is the opposite: api serves real text while api2 has returned an empty
-        // JSON body, so try api first and keep api2 as a fallback.
-        private static readonly string[] QueueUrls =
+        // Every region's queue times in one request (DBQ's site uses api2).
+        private static readonly string[] QueuesUrls =
         {
-            "https://api.deadbyqueue.com/queuetime?region=",
-            "https://api2.deadbyqueue.com/queuetime?region=",
+            "https://api2.deadbyqueue.com/queues",
+            "https://api.deadbyqueue.com/queues",
         };
 
-        private const string KaeryMatchmakingUrl = "https://kaery.fr/api/matchmaking";
+        private const string LastSeenUrl = "https://api2.deadbyqueue.com/region/when";
 
-        // Accepts 59s, 2m23s, 1h2m3s (case-insensitive). The duration group itself can be empty so
-        // a role with no value is recognized and ignored.
-        private static readonly Regex QueueRoleRegex = new(
-            @"\b(?<role>Killer|Survivor)\s*:\s*(?<time>(?:\d+h)?(?:\d+m)?(?:\d+s)?)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private const string KaeryMatchmakingUrl = "https://kaery.fr/api/matchmaking";
 
         private static readonly HttpClient _http = CreateClient();
 
@@ -127,147 +144,260 @@ namespace MakeYourChoice
         }
 
         /// <summary>
-        /// Returns the parsed Killer/Survivor queue times for an AWS region. Tries the DBQ queue
-        /// mirrors in order and returns Empty when neither produces a usable response.
+        /// Status and queue times for one poll: /regions and /queues from Dead by Queue (two small
+        /// requests), and kaery.fr only for whatever Dead by Queue couldn't supply. Never throws; a
+        /// snapshot with no Online entries means status couldn't be fetched at all.
         /// </summary>
-        public static async Task<QueueResult> GetQueueAsync(string awsRegion)
+        public static async Task<StatusSnapshot> GetSnapshotAsync()
         {
-            foreach (var baseUrl in QueueUrls)
+            var regionsTask = GetRegionStatusAsync();
+            var queuesTask = GetQueuesAsync();
+            await Task.WhenAll(regionsTask, queuesTask);
+            var (regions, regionsUnix) = regionsTask.Result;
+            var (queues, queuesUnix) = queuesTask.Result;
+            var source = "Dead by Queue";
+
+            if (regions.Count == 0 || queues == null)
+            {
+                var kaery = await GetKaeryAsync();
+                if (kaery != null)
+                {
+                    if (regions.Count == 0 && kaery.Value.regions.Count > 0)
+                    {
+                        (regions, regionsUnix) = (kaery.Value.regions, kaery.Value.regionsUnix);
+                        source = "kaery.fr";
+                    }
+                    if (queues == null && kaery.Value.queues != null)
+                        (queues, queuesUnix) = (kaery.Value.queues, kaery.Value.queuesUnix);
+                }
+            }
+            return Combine(regions, regionsUnix, queues, queuesUnix, source);
+        }
+
+        /// <summary>
+        /// Merge the two measurements. Status comes from /regions, unless the queue measurement is
+        /// newer: it only lists regions that were serving matches when it ran, so then a listed
+        /// region is online and a missing one is offline. A queue response listing fewer than half
+        /// the regions is treated as partial and never used for status. Queue times are kept only
+        /// for regions that end up online.
+        /// </summary>
+        internal static StatusSnapshot Combine(
+            Dictionary<string, bool> regions, long? regionsUnix,
+            Dictionary<string, QueueResult> queues, long? queuesUnix,
+            string source)
+        {
+            var snapshot = new StatusSnapshot { Source = source, StatusUnix = regionsUnix, QueuesUnix = queues != null ? queuesUnix : null };
+            foreach (var kv in regions) snapshot.Online[kv.Key] = kv.Value;
+
+            bool queuesComplete = queues != null && queuesUnix.HasValue
+                && queues.Count >= Math.Max(1, regions.Count / 2);
+            if (queuesComplete && (!regionsUnix.HasValue || queuesUnix.Value > regionsUnix.Value))
+            {
+                foreach (var code in snapshot.Online.Keys.ToList())
+                    snapshot.Online[code] = queues.ContainsKey(code);
+                foreach (var code in queues.Keys)
+                    snapshot.Online[code] = true;
+                snapshot.StatusUnix = queuesUnix;
+                snapshot.StatusFromQueues = true;
+            }
+
+            if (queues != null)
+            {
+                foreach (var kv in queues)
+                {
+                    if (kv.Value.HasData && snapshot.Online.TryGetValue(kv.Key, out var online) && online)
+                        snapshot.Queues[kv.Key] = kv.Value;
+                }
+            }
+            return snapshot;
+        }
+
+        // /queues from the first mirror that answers sensibly; (null, null) when none does.
+        private static async Task<(Dictionary<string, QueueResult> queues, long? dataUnix)> GetQueuesAsync()
+        {
+            foreach (var url in QueuesUrls)
             {
                 try
                 {
-                    var text = (await _http.GetStringAsync(baseUrl + Uri.EscapeDataString(awsRegion))).Trim();
-                    var parsed = ParseQueueText(text);
-                    if (parsed.Ok) return parsed;
+                    var parsed = ParseQueues(await _http.GetStringAsync(url));
+                    if (parsed.queues != null && parsed.queues.Count > 0) return parsed;
                 }
-                catch { /* try next mirror */ }
+                catch { /* try the next mirror */ }
             }
-            return QueueResult.Empty; // no mirror had a queue (e.g. region down) -> caller shows nothing
+            return (null, null);
         }
 
         /// <summary>
-        /// One bulk Kaery request used only when one or more DBQ queue calls failed. Returns AWS
-        /// region code -> queue result for active regions, preferring mode == "live" and falling back
-        /// to "live-event" / "ptb" only when live data is unavailable for that region.
+        /// Parse /queues: live-mode queue times per region (seconds, sent as strings) and the
+        /// measurement time. A region with no usable times is still listed (it was measured), but
+        /// without data. Returns (null, null) for anything unreadable.
         /// </summary>
-        public static async Task<Dictionary<string, QueueResult>> GetKaeryQueuesAsync()
+        internal static (Dictionary<string, QueueResult> queues, long? dataUnix) ParseQueues(string json)
         {
-            try
-            {
-                var text = await _http.GetStringAsync(KaeryMatchmakingUrl);
-                return ParseKaery(text);
-            }
-            catch
-            {
-                // Network failure -> empty; callers keep any last known values.
-                return new Dictionary<string, QueueResult>(StringComparer.OrdinalIgnoreCase);
-            }
-        }
-
-        /// <summary>
-        /// Parses a Kaery matchmaking payload into AWS region code -> queue result. Split out of
-        /// GetKaeryQueuesAsync so the mode-preference rules are unit-testable without HTTP.
-        /// </summary>
-        internal static Dictionary<string, QueueResult> ParseKaery(string json)
-        {
-            var result = new Dictionary<string, QueueResult>(StringComparer.OrdinalIgnoreCase);
-            if (string.IsNullOrWhiteSpace(json)) return result;
-
             try
             {
                 using var doc = JsonDocument.Parse(json);
-                if (!doc.RootElement.TryGetProperty("estimations", out var estimations)
-                    || estimations.ValueKind != JsonValueKind.Array)
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("queues", out var all) || all.ValueKind != JsonValueKind.Object
+                    || !all.TryGetProperty("live", out var live) || live.ValueKind != JsonValueKind.Object)
+                    return (null, null);
+
+                long? dataUnix = root.TryGetProperty("lastupdated2", out var lu)
+                    && lu.ValueKind == JsonValueKind.Number && lu.TryGetInt64(out var luv) ? luv : null;
+
+                var result = new Dictionary<string, QueueResult>(StringComparer.OrdinalIgnoreCase);
+                foreach (var region in live.EnumerateObject())
                 {
-                    return result;
+                    int? killer = ReadRoleSeconds(region.Value, "killer");
+                    int? survivor = ReadRoleSeconds(region.Value, "survivor");
+                    result[region.Name] = MakeQueue(killer, survivor);
                 }
-
-                var live = new Dictionary<string, QueueResult>(StringComparer.OrdinalIgnoreCase);
-                var fallback = new Dictionary<string, QueueResult>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var e in estimations.EnumerateArray())
-                {
-                    if (e.ValueKind != JsonValueKind.Object) continue;
-                    if (!e.TryGetProperty("region", out var regionEl)
-                        || regionEl.ValueKind != JsonValueKind.String) continue;
-                    var region = regionEl.GetString();
-                    if (string.IsNullOrWhiteSpace(region)) continue;
-
-                    // Never trust a region Kaery itself marks disabled, even if it carries values.
-                    if (e.TryGetProperty("etatRegion", out var etatEl)
-                        && etatEl.ValueKind == JsonValueKind.String
-                        && string.Equals(etatEl.GetString(), "desactivee", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    var killerSeconds = ReadSeconds(e, "tueurSecondes");
-                    var survivorSeconds = ReadSeconds(e, "survivantSecondes");
-                    if (killerSeconds == null && survivorSeconds == null) continue;
-
-                    var killer = killerSeconds.HasValue ? FormatSeconds(killerSeconds.Value) : "";
-                    var survivor = survivorSeconds.HasValue ? FormatSeconds(survivorSeconds.Value) : "";
-                    var queue = new QueueResult
-                    {
-                        Ok = true,
-                        KillerText = killer,
-                        SurvivorText = survivor,
-                        RawText = BuildRawText(killer, survivor),
-                    };
-
-                    var mode = e.TryGetProperty("mode", out var modeEl) && modeEl.ValueKind == JsonValueKind.String
-                        ? modeEl.GetString()
-                        : null;
-
-                    if (string.Equals(mode, "live", StringComparison.OrdinalIgnoreCase))
-                        live[region] = queue;
-                    else if (string.Equals(mode, "live-event", StringComparison.OrdinalIgnoreCase)
-                             || string.Equals(mode, "ptb", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (!fallback.ContainsKey(region)) fallback[region] = queue;
-                    }
-                }
-
-                // Live mode always wins. Other modes are only used where no live entry exists.
-                foreach (var kv in live) result[kv.Key] = kv.Value;
-                foreach (var kv in fallback)
-                    if (!result.ContainsKey(kv.Key)) result[kv.Key] = kv.Value;
+                return (result, dataUnix);
             }
             catch
             {
-                // Invalid JSON -> empty; callers keep any last known values.
+                return (null, null);
+            }
+        }
+
+        // {"killer":{"time":"206"}} -> 206. The API sends the number as a string; accept a number too.
+        private static int? ReadRoleSeconds(JsonElement region, string role)
+        {
+            if (region.ValueKind != JsonValueKind.Object
+                || !region.TryGetProperty(role, out var r) || r.ValueKind != JsonValueKind.Object
+                || !r.TryGetProperty("time", out var t))
+                return null;
+            double seconds;
+            if (t.ValueKind == JsonValueKind.Number && t.TryGetDouble(out var n)) seconds = n;
+            else if (t.ValueKind == JsonValueKind.String
+                     && double.TryParse(t.GetString(), System.Globalization.NumberStyles.Float,
+                                        System.Globalization.CultureInfo.InvariantCulture, out var s)) seconds = s;
+            else return null;
+            return seconds >= 0 ? (int)Math.Round(seconds) : null;
+        }
+
+        private static QueueResult MakeQueue(int? killerSeconds, int? survivorSeconds)
+        {
+            var killer = killerSeconds.HasValue ? FormatSeconds(killerSeconds.Value) : "";
+            var survivor = survivorSeconds.HasValue ? FormatSeconds(survivorSeconds.Value) : "";
+            return new QueueResult
+            {
+                Ok = true,
+                KillerText = killer,
+                SurvivorText = survivor,
+                RawText = BuildRawText(killer, survivor),
+            };
+        }
+
+        /// <summary>
+        /// AWS region code -> unix time Dead by Queue last saw it online (for "last seen online"
+        /// on offline rows). Empty on failure.
+        /// </summary>
+        public static async Task<Dictionary<string, long>> GetLastSeenOnlineAsync()
+        {
+            var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using var doc = JsonDocument.Parse(await _http.GetStringAsync(LastSeenUrl));
+                if (doc.RootElement.TryGetProperty("regions", out var regions) && regions.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var p in regions.EnumerateObject())
+                        if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var unix))
+                            result[p.Name] = unix;
+                }
+            }
+            catch
+            {
+                // optional detail; an empty result just leaves it out
             }
             return result;
         }
 
-        internal static QueueResult ParseQueueText(string text)
+        // kaery.fr relays Dead by Queue with its measurement times; used only when DBQ fails.
+        private static async Task<(Dictionary<string, bool> regions, long? regionsUnix,
+            Dictionary<string, QueueResult> queues, long? queuesUnix)?> GetKaeryAsync()
         {
-            if (string.IsNullOrWhiteSpace(text)) return QueueResult.Empty;
-            text = text.Trim();
-            // DBQ returns HTTP 200 with this body for browser-like User-Agents.
-            if (text.StartsWith("HTTP ", StringComparison.OrdinalIgnoreCase)) return QueueResult.Empty;
-
-            string killer = null, survivor = null;
-            foreach (Match m in QueueRoleRegex.Matches(text))
+            try
             {
-                var value = m.Groups["time"].Value.Trim();
-                if (value.Length == 0) continue;
-                if (string.Equals(m.Groups["role"].Value, "Killer", StringComparison.OrdinalIgnoreCase))
-                    killer = value;
-                else
-                    survivor = value;
+                return ParseKaerySnapshot(await _http.GetStringAsync(KaeryMatchmakingUrl));
             }
-
-            if (killer == null && survivor == null) return QueueResult.Empty;
-
-            return new QueueResult
+            catch
             {
-                Ok = true,
-                KillerText = killer ?? "",
-                SurvivorText = survivor ?? "",
-                RawText = BuildRawText(killer, survivor),
-            };
+                return null;
+            }
         }
+
+        /// <summary>
+        /// Status and live queue times from a kaery.fr payload, shaped like the Dead by Queue data:
+        /// etatsRegions[].etat ("active"/"desactivee") with regions.mesureLe, and the live-mode
+        /// estimations that aren't marked unavailable with files.mesureLe. A section kaery flags as
+        /// failed (erreur) is left out.
+        /// </summary>
+        internal static (Dictionary<string, bool> regions, long? regionsUnix,
+            Dictionary<string, QueueResult> queues, long? queuesUnix) ParseKaerySnapshot(string json)
+        {
+            var regions = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, QueueResult> queues = null;
+            long? regionsUnix = null, queuesUnix = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                if (SectionOk(root, "regions", out regionsUnix)
+                    && root.TryGetProperty("etatsRegions", out var states) && states.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var s in states.EnumerateArray())
+                    {
+                        var code = ReadString(s, "region");
+                        var state = ReadString(s, "etat");
+                        if (string.IsNullOrEmpty(code)) continue;
+                        if (string.Equals(state, "active", StringComparison.OrdinalIgnoreCase)) regions[code] = true;
+                        else if (string.Equals(state, "desactivee", StringComparison.OrdinalIgnoreCase)) regions[code] = false;
+                    }
+                }
+
+                if (SectionOk(root, "files", out queuesUnix)
+                    && root.TryGetProperty("estimations", out var estimations) && estimations.ValueKind == JsonValueKind.Array)
+                {
+                    queues = new Dictionary<string, QueueResult>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var e in estimations.EnumerateArray())
+                    {
+                        var code = ReadString(e, "region");
+                        if (string.IsNullOrEmpty(code)
+                            || !string.Equals(ReadString(e, "mode"), "live", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(ReadString(e, "fraicheur"), "indisponible", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(ReadString(e, "etatRegion"), "desactivee", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        queues[code] = MakeQueue(ReadSeconds(e, "tueurSecondes"), ReadSeconds(e, "survivantSecondes"));
+                    }
+                }
+            }
+            catch
+            {
+                // unreadable: whatever parsed so far (usually nothing)
+            }
+            if (regions.Count == 0) regionsUnix = null;
+            if (queues == null) queuesUnix = null;
+            return (regions, regionsUnix, queues, queuesUnix);
+        }
+
+        // kaery wraps each data set as {"etat":"disponible","erreur":false,"mesureLe":"<ISO time>"}.
+        private static bool SectionOk(JsonElement root, string name, out long? measuredUnix)
+        {
+            measuredUnix = null;
+            if (!root.TryGetProperty(name, out var section) || section.ValueKind != JsonValueKind.Object) return false;
+            if (section.TryGetProperty("erreur", out var err) && err.ValueKind == JsonValueKind.True) return false;
+            var measured = ReadString(section, "mesureLe");
+            if (measured != null && DateTimeOffset.TryParse(measured, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var when))
+                measuredUnix = when.ToUnixTimeSeconds();
+            return true;
+        }
+
+        private static string ReadString(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var v)
+            && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
         private static string BuildRawText(string killer, string survivor)
         {
