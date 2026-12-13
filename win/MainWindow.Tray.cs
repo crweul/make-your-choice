@@ -107,7 +107,7 @@ namespace MakeYourChoice
         // the overflow menu once (without ever overriding a user who explicitly hid it).
         private async Task PromoteTrayIconAsync()
         {
-            int[] delaysMs = { 500, 1500, 3000 };
+            int[] delaysMs = { 500, 1500, 3000, 5000 };
             foreach (int delay in delaysMs)
             {
                 try { await Task.Delay(delay); } catch { return; }

@@ -1231,6 +1231,13 @@ impl App {
         self.set_applied(checked);
         let lock = self.reconcile_firewall(checked).await;
         if !interactive {
+            if let Some(Err(m)) = &lock {
+                dialogs::warning(
+                    &self.window(),
+                    "Firewall",
+                    &format!("Firewall enforcement could not be applied:\n{m}"),
+                );
+            }
             return;
         }
         let (header, note) = match &lock {

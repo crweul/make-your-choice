@@ -2168,7 +2168,9 @@ namespace MakeYourChoice
                 FlushDns();
                 SetActiveRules(selectedRegions);
                 SaveSettings();
-                await ReconcileHardLockAsync(allowedSet); // applies or removes the firewall to match
+                var (lockOk, lockMsg) = await ReconcileHardLockAsync(allowedSet); // applies or removes the firewall to match
+                if (!lockOk && !string.IsNullOrWhiteSpace(lockMsg))
+                    Dialogs.Show(this, $"Firewall enforcement could not be applied:\n{lockMsg}", "Firewall", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             catch { /* best-effort; manual Apply surfaces any errors */ }
         }
