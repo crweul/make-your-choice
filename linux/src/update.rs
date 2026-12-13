@@ -1,56 +1,47 @@
-use anyhow::{Context, Result};
+// Release checks against the project's GitHub releases.
 use serde::Deserialize;
+use std::time::Duration;
+
+pub const REPO: &str = "make-your-choice";
 
 #[derive(Debug, Deserialize)]
 struct Release {
     tag_name: String,
 }
 
-#[derive(Clone)]
-pub struct UpdateChecker {
-    developer: String,
-    repo: String,
-    current_version: String,
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent("make-your-choice")
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_default()
 }
 
-impl UpdateChecker {
-    pub fn new(developer: String, repo: String, current_version: String) -> Self {
-        Self {
-            developer,
-            repo,
-            current_version,
-        }
+/// The original developer's GitHub login, looked up from their immutable account id.
+pub async fn fetch_developer() -> Option<String> {
+    const UID: &str = "109703063"; // Changing this, or the final result of this functionality may break license compliance
+    let url = format!("https://api.github.com/user/{UID}");
+    let json: serde_json::Value = client().get(url).send().await.ok()?.json().await.ok()?;
+    json.get("login").and_then(|v| v.as_str()).map(str::to_string)
+}
+
+pub fn releases_url(developer: &str) -> String {
+    format!("https://github.com/{developer}/{REPO}/releases/latest")
+}
+
+pub fn repo_url(developer: &str) -> String {
+    format!("https://github.com/{developer}/{REPO}")
+}
+
+/// The newest release tag when it is newer than `current`.
+pub async fn newer_release(developer: &str, current: &str) -> Result<Option<String>, String> {
+    let url = format!("https://api.github.com/repos/{developer}/{REPO}/releases");
+    let resp = client().get(url).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub answered {}", resp.status()));
     }
-
-    pub async fn check_for_updates(&self) -> Result<Option<String>> {
-        let url = format!(
-            "https://api.github.com/repos/{}/{}/releases",
-            self.developer, self.repo
-        );
-
-        let client = reqwest::Client::new();
-        let releases: Vec<Release> = client
-            .get(&url)
-            .header("User-Agent", "make-your-choice")
-            .send()
-            .await
-            .context("Failed to fetch releases")?
-            .json()
-            .await
-            .context("Failed to parse release JSON")?;
-
-        if let Some(latest) = releases.first() {
-            if is_newer(&latest.tag_name, &self.current_version) {
-                return Ok(Some(latest.tag_name.clone()));
-            }
-        }
-
-        Ok(None)
-    }
-
-    pub fn get_releases_url(&self) -> String {
-        format!("https://github.com/{}/{}/releases/latest", self.developer, self.repo)
-    }
+    let releases: Vec<Release> = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(releases.first().filter(|r| is_newer(&r.tag_name, current)).map(|r| r.tag_name.clone()))
 }
 
 /// True when release tag `latest` (e.g. "v3.0") is newer than `current` (e.g. "v2.9-b"). Any

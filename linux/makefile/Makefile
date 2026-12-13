@@ -15,18 +15,22 @@ APPLICATIONSDIR ?= $(DATADIR)/applications
 ICONSDIR ?= $(DATADIR)/icons/hicolor
 LICENSEDIR ?= $(DATADIR)/licenses/make-your-choice
 
+LINUX_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+REPO_DIR := $(abspath $(LINUX_DIR)/..)
+
 BINARY_NAME = make-your-choice
 DESKTOP_FILE = make-your-choice.desktop
-ICON_FILE = icon.ico
+ICON_FILE = icon.png
 
+CARGO_TARGET_DIR ?= $(LINUX_DIR)/target
 # Cargo build profile (release or debug)
 PROFILE ?= release
 ifeq ($(PROFILE),release)
-	CARGO_FLAGS = --release
-	TARGET_DIR = target/release
+	CARGO_FLAGS = --locked --release
+	TARGET_DIR = $(CARGO_TARGET_DIR)/release
 else
-	CARGO_FLAGS =
-	TARGET_DIR = target/debug
+	CARGO_FLAGS = --locked
+	TARGET_DIR = $(CARGO_TARGET_DIR)/debug
 endif
 
 .PHONY: all build install uninstall clean help
@@ -36,7 +40,7 @@ all: build
 # Build the application
 build:
 	@echo "Building $(BINARY_NAME) ($(PROFILE) mode)..."
-	cargo build $(CARGO_FLAGS)
+	cargo build --manifest-path "$(LINUX_DIR)/Cargo.toml" $(CARGO_FLAGS)
 	@echo "Build complete: $(TARGET_DIR)/$(BINARY_NAME)"
 
 # Install the application
@@ -45,13 +49,13 @@ install: build
 	# Install binary
 	install -Dm755 "$(TARGET_DIR)/$(BINARY_NAME)" "$(DESTDIR)$(BINDIR)/$(BINARY_NAME)"
 	# Create desktop file with absolute path
-	@sed 's|Exec=make-your-choice|Exec=$(BINDIR)/$(BINARY_NAME)|g' "$(DESKTOP_FILE)" > "$(DESKTOP_FILE).tmp"
+	@sed 's|Exec=make-your-choice|Exec=$(BINDIR)/$(BINARY_NAME)|g' "$(LINUX_DIR)/$(DESKTOP_FILE)" > "$(DESKTOP_FILE).tmp"
 	install -Dm644 "$(DESKTOP_FILE).tmp" "$(DESTDIR)$(APPLICATIONSDIR)/$(DESKTOP_FILE)"
 	@rm -f "$(DESKTOP_FILE).tmp"
-	# Install icon (256x256)
-	install -Dm644 "$(ICON_FILE)" "$(DESTDIR)$(ICONSDIR)/256x256/apps/$(BINARY_NAME).ico"
+	# Install icon (256x256 PNG for hicolor icon theme)
+	install -Dm644 "$(LINUX_DIR)/$(ICON_FILE)" "$(DESTDIR)$(ICONSDIR)/256x256/apps/$(BINARY_NAME).png"
 	# Install license
-	install -Dm644 "../../LICENSE" "$(DESTDIR)$(LICENSEDIR)/LICENSE"
+	install -Dm644 "$(REPO_DIR)/LICENSE" "$(DESTDIR)$(LICENSEDIR)/LICENSE"
 	# Update desktop database
 	@if [ -z "$(DESTDIR)" ]; then \
 		if command -v update-desktop-database >/dev/null 2>&1; then \
@@ -77,6 +81,7 @@ uninstall:
 	@echo "Uninstalling $(BINARY_NAME)..."
 	rm -f "$(DESTDIR)$(BINDIR)/$(BINARY_NAME)"
 	rm -f "$(DESTDIR)$(APPLICATIONSDIR)/$(DESKTOP_FILE)"
+	rm -f "$(DESTDIR)$(ICONSDIR)/256x256/apps/$(BINARY_NAME).png"
 	rm -f "$(DESTDIR)$(ICONSDIR)/256x256/apps/$(BINARY_NAME).ico"
 	rm -rf "$(DESTDIR)$(LICENSEDIR)"
 	@echo "Uninstallation complete!"
@@ -84,7 +89,7 @@ uninstall:
 # Clean build artifacts
 clean:
 	@echo "Cleaning build artifacts..."
-	cargo clean
+	cargo clean --manifest-path "$(LINUX_DIR)/Cargo.toml"
 	@echo "Clean complete!"
 
 # Show help

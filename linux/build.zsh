@@ -12,13 +12,13 @@ if ! command -v cargo &> /dev/null; then
     exit 1
 fi
 
-# Check if GTK4 development libraries are installed
-if ! pkg-config --exists gtk4 2>/dev/null; then
-    echo "⚠️  Warning: GTK4 development libraries not found."
+# Check if GTK4 and D-Bus development libraries are installed
+if ! pkg-config --exists gtk4 dbus-1 2>/dev/null; then
+    echo "⚠️  Warning: GTK4 or D-Bus development libraries not found."
     echo "Please install them:"
-    echo "  - Arch: sudo pacman -S gtk4 base-devel"
-    echo "  - Debian: sudo apt install libgtk-4-dev build-essential"
-    echo "  - Fedora: sudo dnf install gtk4-devel gcc"
+    echo "  - Arch: sudo pacman -S gtk4 dbus base-devel"
+    echo "  - Debian/Ubuntu: sudo apt install libgtk-4-dev libdbus-1-dev pkg-config build-essential"
+    echo "  - Fedora: sudo dnf install gtk4-devel dbus-devel pkg-config gcc"
     echo ""
     read "response?Continue anyway? (y/N) "
     if [[ ! "$response" =~ ^[Yy]$ ]]; then
@@ -28,7 +28,7 @@ fi
 
 # Build in release mode
 echo "📦 Building in release mode…"
-cargo build --release
+cargo build --locked --release
 
 if [ $? -eq 0 ]; then
     echo ""

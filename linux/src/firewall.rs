@@ -1,85 +1,129 @@
-// Hard region lock for Linux — blocks the game-server DATA PLANE (UDP) to unwanted AWS regions
-// using nftables, while leaving the TCP control plane (EAC, matchmaking, startup) untouched.
+// Enforced mode: block the game-server data plane (UDP) of every region you didn't choose.
 //
-// The hosts file can only block DNS for the GameLift beacons/service endpoint; it can't stop DBD
-// connecting to a game server it's already been placed on (a raw EC2 IP over UDP ~7777-7820), nor
-// DBD's server-side fallback to N. Virginia. So we drop outbound UDP 7770-7820 (ping beacon +
-// game-server range) to the chosen regions' IP ranges. The binary only has cap_net_raw/
-// cap_dac_override (not cap_net_admin), so nft is run via pkexec.
+// The hosts file only steers matchmaking (DNS for the GameLift beacons/service endpoints); it
+// can't stop the game connecting to a server it was placed on (a raw EC2 IP over UDP 7777-7820),
+// nor the server-side fallback to N. Virginia. So outbound UDP 7770-7820 (ping beacon + game
+// servers) to the unchosen regions' EC2 ranges is dropped with one nftables interval set. TCP (EAC,
+// matchmaking, startup) is untouched.
 //
-// nftables is used (not thousands of iptables rules) because an interval set blocks all the CIDRs
-// efficiently in a single ruleset. Requires `nft` (nftables) to be installed.
-use crate::aws_ranges::AwsIpService;
+// The binary only holds cap_net_raw/cap_dac_override, so nft runs through pkexec, with the ruleset
+// on stdin (no temporary file another user could swap). Requires nftables.
+use crate::region;
 use std::collections::HashSet;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
-const TABLE: &str = "myc_regionlock";
+pub const TABLE: &str = "myc_regionlock";
+pub const BLOCKED_UDP_PORTS: &str = "7770-7820";
 
-fn build_ruleset(cidrs: &[String]) -> String {
-    let elements = cidrs.join(", ");
+/// AWS codes of every region (shown or always-blocked) outside the allowed regions.
+pub fn block_codes(allowed_names: &HashSet<&str>) -> HashSet<String> {
+    let allowed: HashSet<&str> = allowed_names
+        .iter()
+        .filter_map(|n| region::by_name(n))
+        .map(|r| r.code)
+        .collect();
+    region::ALL
+        .iter()
+        .map(|r| r.code)
+        .filter(|c| !allowed.contains(c))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Declaring the table first makes the delete succeed whether or not it existed, so replacing
+/// the lock is one atomic nft transaction.
+fn reset_table() -> String {
+    format!("table inet {TABLE}\ndelete table inet {TABLE}\n")
+}
+
+pub fn build_ruleset(cidrs: &[String]) -> String {
     format!(
-        "table inet {table} {{\n\
+        "{reset}table inet {TABLE} {{\n\
          \tset blocked {{\n\
          \t\ttype ipv4_addr\n\
          \t\tflags interval\n\
+         \t\tauto-merge\n\
          \t\telements = {{ {elements} }}\n\
          \t}}\n\
          \tchain output {{\n\
          \t\ttype filter hook output priority 0; policy accept;\n\
-         \t\tudp dport 7770-7820 ip daddr @blocked drop\n\
+         \t\tudp dport {BLOCKED_UDP_PORTS} ip daddr @blocked drop\n\
          \t}}\n\
          }}\n",
-        table = TABLE,
-        elements = elements
+        reset = reset_table(),
+        elements = cidrs.join(", "),
     )
 }
 
-/// Block the game-server data plane of the given AWS region codes. One pkexec prompt.
-pub async fn apply_lock(aws: &AwsIpService, block_codes: &HashSet<String>) -> Result<String, String> {
-    if block_codes.is_empty() {
-        remove_lock();
-        return Ok("No regions to block; any existing lock was removed.".to_string());
+fn run_nft(ruleset: &str) -> Result<(), String> {
+    // Debian/Ubuntu place nft in /usr/sbin or /sbin, which pkexec's default PATH can omit.
+    let mut child = Command::new("pkexec")
+        .args(["sh", "-c", "PATH=\"/usr/sbin:/sbin:/usr/bin:/bin:$PATH\" exec nft -f -"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not run pkexec: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(ruleset.as_bytes()).map_err(|e| e.to_string())?;
     }
-
-    let cidrs = aws.get_cidrs_for_regions(block_codes).await;
-    if cidrs.is_empty() {
-        return Err("Could not fetch AWS IP ranges (no internet?). No changes were made.".to_string());
-    }
-
-    let ruleset = build_ruleset(&cidrs);
-    let tmp = std::env::temp_dir().join("myc_regionlock.nft");
-    if let Err(e) = std::fs::write(&tmp, ruleset) {
-        return Err(format!("Failed to write nft ruleset: {}", e));
-    }
-
-    // Replace any existing table, then load the new ruleset — one privileged invocation.
-    let script = format!(
-        "nft delete table inet {table} 2>/dev/null; nft -f '{path}'",
-        table = TABLE,
-        path = tmp.display()
-    );
-    let status = std::process::Command::new("pkexec")
-        .arg("sh")
-        .arg("-c")
-        .arg(&script)
-        .status();
-    let _ = std::fs::remove_file(&tmp);
-
-    match status {
-        Ok(s) if s.success() => Ok(format!(
-            "blocked UDP 7770-7820 to {} IP ranges across {} region(s)",
-            cidrs.len(),
-            block_codes.len()
-        )),
-        Ok(_) => Err("Failed to apply firewall rules (cancelled, or nftables not installed?).".to_string()),
-        Err(e) => Err(format!("Failed to run pkexec/nft: {}", e)),
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    match out.status.code() {
+        Some(0) => Ok(()),
+        // pkexec: 126 = the authentication dialog was dismissed, 127 = not authorized.
+        Some(126) | Some(127) => Err("Permission was not granted.".to_string()),
+        _ => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let err = err.trim();
+            Err(if err.contains("not found") && err.contains("nft") {
+                "nftables (the nft command) is not installed.".to_string()
+            } else if err.is_empty() {
+                "nft failed.".to_string()
+            } else {
+                format!("nft failed: {err}")
+            })
+        }
     }
 }
 
-/// Remove the hard-lock nftables table. One pkexec prompt; ignores "not found".
-pub fn remove_lock() {
-    let _ = std::process::Command::new("pkexec")
-        .arg("sh")
-        .arg("-c")
-        .arg(format!("nft delete table inet {} 2>/dev/null; true", TABLE))
-        .status();
+/// Load the lock for these CIDRs (replacing any earlier one). Blocking: run off the UI thread.
+pub fn apply_lock(cidrs: &[String]) -> Result<(), String> {
+    if cidrs.is_empty() {
+        return Err("The AWS IP ranges are not available (offline?). No firewall rules were changed.".into());
+    }
+    run_nft(&build_ruleset(cidrs))
+}
+
+/// Remove the lock. Blocking: run off the UI thread.
+pub fn remove_lock() -> Result<(), String> {
+    run_nft(&reset_table())
+}
+
+/// Current boot's id: the nftables table lives until the next reboot.
+pub fn boot_id() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok().map(|s| s.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_every_unchosen_region() {
+        let allowed: HashSet<&str> = ["Europe (London)", "US East (Ohio)"].into_iter().collect();
+        let codes = block_codes(&allowed);
+        assert!(!codes.contains("eu-west-2") && !codes.contains("us-east-2"));
+        assert!(codes.contains("us-east-1") && codes.contains("cn-north-1") && codes.contains("eu-north-1"));
+        assert_eq!(codes.len(), region::ALL.len() - 2);
+    }
+
+    #[test]
+    fn ruleset_replaces_the_table_atomically() {
+        let r = build_ruleset(&["3.5.0.0/19".to_string(), "13.212.0.0/15".to_string()]);
+        assert!(r.starts_with("table inet myc_regionlock\ndelete table inet myc_regionlock\n"));
+        assert!(r.contains("elements = { 3.5.0.0/19, 13.212.0.0/15 }"));
+        assert!(r.contains("udp dport 7770-7820 ip daddr @blocked drop"));
+        assert!(apply_lock(&[]).is_err(), "an empty set never reaches pkexec");
+    }
 }

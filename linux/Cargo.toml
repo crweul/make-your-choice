@@ -26,3 +26,8 @@ open = "5.0"
 chrono = { version = "0.4", features = ["serde"] }
 pnet = "0.35.0"
 ksni = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

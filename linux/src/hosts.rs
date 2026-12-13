@@ -1,348 +1,314 @@
-use anyhow::{Context, Result, bail};
-use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::process::Command;
-use crate::region::{BlockMode, RegionInfo, get_group_name};
+// The Make Your Choice section of /etc/hosts.
+//
+// Everything the app writes sits between two marker lines; nothing outside them is touched except
+// by the explicit conflict clean-up and the reset. Writing needs CAP_DAC_OVERRIDE (granted to the
+// binary on first launch) and keeps a copy of the previous file as /etc/hosts.bak.
+use crate::region::{self, BlockMode};
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
 
-const SECTION_MARKER: &str = "# --+ Make Your Choice +--";
-const HOSTS_PATH: &str = "/etc/hosts";
+pub const SECTION_MARKER: &str = "# --+ Make Your Choice +--";
+const SYSTEM_HOSTS: &str = "/etc/hosts";
 
-#[derive(Clone)]
-pub struct HostsManager {
-    discord_url: String,
+pub struct HostsFile {
+    path: PathBuf,
 }
 
-impl HostsManager {
-    pub fn new(discord_url: String) -> Self {
-        Self { discord_url }
-    }
+/// (start of the first marker, end of the second marker) when both are present.
+fn section_bounds(text: &str) -> (Option<usize>, Option<usize>) {
+    let Some(first) = text.find(SECTION_MARKER) else { return (None, None) };
+    let after = first + SECTION_MARKER.len();
+    let second = text[after..].find(SECTION_MARKER).map(|p| after + p + SECTION_MARKER.len());
+    (Some(first), second)
+}
 
-    fn read_hosts(&self) -> Result<String> {
-        fs::read_to_string(HOSTS_PATH)
-            .or_else(|_| Ok(String::new()))
-    }
-
-    fn write_hosts(&self, content: &str) -> Result<()> {
-        // Backup current hosts (best effort)
-        let _ = fs::copy(HOSTS_PATH, format!("{}.bak", HOSTS_PATH));
-
-        fs::write(HOSTS_PATH, content)
-            .context("Failed to write to /etc/hosts")?;
-
-        let _ = Command::new("sh")
-            .arg("-c")
-            .arg("systemd-resolve --flush-caches 2>/dev/null || resolvectl flush-caches 2>/dev/null || nscd -i hosts 2>/dev/null || true")
-            .status();
-
-        Ok(())
-    }
-
-    fn write_wrapped_section(&self, inner_content: &str) -> Result<()> {
-        let original = self.read_hosts()?;
-
-        // Find existing markers
-        let first = original.find(SECTION_MARKER);
-        let last = if let Some(pos) = first {
-            original[pos + SECTION_MARKER.len()..].find(SECTION_MARKER)
-                .map(|p| p + pos + SECTION_MARKER.len())
-        } else {
-            None
-        };
-
-        // Build new wrapped block
-        let wrapped = if inner_content.is_empty() {
-            String::new()
-        } else {
-            let mut content = inner_content.to_string();
-            if !content.ends_with('\n') {
-                content.push('\n');
-            }
-            format!("{}\n{}{}\n", SECTION_MARKER, content, SECTION_MARKER)
-        };
-
-        let new_content = match (first, last) {
-            (Some(f), Some(l)) => {
-                // Replace everything between markers
-                format!("{}{}{}", &original[..f], wrapped, &original[l + SECTION_MARKER.len()..])
-            }
-            (Some(f), None) => {
-                // Corrupt state: replace from first marker to end
-                format!("{}{}", &original[..f], wrapped)
-            }
-            (None, _) => {
-                // No markers: append
-                let suffix = if original.ends_with('\n') { "\n" } else { "\n\n" };
-                format!("{}{}{}", original, suffix, wrapped)
-            }
-        };
-
-        self.write_hosts(&new_content)
-    }
-
-    pub fn get_blocked_hostnames(&self) -> HashSet<String> {
-        let mut blocked = HashSet::new();
-        let Ok(original) = self.read_hosts() else { return blocked; };
-
-        let first = original.find(SECTION_MARKER);
-        let last = if let Some(pos) = first {
-            original[pos + SECTION_MARKER.len()..].find(SECTION_MARKER)
-                .map(|p| p + pos + SECTION_MARKER.len())
-        } else {
-            None
-        };
-
-        let inner = match (first, last) {
-            (Some(f), Some(l)) => &original[f + SECTION_MARKER.len()..l],
-            _ => return blocked,
-        };
-
-        for raw_line in inner.lines() {
-            let line = raw_line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() < 2 { continue; }
-            if parts[0] != "0.0.0.0" { continue; }
-
-            for host in parts.iter().skip(1) {
-                blocked.insert(host.to_lowercase());
-            }
+/// `original` with its Make Your Choice section replaced by `inner` (removed when empty).
+pub fn with_section(original: &str, inner: &str) -> String {
+    let wrapped = if inner.trim().is_empty() {
+        String::new()
+    } else {
+        let nl = if inner.ends_with('\n') { "" } else { "\n" };
+        format!("{SECTION_MARKER}\n{inner}{nl}{SECTION_MARKER}\n")
+    };
+    match section_bounds(original) {
+        (Some(f), Some(l)) => {
+            let rest = original[l..].strip_prefix('\n').unwrap_or(&original[l..]);
+            format!("{}{wrapped}{rest}", &original[..f])
         }
-
-        blocked
-    }
-
-    pub fn apply_gatekeep(
-        &self,
-        regions: &HashMap<String, RegionInfo>,
-        blocked_regions: &HashMap<String, RegionInfo>,
-        selected: &HashSet<String>,
-        block_mode: BlockMode,
-        merge_unstable: bool,
-    ) -> Result<()> {
-        if selected.is_empty() {
-            bail!("Please select at least one server to allow.");
+        // Only one marker (hand-edited or cut short): replace from it to the end.
+        (Some(f), None) => format!("{}{wrapped}", &original[..f]),
+        (None, _) if wrapped.is_empty() => original.to_string(),
+        (None, _) => {
+            let sep = if original.is_empty() || original.ends_with("\n\n") {
+                ""
+            } else if original.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            format!("{original}{sep}{wrapped}")
         }
-
-        // Check if any stable servers are selected
-        let any_stable_selected = selected.iter()
-            .any(|r| regions.get(r).map(|info| info.stable).unwrap_or(false));
-
-        // Merge unstable servers with stable alternatives if needed
-        let mut allowed_set = selected.clone();
-        if merge_unstable && !any_stable_selected {
-            for region in selected.iter() {
-                if let Some(info) = regions.get(region) {
-                    if !info.stable {
-                        let group = get_group_name(region);
-                        // Find a stable alternative in the same group
-                        if let Some((alt_region, _)) = regions.iter()
-                            .find(|(r, i)| get_group_name(r) == group && i.stable)
-                        {
-                            allowed_set.insert(alt_region.clone());
-                        }
-                    }
-                }
-            }
-        }
-
-        // Build hosts content
-        let mut content = String::new();
-        content.push_str("# Edited by Make Your Choice (DbD Server Selector)\n");
-        content.push_str("# Unselected servers are blocked (Gatekeep Mode); selected servers are commented out.\n");
-        content.push_str(&format!("# Need help? Discord: {}\n", self.discord_url));
-        content.push_str("\n");
-
-        for (region_key, region_info) in regions.iter() {
-            let allow = allowed_set.contains(region_key);
-            for host in &region_info.hosts {
-                let is_ping = host.to_lowercase().contains("ping");
-                let include = match block_mode {
-                    BlockMode::Both => true,
-                    BlockMode::OnlyPing => is_ping,
-                    BlockMode::OnlyService => !is_ping,
-                };
-
-                if include {
-                    let prefix = if allow { "#" } else { "0.0.0.0" };
-                    content.push_str(&format!("{:9} {}\n", prefix, host));
-                }
-            }
-            content.push_str("\n");
-        }
-
-        for (_region_key, region_info) in blocked_regions.iter() {
-            for host in &region_info.hosts {
-                content.push_str(&format!("{:9} {}\n", "0.0.0.0", host));
-            }
-            content.push_str("\n");
-        }
-
-        self.write_wrapped_section(&content)?;
-        Ok(())
-    }
-
-    pub fn apply_universal_redirect(
-        &self,
-        regions: &HashMap<String, RegionInfo>,
-        blocked_regions: &HashMap<String, RegionInfo>,
-        selected_region: &str,
-    ) -> Result<()> {
-        let region_info = regions.get(selected_region)
-            .context("Selected region not found")?;
-
-        let service_host = &region_info.hosts[0];
-        let ping_host = if region_info.hosts.len() > 1 {
-            &region_info.hosts[1]
-        } else {
-            &region_info.hosts[0]
-        };
-
-        // Resolve IP addresses
-        let service_ip = resolve_hostname(service_host)?;
-        let ping_ip = resolve_hostname(ping_host)?;
-
-        // Build hosts content
-        let mut content = String::new();
-        content.push_str("# Edited by Make Your Choice (DbD Server Selector)\n");
-        content.push_str("# Universal Redirect mode: redirect all GameLift endpoints to selected region\n");
-        content.push_str(&format!("# Need help? Discord: {}\n", self.discord_url));
-        content.push_str("\n");
-
-        for (_, region_info) in regions.iter() {
-            for host in &region_info.hosts {
-                let is_ping = host.to_lowercase().contains("ping");
-                let ip = if is_ping { &ping_ip } else { &service_ip };
-                content.push_str(&format!("{} {}\n", ip, host));
-            }
-            content.push_str("\n");
-        }
-
-        for (_, region_info) in blocked_regions.iter() {
-            for host in &region_info.hosts {
-                content.push_str(&format!("{} {}\n", "0.0.0.0", host));
-            }
-            content.push_str("\n");
-        }
-
-        self.write_wrapped_section(&content)?;
-        Ok(())
-    }
-
-    pub fn revert(&self) -> Result<()> {
-        self.write_wrapped_section("")?;
-        Ok(())
-    }
-
-    pub fn restore_default(&self) -> Result<()> {
-        let default_hosts = "# Static table lookup for hostnames.
-# See hosts(5) for details.
-127.0.0.1        localhost
-::1              localhost
-";
-
-        self.write_hosts(default_hosts)?;
-        Ok(())
-    }
-
-    pub fn get_all_managed_hostnames(&self, regions: &HashMap<String, RegionInfo>) -> HashSet<String> {
-        let mut hostnames = HashSet::new();
-        for region_info in regions.values() {
-            for host in &region_info.hosts {
-                hostnames.insert(host.to_lowercase());
-            }
-        }
-        hostnames
-    }
-
-    pub fn detect_conflicting_entries(&self, regions: &HashMap<String, RegionInfo>) -> Result<Vec<String>> {
-        let mut conflicts = Vec::new();
-        let managed_hosts = self.get_all_managed_hostnames(regions);
-
-        let original = self.read_hosts()?;
-
-        // Find the section markers
-        let first = original.find(SECTION_MARKER);
-        let last = if let Some(pos) = first {
-            original[pos + SECTION_MARKER.len()..].find(SECTION_MARKER)
-                .map(|p| p + pos + SECTION_MARKER.len())
-        } else {
-            None
-        };
-
-        // Get content outside markers
-        let outside_content = match (first, last) {
-            (Some(f), Some(l)) => {
-                // Content before first marker + content after second marker
-                let before = &original[..f];
-                let after = &original[l + SECTION_MARKER.len()..];
-                format!("{}{}", before, after)
-            }
-            (Some(f), None) => {
-                // Only first marker found, take content before it
-                original[..f].to_string()
-            }
-            (None, _) => {
-                // No markers, all content is outside
-                original.clone()
-            }
-        };
-
-        // Parse lines and check for conflicts
-        for line in outside_content.lines() {
-            let trimmed = line.trim();
-
-            // Skip empty lines and commented lines (lines starting with #)
-            if trimmed.is_empty() || trimmed.starts_with('#') {
-                continue;
-            }
-
-            // Parse host entry (format: IP hostname)
-            let parts: Vec<&str> = trimmed.split_whitespace().collect();
-            if parts.len() >= 2 {
-                // Check if hostname matches any managed host
-                let hostname = parts[1].to_lowercase();
-                if managed_hosts.contains(&hostname) && !conflicts.contains(&trimmed.to_string()) {
-                    conflicts.push(trimmed.to_string());
-                }
-            }
-        }
-
-        Ok(conflicts)
-    }
-
-    pub fn clear_conflicting_entries(&self, conflicts: &[String]) -> Result<()> {
-        let original = self.read_hosts()?;
-        let conflict_set: HashSet<String> = conflicts.iter().map(|s| s.trim().to_string()).collect();
-
-        // Filter out conflicting lines
-        let cleaned: String = original
-            .lines()
-            .filter(|line| !conflict_set.contains(&line.trim().to_string()))
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        // Add trailing newline if original had one
-        let cleaned = if original.ends_with('\n') {
-            format!("{}\n", cleaned)
-        } else {
-            cleaned
-        };
-
-        self.write_hosts(&cleaned)?;
-        Ok(())
     }
 }
 
-fn resolve_hostname(hostname: &str) -> Result<String> {
-    use std::net::ToSocketAddrs;
+fn host_entries(line: &str) -> Option<(&str, impl Iterator<Item = &str>)> {
+    let line = line.split('#').next()?.trim();
+    let mut parts = line.split_whitespace();
+    let ip = parts.next()?;
+    Some((ip, parts))
+}
 
-    let addr = format!("{}:443", hostname)
-        .to_socket_addrs()
-        .with_context(|| format!("Failed to resolve hostname: {}", hostname))?
-        .next()
-        .context("No addresses found")?;
+/// The Gatekeep section: allowed regions' endpoints commented out, every other region's blocked
+/// (scoped by `block_mode`), and the regions DBD doesn't use always blocked.
+pub fn gatekeep_section(allowed: &HashSet<&str>, block_mode: BlockMode, discord: &str) -> String {
+    let mut s = String::new();
+    s.push_str("# Edited by Make Your Choice (DbD Server Selector)\n");
+    s.push_str("# Unselected servers are blocked (Gatekeep Mode); selected servers are commented out.\n");
+    s.push_str(&format!("# Need help? Discord: {discord}\n\n"));
+    for r in region::selectable() {
+        let allow = allowed.contains(r.name);
+        for (i, host) in r.hosts.iter().enumerate() {
+            let is_ping = i == 1;
+            let include = match block_mode {
+                BlockMode::Both => true,
+                BlockMode::OnlyPing => is_ping,
+                BlockMode::OnlyService => !is_ping,
+            };
+            if include {
+                s.push_str(&format!("{:9} {host}\n", if allow { "#" } else { "0.0.0.0" }));
+            }
+        }
+        s.push('\n');
+    }
+    push_always_blocked(&mut s);
+    s
+}
 
-    Ok(addr.ip().to_string())
+/// The Universal Redirect section: every region's endpoints point at the chosen region's IPs.
+pub fn redirect_section(service_ip: &str, ping_ip: &str, discord: &str) -> String {
+    let mut s = String::new();
+    s.push_str("# Edited by Make Your Choice (DbD Server Selector)\n");
+    s.push_str("# Universal Redirect mode: redirect all GameLift endpoints to selected region\n");
+    s.push_str(&format!("# Need help? Discord: {discord}\n\n"));
+    for r in region::selectable() {
+        s.push_str(&format!("{service_ip} {}\n{ping_ip} {}\n\n", r.hosts[0], r.hosts[1]));
+    }
+    push_always_blocked(&mut s);
+    s
+}
+
+fn push_always_blocked(s: &mut String) {
+    for r in region::ALL.iter().filter(|r| !r.is_selectable()) {
+        for host in r.hosts {
+            s.push_str(&format!("0.0.0.0 {host}\n"));
+        }
+        s.push('\n');
+    }
+}
+
+/// Every endpoint the app manages, lowercase.
+pub fn managed_hostnames() -> HashSet<String> {
+    region::ALL.iter().flat_map(|r| r.hosts).map(|h| h.to_ascii_lowercase()).collect()
+}
+
+/// Lines outside our section that map one of the game's endpoints (they would override ours).
+pub fn find_conflicts(text: &str, managed: &HashSet<String>) -> Vec<String> {
+    let outside = match section_bounds(text) {
+        (Some(f), Some(l)) => format!("{}{}", &text[..f], &text[l..]),
+        (Some(f), None) => text[..f].to_string(),
+        (None, _) => text.to_string(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for line in outside.lines() {
+        let Some((_, mut hosts)) = host_entries(line) else { continue };
+        if hosts.any(|h| managed.contains(&h.to_ascii_lowercase())) {
+            let t = line.trim().to_string();
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+/// `text` without the given lines (matched trimmed).
+pub fn without_lines(text: &str, lines: &[String]) -> String {
+    let drop: HashSet<&str> = lines.iter().map(|l| l.trim()).collect();
+    let mut out: String = text
+        .lines()
+        .filter(|l| !drop.contains(l.trim()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+impl HostsFile {
+    pub fn system() -> Self {
+        Self { path: PathBuf::from(SYSTEM_HOSTS) }
+    }
+
+    #[cfg(test)]
+    pub fn at(path: &Path) -> Self {
+        Self { path: path.to_path_buf() }
+    }
+
+    pub fn read(&self) -> String {
+        std::fs::read_to_string(&self.path).unwrap_or_default()
+    }
+
+    /// Replace the whole file (in place, so its owner, mode and SELinux label are kept), after
+    /// copying the current one to hosts.bak.
+    pub fn write_all(&self, content: &str) -> io::Result<()> {
+        let mut backup = self.path.clone().into_os_string();
+        backup.push(".bak");
+        let _ = std::fs::copy(&self.path, backup);
+        std::fs::write(&self.path, content)?;
+        if self.path == Path::new(SYSTEM_HOSTS) {
+            flush_dns_caches();
+        }
+        Ok(())
+    }
+
+    pub fn write_section(&self, inner: &str) -> io::Result<()> {
+        let original = self.read();
+        let updated = with_section(&original, inner);
+        if updated == original {
+            return Ok(());
+        }
+        self.write_all(&updated)
+    }
+
+    /// True when the file has a Make Your Choice section with entries in it.
+    pub fn is_section_active(&self) -> bool {
+        let text = self.read();
+        match section_bounds(&text) {
+            (Some(f), Some(l)) => text[f + SECTION_MARKER.len()..l - SECTION_MARKER.len()]
+                .lines()
+                .any(|l| host_entries(l).is_some()),
+            _ => false,
+        }
+    }
+
+    /// Hostnames our section blocks (0.0.0.0 entries), lowercase.
+    pub fn blocked_hostnames(&self) -> HashSet<String> {
+        let text = self.read();
+        let (Some(f), Some(l)) = section_bounds(&text) else { return HashSet::new() };
+        let mut out = HashSet::new();
+        for line in text[f..l].lines() {
+            if let Some(("0.0.0.0", hosts)) = host_entries(line) {
+                out.extend(hosts.map(|h| h.to_ascii_lowercase()));
+            }
+        }
+        out
+    }
+
+    pub fn conflicts(&self) -> Vec<String> {
+        find_conflicts(&self.read(), &managed_hostnames())
+    }
+
+    pub fn clear_conflicts(&self, conflicts: &[String]) -> io::Result<()> {
+        self.write_all(&without_lines(&self.read(), conflicts))
+    }
+
+    /// Reset: remove our section and every other entry for the game's endpoints. Unlike Windows'
+    /// reset (which writes Microsoft's template), the rest of the file is kept: on Linux it holds
+    /// the machine's own name and distribution entries that a template would break.
+    pub fn reset(&self) -> io::Result<()> {
+        let text = with_section(&self.read(), "");
+        let conflicts = find_conflicts(&text, &managed_hostnames());
+        self.write_all(&without_lines(&text, &conflicts))
+    }
+}
+
+/// Drop cached answers for the changed names. systemd-resolved re-reads /etc/hosts on its own;
+/// this covers its cache and nscd. Runs in the background and never asks for a password.
+fn flush_dns_caches() {
+    std::thread::spawn(|| {
+        use std::process::{Command, Stdio};
+        for (cmd, args) in [
+            ("resolvectl", &["--no-ask-password", "flush-caches"][..]),
+            ("nscd", &["-i", "hosts"][..]),
+        ] {
+            let _ = Command::new(cmd)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYSTEM: &str = "127.0.0.1 localhost\n::1 localhost\n127.0.1.1 gamingpc\n";
+
+    #[test]
+    fn section_is_added_replaced_and_removed() {
+        let once = with_section(SYSTEM, "0.0.0.0 a.example\n");
+        assert_eq!(once, format!("{SYSTEM}\n{SECTION_MARKER}\n0.0.0.0 a.example\n{SECTION_MARKER}\n"));
+        let twice = with_section(&once, "0.0.0.0 b.example");
+        assert!(twice.contains("b.example") && !twice.contains("a.example"));
+        assert_eq!(twice.matches(SECTION_MARKER).count(), 2);
+        assert_eq!(with_section(&twice, ""), format!("{SYSTEM}\n"));
+        let tail = format!("{once}10.0.0.2 nas\n");
+        assert!(with_section(&tail, "").ends_with("10.0.0.2 nas\n"), "text after the section is kept");
+        let broken = format!("{SYSTEM}{SECTION_MARKER}\n0.0.0.0 x\n");
+        assert_eq!(with_section(&broken, ""), SYSTEM);
+    }
+
+    #[test]
+    fn gatekeep_blocks_unselected_regions() {
+        let allowed: HashSet<&str> = ["Europe (London)"].into_iter().collect();
+        let s = gatekeep_section(&allowed, BlockMode::Both, "https://discord.gg/x");
+        assert!(s.contains("#         gamelift.eu-west-2.amazonaws.com\n"));
+        assert!(s.contains("0.0.0.0   gamelift-ping.us-east-1.api.aws\n"));
+        assert!(s.contains("0.0.0.0 gamelift.cn-north-1.amazonaws.com.cn\n"), "always-blocked regions");
+        let ping_only = gatekeep_section(&allowed, BlockMode::OnlyPing, "d");
+        assert!(!ping_only.contains("gamelift.us-east-1.amazonaws.com\n0"), "service hosts left out");
+        assert!(ping_only.contains("0.0.0.0   gamelift-ping.us-east-1.api.aws\n"));
+        assert!(!ping_only.contains("0.0.0.0   gamelift.us-east-1.amazonaws.com"));
+    }
+
+    #[test]
+    fn redirect_points_everything_at_one_region() {
+        let s = redirect_section("1.2.3.4", "5.6.7.8", "d");
+        assert!(s.contains("1.2.3.4 gamelift.us-east-1.amazonaws.com\n5.6.7.8 gamelift-ping.us-east-1.api.aws\n"));
+        assert!(s.contains("1.2.3.4 ec2.ap-east-1.amazonaws.com\n"));
+    }
+
+    #[test]
+    fn file_operations() {
+        let dir = crate::testutil::temp_dir("hosts");
+        let path = dir.join("hosts");
+        let user = "203.0.113.7 gamelift.eu-west-1.amazonaws.com # mine\n";
+        std::fs::write(&path, format!("{SYSTEM}{user}")).unwrap();
+        let h = HostsFile::at(&path);
+        assert!(!h.is_section_active());
+
+        let allowed: HashSet<&str> = ["Europe (London)"].into_iter().collect();
+        h.write_section(&gatekeep_section(&allowed, BlockMode::Both, "d")).unwrap();
+        assert!(h.is_section_active());
+        assert!(dir.join("hosts.bak").exists());
+        let blocked = h.blocked_hostnames();
+        assert!(blocked.contains("gamelift.us-east-1.amazonaws.com"));
+        assert!(!blocked.contains("gamelift.eu-west-2.amazonaws.com"));
+
+        let conflicts = h.conflicts();
+        assert_eq!(conflicts, vec![user.trim().to_string()]);
+        h.clear_conflicts(&conflicts).unwrap();
+        assert!(h.conflicts().is_empty());
+
+        std::fs::write(&path, format!("{SYSTEM}{user}")).unwrap();
+        h.write_section(&gatekeep_section(&allowed, BlockMode::Both, "d")).unwrap();
+        h.reset().unwrap();
+        assert_eq!(h.read(), format!("{SYSTEM}\n"), "reset keeps the machine's own entries");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
