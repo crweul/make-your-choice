@@ -99,6 +99,22 @@ namespace MakeYourChoice
             _tray.DoubleClick += (_, __) => RestoreFromTray();
 
             SetTrayIcon(MakeStatusIcon(Color.Gray));
+            _ = PromoteTrayIconAsync();
+        }
+
+        // On Windows 11, Explorer registers the NotifyIconSettings subkey asynchronously after
+        // NotifyIcon.Visible = true. Retry briefly so a brand-new exe path gets promoted out of
+        // the overflow menu once (without ever overriding a user who explicitly hid it).
+        private async Task PromoteTrayIconAsync()
+        {
+            int[] delaysMs = { 500, 1500, 3000 };
+            foreach (int delay in delaysMs)
+            {
+                try { await Task.Delay(delay); } catch { return; }
+                if (_exiting || _closed || _tray == null) return;
+                bool found = await Task.Run(TrayIconPromoter.TryPromoteCurrentProcess);
+                if (found) return;
+            }
         }
 
         private void StartDbqTimer()
