@@ -17,6 +17,13 @@ use tokio::net::UdpSocket;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_SERVERS: usize = 3;
 const SYSTEMD_STUB: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 53));
+/// Last-resort resolvers used only when every system nameserver either fails or answers with
+/// 0.0.0.0/loopback (e.g. local dnsmasq, an unreadable systemd-resolved stub, or WSL's DNS proxy
+/// reading a blocked hosts file).
+const FALLBACK_SERVERS: [IpAddr; 2] = [
+    IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)),
+    IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)),
+];
 
 pub fn random_u64() -> u64 {
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -148,7 +155,13 @@ async fn query(server: IpAddr, name: &str) -> Option<Vec<Ipv4Addr>> {
 /// Real-DNS IPv4 addresses for `name`, skipping /etc/hosts. None when no server answered with a
 /// usable address (0.0.0.0 and loopback answers, e.g. from a stub reading /etc/hosts, don't count).
 pub async fn resolve_bypassing_hosts(name: &str) -> Option<Vec<Ipv4Addr>> {
-    for server in system_nameservers() {
+    let mut servers = system_nameservers();
+    for fb in FALLBACK_SERVERS {
+        if !servers.contains(&fb) {
+            servers.push(fb);
+        }
+    }
+    for server in servers {
         if let Some(ips) = query(server, name).await {
             let usable: Vec<Ipv4Addr> =
                 ips.into_iter().filter(|ip| !ip.is_unspecified() && !ip.is_loopback()).collect();

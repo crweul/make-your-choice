@@ -115,8 +115,8 @@ This option is recommended if you have a SteamOS device.
 <img src="shared/screenshots/servers.png" alt="Servers tab" height="400"> <img src="shared/screenshots/servers-and-options.png" alt="Servers and Options tabs" height="400">  
 *Screenshots taken on Windows 11 Pro 26H2*
 ## Linux
-<img src="https://i.imgur.com/VlHsxtc.png" alt="Main" height="450"> <img src="https://i.imgur.com/BXZuWkL.png" alt="Main" height="450"> <img src="https://i.imgur.com/xtvswcf.png" alt="Main" height="450">  
-*Screenshots taken on Arch Linux with the KDE Plasma Desktop Environment.*
+<img src="shared/screenshots/linux-servers.png" alt="Linux Servers tab" height="400"> <img src="shared/screenshots/linux-misc.png" alt="Linux Misc tab" height="400"> <img src="shared/screenshots/linux-options.png" alt="Linux Options tab" height="400">  
+*Screenshots taken on Linux (GTK 4).*
 
 # Credits & Support
 Make Your Choice is made by Kaii, with help from its contributors. The Ko-fi button in the app opens this list too.

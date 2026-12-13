@@ -87,7 +87,7 @@ impl Shell {
             .application(app)
             .title("Make Your Choice")
             .default_width(860)
-            .default_height(680)
+            .default_height(730)
             .icon_name("make-your-choice")
             .build();
 
@@ -194,9 +194,11 @@ impl Shell {
         root.append(&sidebar);
         root.append(&main);
         window.set_child(Some(&root));
-        // The header lives in the main column so the sidebar reaches the top edge; the window's
-        // own title bar is an empty box.
-        window.set_titlebar(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
+        // The header lives in the main column so the sidebar reaches the top edge; hiding the
+        // window's own empty title bar keeps CSD active without leaving a blank strip on top.
+        let empty_titlebar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        empty_titlebar.set_visible(false);
+        window.set_titlebar(Some(&empty_titlebar));
 
         let shell = Shell {
             window,
