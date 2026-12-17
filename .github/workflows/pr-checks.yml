@@ -1,13 +1,15 @@
 name: PR checks
 
-# Enforces CONTRIBUTING.md: small PRs, and no edits to maintainer-only files from outside
-# contributors. Adding the `maintainer-ok` label skips both checks (only people with triage or
-# write access can add labels). Uses `pull_request`, never `pull_request_target`, and never checks
-# out PR code: it only reads the PR's file list through the API with a read-only token.
+# Enforces CONTRIBUTING.md: small PRs, no edits to maintainer-only files from outside
+# contributors, and only real people as commit authors with no tool credit lines. Adding the
+# `maintainer-ok` label skips the size and maintainer-file checks (only people with triage or
+# write access can add labels); the author check always runs. Uses `pull_request`, never
+# `pull_request_target`, and never checks out PR code: it only reads PR data through the API
+# with a read-only token.
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
 
 permissions:
   contents: read
@@ -105,4 +107,70 @@ jobs:
                 `This PR changes maintainer-only files: ${[...new Set(touched)].join(', ')}. ` +
                 `Remove those changes, or ask in the linked issue first. See CONTRIBUTING.md.`
               );
+            }
+
+  commit-authors:
+    name: commit-authors
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            // CONTRIBUTING.md rules 8 and 9: every commit author and co-author must be a real
+            // person with a linked GitHub account, and no tool credit lines in commits or the PR
+            // description. GitHub resolves each author and Co-authored-by trailer to an account;
+            // `user` is null when the email isn't linked to a personal account (bots and AI tools).
+            const QUERY = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+              repository(owner: $owner, name: $repo) {
+                pullRequest(number: $number) {
+                  commits(first: 100, after: $cursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes { commit { abbreviatedOid message authors(first: 25) { nodes { name email user { login } } } } }
+                  }
+                }
+              }
+            }`;
+            // Credit lines and footers that automated tools add. Extend as new tools appear.
+            const WATERMARKS = [
+              /\u{1F916}\s*Generated (with|by)/iu,
+              /Generated (with|by|using) \[?(Claude|GitHub Copilot|Copilot|ChatGPT|OpenAI|Codex|Cursor|Gemini|Devin|Aider|Windsurf|Jules)\b/i,
+              /claude\.(ai|com)\/(code|claude-code)/i,
+            ];
+            const findWatermark = text => WATERMARKS.find(re => re.test(text || ''));
+
+            const pr = context.payload.pull_request;
+            const problems = [];
+            let cursor = null;
+            do {
+              const res = await github.graphql(QUERY, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                number: pr.number,
+                cursor,
+              });
+              const page = res.repository.pullRequest.commits;
+              for (const { commit } of page.nodes) {
+                for (const a of commit.authors.nodes) {
+                  if (!a.user) {
+                    problems.push(`${commit.abbreviatedOid}: author "${a.name} <${a.email}>" isn't linked to a personal GitHub account.`);
+                  }
+                }
+                const mark = findWatermark(commit.message);
+                if (mark) problems.push(`${commit.abbreviatedOid}: the commit message contains a tool credit line (matches ${mark}).`);
+              }
+              cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+            } while (cursor);
+
+            const bodyMark = findWatermark(pr.body);
+            if (bodyMark) problems.push(`The PR description contains a tool credit line (matches ${bodyMark}).`);
+
+            if (problems.length > 0) {
+              core.setFailed(
+                problems.join('\n') +
+                '\nOnly real people with a linked GitHub account can be commit authors or co-authors, and tool credit ' +
+                'lines must be removed from commits and the PR description. See rules 8 and 9 in CONTRIBUTING.md.'
+              );
+            } else {
+              core.info('All commit authors are linked GitHub accounts, and no tool credit lines were found.');
             }
