@@ -83,7 +83,7 @@ jobs:
 
             const pr = context.payload.pull_request;
             if (TRUSTED.includes(pr.author_association)) {
-              core.info(`Skipped: the author is a ${pr.author_association}.`);
+              core.info(`Skipped: the author's role is ${pr.author_association}.`);
               return;
             }
             if (pr.labels.some(l => l.name === EXCEPTION_LABEL)) {
@@ -131,7 +131,22 @@ jobs:
                 }
               }
             }`;
-            // Credit lines and footers that automated tools add. Extend as new tools appear.
+            // AI tools and bots. Some have ordinary GitHub user accounts (noreply@anthropic.com is
+            // the `claude` account, cursoragent@cursor.com is `cursoragent`), so the linked-account
+            // test alone doesn't catch them. Extend these lists as new tools appear.
+            const TOOL_LOGINS = ['claude', 'cursoragent', 'copilot'];
+            const TOOL_EMAILS = [
+              /^noreply@anthropic\.com$/i,
+              /^cursoragent@cursor\.com$/i,
+              /\+copilot@users\.noreply\.github\.com$/i,
+              /\[bot\]@users\.noreply\.github\.com$/i,
+            ];
+            const TOOL_NAMES = [/\[bot\]$/i, /\((aider|claude|codex|copilot|cursor)\)$/i];
+            const isTool = a =>
+              (a.user && TOOL_LOGINS.includes(a.user.login.toLowerCase())) ||
+              TOOL_EMAILS.some(re => re.test(a.email || '')) ||
+              TOOL_NAMES.some(re => re.test(a.name || ''));
+            // Credit lines and footers that automated tools add.
             const WATERMARKS = [
               /\u{1F916}\s*Generated (with|by)/iu,
               /Generated (with|by|using) \[?(Claude|GitHub Copilot|Copilot|ChatGPT|OpenAI|Codex|Cursor|Gemini|Devin|Aider|Windsurf|Jules)\b/i,
@@ -152,7 +167,9 @@ jobs:
               const page = res.repository.pullRequest.commits;
               for (const { commit } of page.nodes) {
                 for (const a of commit.authors.nodes) {
-                  if (!a.user) {
+                  if (isTool(a)) {
+                    problems.push(`${commit.abbreviatedOid}: author "${a.name} <${a.email}>" is an AI tool or bot, not a person.`);
+                  } else if (!a.user) {
                     problems.push(`${commit.abbreviatedOid}: author "${a.name} <${a.email}>" isn't linked to a personal GitHub account.`);
                   }
                 }
