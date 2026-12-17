@@ -1,0 +1,39 @@
+# Contributing to Make Your Choice
+
+Thanks for wanting to help. I maintain Make Your Choice on my own and review every line by hand, so these rules keep pull requests small enough to review properly. PRs that don't follow them are closed without review. You're welcome to resubmit the work as smaller PRs.
+
+> [!IMPORTANT]
+> **A rewrite is in progress.** Make Your Choice is being rewritten as one app for Windows and Linux. Until it ships, the current version only accepts bug fixes. New features and Linux support will go into the new version, so open an issue to discuss them instead of a PR.
+
+## The rules
+
+1. **One feature or subject per PR.** A PR covers one feature, one bug, or one area of the app, such as the latency display. Related changes belong together: a fix plus its test, or a feature plus the setting that controls it. Anything unrelated goes in its own PR.
+2. **Open an issue first.** Every PR links an issue (`Closes #123`). For anything bigger than a small bug fix, wait until I've agreed to the idea in the issue before you write code.
+3. **Keep it small.** Aim for under 400 changed lines. Lockfiles and images don't count. A check fails larger PRs unless we agreed on the size in the issue first.
+4. **Leave maintainer-only files alone.** I change these myself:
+    - version numbers (`VERSINF.yml`) and releases
+    - `README.md`, screenshots, branding, credits and donation links
+    - everything in `.github/` (workflows, templates, code owners)
+    - `LICENSE`
+5. **No drive-by changes.** Don't reformat, rename or move code your change doesn't need.
+6. **Say how you tested it.** Which Windows version, which launcher (Steam, Epic Games, Microsoft Store) and what you checked.
+7. **You're responsible for every line.** If you used AI tools, say so in the PR, and make sure you've read and understood everything you submit.
+
+## Bigger ideas
+
+Open an issue that describes the problem, not a finished implementation. If the idea fits, we'll agree in the issue on how to split it into small PRs.
+
+## Opening a PR
+
+- Work on a branch in your fork, not on your fork's `main`.
+- Give the PR a title that says what it does, for example "Fix GLOBAL shown as the connected region".
+- Fill in the PR template.
+- PRs are squash-merged, so your commit history inside the PR doesn't need to be perfect.
+
+## Security issues
+
+Don't report security problems in a public issue. See [SECURITY.md](SECURITY.md).
+
+## License
+
+Make Your Choice is licensed under the [GNU GPL v3](LICENSE). By contributing, you agree that your contribution is licensed under the same terms.

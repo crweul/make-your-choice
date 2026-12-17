@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in Make Your Choice doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Need help using the app rather than reporting a bug? Ask on Discord instead.
+        Make Your Choice doesn't work reliably with a VPN, so please check that first.
+
+  - type: input
+    id: version
+    attributes:
+      label: Make Your Choice version
+      placeholder: v2.9-b
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - "Windows 11"
+        - "Windows 10"
+        - "Other"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: launcher
+    attributes:
+      label: Game launcher
+      options:
+        - "Steam"
+        - "Epic Games"
+        - "Microsoft Store"
+        - "Other"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: vpn
+    attributes:
+      label: Are you using a VPN, proxy or other tool that changes your network?
+      options:
+        - "No"
+        - "Yes"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Select ...
+        2. Click Apply ...
+        3. Start a match ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: hosts
+    attributes:
+      label: Make Your Choice section of your hosts file
+      description: Copy the lines between the two "# --+ Make Your Choice +--" markers in C:\Windows\System32\drivers\etc\hosts.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this hasn't been reported yet.
+          required: true

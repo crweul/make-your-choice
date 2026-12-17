@@ -1,0 +1,108 @@
+name: PR checks
+
+# Enforces CONTRIBUTING.md: small PRs, and no edits to maintainer-only files from outside
+# contributors. Adding the `maintainer-ok` label skips both checks (only people with triage or
+# write access can add labels). Uses `pull_request`, never `pull_request_target`, and never checks
+# out PR code: it only reads the PR's file list through the API with a read-only token.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-size:
+    name: pr-size
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const LIMIT = 400;
+            const EXCEPTION_LABEL = 'maintainer-ok';
+            // Generated or binary files don't count toward the limit.
+            const IGNORED = [
+              /(^|\/)Cargo\.lock$/,
+              /(^|\/)packages\.lock\.json$/,
+              /(^|\/)package-lock\.json$/,
+              /(^|\/)(yarn\.lock|pnpm-lock\.yaml)$/,
+              /\.(png|jpe?g|gif|webp|ico|icns|svg)$/i,
+            ];
+
+            const pr = context.payload.pull_request;
+            if (pr.labels.some(l => l.name === EXCEPTION_LABEL)) {
+              core.info(`Skipped: the PR has the "${EXCEPTION_LABEL}" label.`);
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const counted = files.filter(f => !IGNORED.some(re => re.test(f.filename)));
+            const changed = counted.reduce((sum, f) => sum + f.additions + f.deletions, 0);
+
+            core.info(`${changed} changed lines in ${counted.length} counted files (limit ${LIMIT}).`);
+            if (changed > LIMIT) {
+              core.setFailed(
+                `This PR changes ${changed} lines; the limit is ${LIMIT} (lockfiles and images don't count). ` +
+                `Split it into smaller PRs, or agree on a larger size in the linked issue first. See CONTRIBUTING.md.`
+              );
+            }
+
+  maintainer-files:
+    name: maintainer-files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const EXCEPTION_LABEL = 'maintainer-ok';
+            const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            // Files only the maintainer changes (CONTRIBUTING.md, rule 4).
+            const PROTECTED = [
+              /^VERSINF\.yml$/,
+              /^README\.md$/,
+              /^LICENSE$/,
+              /^\.github\//,
+              /^shared\//,
+            ];
+
+            const pr = context.payload.pull_request;
+            if (TRUSTED.includes(pr.author_association)) {
+              core.info(`Skipped: the author is a ${pr.author_association}.`);
+              return;
+            }
+            if (pr.labels.some(l => l.name === EXCEPTION_LABEL)) {
+              core.info(`Skipped: the PR has the "${EXCEPTION_LABEL}" label.`);
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            // A renamed file counts if either its old or its new path is protected.
+            const touched = files
+              .flatMap(f => [f.filename, f.previous_filename].filter(Boolean))
+              .filter(name => PROTECTED.some(re => re.test(name)));
+
+            if (touched.length > 0) {
+              core.setFailed(
+                `This PR changes maintainer-only files: ${[...new Set(touched)].join(', ')}. ` +
+                `Remove those changes, or ask in the linked issue first. See CONTRIBUTING.md.`
+              );
+            }
