@@ -1,0 +1,193 @@
+name: PR checks
+
+# Enforces CONTRIBUTING.md: small PRs, no edits to maintainer-only files from outside
+# contributors, and only real people as commit authors with no tool credit lines. Adding the
+# `maintainer-ok` label skips the size and maintainer-file checks (only people with triage or
+# write access can add labels); the author check always runs. Uses `pull_request`, never
+# `pull_request_target`, and never checks out PR code: it only reads PR data through the API
+# with a read-only token.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-size:
+    name: pr-size
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const LIMIT = 400;
+            const EXCEPTION_LABEL = 'maintainer-ok';
+            // Generated or binary files don't count toward the limit.
+            const IGNORED = [
+              /(^|\/)Cargo\.lock$/,
+              /(^|\/)packages\.lock\.json$/,
+              /(^|\/)package-lock\.json$/,
+              /(^|\/)(yarn\.lock|pnpm-lock\.yaml)$/,
+              /\.(png|jpe?g|gif|webp|ico|icns|svg)$/i,
+            ];
+
+            const pr = context.payload.pull_request;
+            if (pr.labels.some(l => l.name === EXCEPTION_LABEL)) {
+              core.info(`Skipped: the PR has the "${EXCEPTION_LABEL}" label.`);
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const counted = files.filter(f => !IGNORED.some(re => re.test(f.filename)));
+            const changed = counted.reduce((sum, f) => sum + f.additions + f.deletions, 0);
+
+            core.info(`${changed} changed lines in ${counted.length} counted files (limit ${LIMIT}).`);
+            if (changed > LIMIT) {
+              core.setFailed(
+                `This PR changes ${changed} lines; the limit is ${LIMIT} (lockfiles and images don't count). ` +
+                `Split it into smaller PRs, or agree on a larger size in the linked issue first. See CONTRIBUTING.md.`
+              );
+            }
+
+  maintainer-files:
+    name: maintainer-files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const EXCEPTION_LABEL = 'maintainer-ok';
+            const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            // Files only the maintainer changes (CONTRIBUTING.md, rule 4).
+            const PROTECTED = [
+              /^VERSINF\.yml$/,
+              /^README\.md$/,
+              /^LICENSE$/,
+              /^\.github\//,
+              /^shared\//,
+            ];
+
+            const pr = context.payload.pull_request;
+            if (TRUSTED.includes(pr.author_association)) {
+              core.info(`Skipped: the author's role is ${pr.author_association}.`);
+              return;
+            }
+            if (pr.labels.some(l => l.name === EXCEPTION_LABEL)) {
+              core.info(`Skipped: the PR has the "${EXCEPTION_LABEL}" label.`);
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            // A renamed file counts if either its old or its new path is protected.
+            const touched = files
+              .flatMap(f => [f.filename, f.previous_filename].filter(Boolean))
+              .filter(name => PROTECTED.some(re => re.test(name)));
+
+            if (touched.length > 0) {
+              core.setFailed(
+                `This PR changes maintainer-only files: ${[...new Set(touched)].join(', ')}. ` +
+                `Remove those changes, or ask in the linked issue first. See CONTRIBUTING.md.`
+              );
+            }
+
+  commit-authors:
+    name: commit-authors
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            // CONTRIBUTING.md rules 8 and 9: every commit author and co-author must be a real
+            // person with a linked GitHub account, and no tool credit lines in commits or the PR
+            // description. GitHub resolves each author and Co-authored-by trailer to an account;
+            // `user` is null when the email isn't linked to a personal account (bots and AI tools).
+            const QUERY = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+              repository(owner: $owner, name: $repo) {
+                pullRequest(number: $number) {
+                  commits(first: 100, after: $cursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes { commit { abbreviatedOid message authors(first: 25) { nodes { name email user { login } } } } }
+                  }
+                }
+              }
+            }`;
+            // AI tools and bots. Some have ordinary GitHub user accounts (noreply@anthropic.com is
+            // the `claude` account, cursoragent@cursor.com is `cursoragent`), so the linked-account
+            // test alone doesn't catch them. Extend these lists as new tools appear.
+            const TOOL_LOGINS = ['claude', 'cursoragent', 'copilot'];
+            const TOOL_EMAILS = [
+              /^noreply@anthropic\.com$/i,
+              /^cursoragent@cursor\.com$/i,
+              /\+copilot@users\.noreply\.github\.com$/i,
+              /\[bot\]@users\.noreply\.github\.com$/i,
+            ];
+            const TOOL_NAMES = [/\[bot\]$/i, /\((aider|claude|codex|copilot|cursor)\)$/i];
+            const isTool = a =>
+              (a.user && TOOL_LOGINS.includes(a.user.login.toLowerCase())) ||
+              TOOL_EMAILS.some(re => re.test(a.email || '')) ||
+              TOOL_NAMES.some(re => re.test(a.name || ''));
+            // Credit lines and footers that automated tools add.
+            const WATERMARKS = [
+              /\u{1F916}\s*Generated (with|by)/iu,
+              /Generated (with|by|using) \[?(Claude|GitHub Copilot|Copilot|ChatGPT|OpenAI|Codex|Cursor|Gemini|Devin|Aider|Windsurf|Jules)\b/i,
+              /claude\.(ai|com)\/(code|claude-code)/i,
+            ];
+            const findWatermark = text => WATERMARKS.find(re => re.test(text || ''));
+
+            const pr = context.payload.pull_request;
+            const problems = [];
+            let cursor = null;
+            do {
+              const res = await github.graphql(QUERY, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                number: pr.number,
+                cursor,
+              });
+              const page = res.repository.pullRequest.commits;
+              for (const { commit } of page.nodes) {
+                for (const a of commit.authors.nodes) {
+                  if (isTool(a)) {
+                    problems.push(`${commit.abbreviatedOid}: author "${a.name} <${a.email}>" is an AI tool or bot, not a person.`);
+                  } else if (!a.user) {
+                    problems.push(`${commit.abbreviatedOid}: author "${a.name} <${a.email}>" isn't linked to a personal GitHub account.`);
+                  }
+                }
+                const mark = findWatermark(commit.message);
+                if (mark) problems.push(`${commit.abbreviatedOid}: the commit message contains a tool credit line (matches ${mark}).`);
+              }
+              cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+            } while (cursor);
+
+            const bodyMark = findWatermark(pr.body);
+            if (bodyMark) problems.push(`The PR description contains a tool credit line (matches ${bodyMark}).`);
+
+            if (problems.length > 0) {
+              core.setFailed(
+                problems.join('\n') +
+                '\nOnly real people with a linked GitHub account can be commit authors or co-authors, and tool credit ' +
+                'lines must be removed from commits and the PR description. See rules 8 and 9 in CONTRIBUTING.md.'
+              );
+            } else {
+              core.info('All commit authors are linked GitHub accounts, and no tool credit lines were found.');
+            }

@@ -1,0 +1,28 @@
+name: Feature idea
+description: Suggest something new for Make Your Choice.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Make Your Choice is being rewritten. The current version only takes bug fixes, so ideas are collected for the new version.
+        Please describe the problem you want solved, not a finished implementation.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+
+  - type: checkboxes
+    id: implement
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to build this myself, and I'll wait for a go-ahead in this issue before writing code.
