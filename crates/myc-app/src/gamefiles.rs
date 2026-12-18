@@ -3,8 +3,7 @@
 //!
 //! The worker owns your choices and the splash library. Every few seconds it checks the game
 //! folder: a game update puts the game's own splash screen and trailer back, and the worker puts
-//! your choices back, but never while the game or its Easy Anti-Cheat launcher runs. It also keeps
-//! a copy of each splash screen the game ships, so earlier ones can be picked later.
+//! your choices back, but never while the game or its Easy Anti-Cheat launcher runs.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use myc_core::game::{self, Legacy, SplashFile, Trailer};
 use myc_core::settings::GAME_SPLASH;
-use myc_core::splashes::{Library, Presets, Source};
+use myc_core::splashes::{Library, Presets};
 
 use crate::avatars::Pixels;
 use crate::splash;
@@ -36,9 +35,7 @@ const TAKEOVER: u32 = 2;
 pub enum Kind {
     /// The game's splash screen now (the Default tab): picking it puts the game's own back.
     GameNow,
-    /// One the game shipped before (Official).
-    GameEarlier,
-    /// Built into the app (Official).
+    /// From the dbd-splash repository on GitHub (Official).
     Preset,
     /// Added by you (Custom).
     Yours,
@@ -51,8 +48,6 @@ pub struct Tile {
     pub kind: Kind,
     /// A preset's name.
     pub name: String,
-    /// Unix seconds it was added (the game's art: first seen).
-    pub added: u64,
     pub thumb: Option<Pixels>,
 }
 
@@ -220,8 +215,8 @@ impl Worker {
         (self.report)(Report { choices: self.choices.clone(), trailer, tiles, event, from_check });
     }
 
-    /// The library's images: the game's now; the game's earlier ones (newest first), then the
-    /// official ones from GitHub; yours (newest first). An image shows once.
+    /// The library's images: the game's now; the official ones from GitHub; yours (newest
+    /// first). An image shows once.
     fn tiles(&mut self) -> Vec<Tile> {
         let ours = self.choices.splash_written.clone();
         let game_now = self.root.as_deref().and_then(|r| game::game_splash(r, ours.as_deref()));
@@ -232,51 +227,29 @@ impl Worker {
                 id: GAME_SPLASH.into(),
                 kind: Kind::GameNow,
                 name: String::new(),
-                added: 0,
                 thumb: thumb(&mut self.thumbs, game_now_id.as_deref().unwrap_or_default(), || bytes.clone()),
             });
         }
         let presets = self.presets.list.clone();
-        let is_shown = |id: &str| game_now_id.as_deref() == Some(id) || presets.iter().any(|p| p.id == id);
-        let earlier: Vec<_> =
-            self.lib.entries.iter().rev().filter(|e| e.source == Source::Game && !is_shown(&e.id)).cloned().collect();
-        let yours: Vec<_> = self.lib.entries.iter().rev().filter(|e| e.source == Source::Yours).cloned().collect();
-        for (e, kind) in earlier.iter().map(|e| (e, Kind::GameEarlier)) {
-            let thumb = thumb(&mut self.thumbs, &e.id, || self.lib.bytes(&e.id).unwrap_or_default());
-            tiles.push(Tile { id: e.id.clone(), kind, name: String::new(), added: e.added, thumb });
-        }
+        let yours: Vec<_> = self.lib.entries.iter().rev().cloned().collect();
         for p in presets.iter().filter(|p| game_now_id.as_deref() != Some(p.id.as_str())) {
             // An image that doesn't open isn't offered.
             let Some(thumb) = thumb(&mut self.thumbs, &p.id, || self.presets.bytes(&p.id).unwrap_or_default()) else {
                 continue;
             };
-            tiles.push(Tile {
-                id: p.id.clone(),
-                kind: Kind::Preset,
-                name: p.name.clone(),
-                added: 0,
-                thumb: Some(thumb),
-            });
+            tiles.push(Tile { id: p.id.clone(), kind: Kind::Preset, name: p.name.clone(), thumb: Some(thumb) });
         }
         for e in &yours {
             let thumb = thumb(&mut self.thumbs, &e.id, || self.lib.bytes(&e.id).unwrap_or_default());
-            tiles.push(Tile { id: e.id.clone(), kind: Kind::Yours, name: String::new(), added: e.added, thumb });
+            tiles.push(Tile { id: e.id.clone(), kind: Kind::Yours, name: String::new(), thumb });
         }
         tiles
     }
 
-    /// Takes over choices made before, keeps a copy of the game's art, and puts your choices back
-    /// after a game update.
+    /// Takes over choices made before and puts your choices back after a game update.
     fn check(&mut self) -> Option<Event> {
         let root = self.root.clone()?;
         self.take_over(&root);
-        let ours = self.choices.splash_written.clone();
-        if let Some(art) = game::game_splash(&root, ours.as_deref()) {
-            let date = game::game_splash_date(&root, ours.as_deref()).unwrap_or_else(now);
-            if let Ok((id, true)) = self.lib.add(&art, Source::Game, date) {
-                log::info!("game files: kept a copy of the game's splash screen ({id})");
-            }
-        }
 
         let trailer_reset = self.choices.skip_trailer == Some(true) && game::trailer_state(&root) == Trailer::Plays;
         let chosen = self.choices.splash.clone().filter(|id| id != GAME_SPLASH);
@@ -323,7 +296,7 @@ impl Worker {
         if c.takeover < TAKEOVER
             && let Some(id) = c.splash.clone()
             && c.splash_written.as_ref() == Some(&id)
-            && self.lib.get(&id).is_some_and(|e| e.source == Source::Yours)
+            && self.lib.get(&id).is_some()
             && std::fs::read(game::splash_path(root)).is_ok_and(|b| game::image_id(&b) == id)
             && game::written_with_game(root, &game::splash_path(root))
         {
@@ -340,15 +313,13 @@ impl Worker {
                 Legacy::None => {}
                 // The image in place becomes one of yours.
                 Legacy::Custom(bytes) => {
-                    if let Ok((id, _)) = self.lib.add(&bytes, Source::Yours, now()) {
+                    if let Ok((id, _)) = self.lib.add(&bytes, now()) {
                         (c.splash, c.splash_written) = (Some(id.clone()), Some(id));
                     }
                 }
                 // A game update replaced it: the update's art is the game's own, and the older
-                // art in the backup is kept with the official ones.
-                Legacy::Replaced(before) => {
-                    let date = game::game_splash_date(root, None).unwrap_or_else(now);
-                    let _ = self.lib.add(&before, Source::Game, date);
+                // art in the backup goes (the official ones are on GitHub).
+                Legacy::Replaced => {
                     if let Err(e) = game::drop_splash_backup(root) {
                         log::warn!("game files: remove the old splash backup: {e}");
                     }
@@ -390,7 +361,7 @@ impl Worker {
             let result = std::fs::read(file)
                 .map_err(|e| e.to_string())
                 .and_then(|bytes| splash::fit(&bytes).map_err(|e| e.to_string()))
-                .and_then(|png| self.lib.add(&png, Source::Yours, now()).map_err(|e| e.to_string()));
+                .and_then(|png| self.lib.add(&png, now()).map_err(|e| e.to_string()));
             if let Err(e) = result {
                 log::warn!("game files: couldn't add {}: {e}", file.display());
                 failed = true;
@@ -476,14 +447,14 @@ mod tests {
 
         let (mut w, reports) = worker(&dir, Choices::default());
         assert_eq!(w.check(), None);
-        // Nothing chosen before: the game's own, trailer playing, and a copy of the game's art.
+        // Nothing chosen before: the game's own, trailer playing, and no copy of the game's art.
         assert_eq!(w.choices.splash.as_deref(), Some(GAME_SPLASH));
         assert_eq!(w.choices.skip_trailer, Some(false));
-        assert_eq!(w.lib.entries.len(), 1);
+        assert!(w.lib.entries.is_empty());
 
         assert_eq!(w.add(std::slice::from_ref(&mine)), None);
         assert_eq!(w.choices.splash.as_deref(), Some(GAME_SPLASH), "adding doesn't pick");
-        let picked = w.lib.entries.iter().find(|e| e.source == Source::Yours).map(|e| e.id.clone()).expect("added");
+        let picked = w.lib.entries.first().map(|e| e.id.clone()).expect("added");
         assert_eq!(w.pick(&picked), None);
         assert_eq!(w.set_trailer(true), None);
         assert!(game::splash_is_custom(&root));
@@ -498,11 +469,9 @@ mod tests {
         assert_eq!(game::trailer_state(&root), Trailer::Skipped);
         assert_eq!(game::splash_file(&root, w.choices.splash_written.as_deref()), SplashFile::Ours);
         assert_eq!(w.choices.splash.as_ref(), Some(&picked));
-        // The update's art was kept, so both game versions can be picked.
+        // Default shows the update's art; the older art isn't kept.
         w.send(None, true);
-        let tiles = reports.lock().expect("lock").last().and_then(|r| r.tiles.clone()).expect("tiles");
-        let kinds: Vec<Kind> = tiles.iter().map(|t| t.kind).collect();
-        assert_eq!(kinds, [Kind::GameNow, Kind::GameEarlier, Kind::Yours]);
+        assert_eq!(kinds(&reports), [Kind::GameNow, Kind::Yours]);
         assert_eq!(w.check(), None, "nothing to do the second time");
 
         // Picking the game's own puts the update's art in place; removing yours keeps it so.
@@ -530,7 +499,7 @@ mod tests {
         assert_eq!(w.choices.skip_trailer, Some(true));
         let id = w.choices.splash.clone().expect("taken over");
         assert_ne!(id, GAME_SPLASH);
-        assert_eq!(w.lib.get(&id).map(|e| e.source), Some(Source::Yours));
+        assert!(w.lib.get(&id).is_some());
         assert_eq!(w.choices.splash_written, Some(id));
         // The original is still the game's own art.
         assert_eq!(game::game_splash(&root, w.choices.splash_written.as_deref()), Some(png(1)));
@@ -562,9 +531,9 @@ mod tests {
         dated(&game::splash_path(root), UPDATE + 1);
     }
 
-    fn kinds_and_dates(reports: &Arc<Mutex<Vec<Report>>>) -> Vec<(Kind, u64)> {
+    fn kinds(reports: &Arc<Mutex<Vec<Report>>>) -> Vec<Kind> {
         let tiles = reports.lock().expect("lock").last().and_then(|r| r.tiles.clone()).expect("tiles");
-        tiles.iter().map(|t| (t.kind, t.added)).collect()
+        tiles.iter().map(|t| t.kind).collect()
     }
 
     #[test]
@@ -581,8 +550,9 @@ mod tests {
         assert!(!game::splash_is_custom(&root), "the stale backup is gone");
         assert_eq!(fs::read(game::splash_path(&root)).expect("splash"), png(5));
         w.send(None, true);
-        // Default: the update's art; Official: the older art, dated when the game installed it.
-        assert_eq!(kinds_and_dates(&reports), [(Kind::GameNow, 0), (Kind::GameEarlier, UPDATE - 120 * DAY)]);
+        // Default: the update's art. The older art isn't kept.
+        assert_eq!(kinds(&reports), [Kind::GameNow]);
+        assert!(w.lib.entries.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -592,10 +562,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let root = dir.join("game");
         updated_over_an_old_choice(&root);
-        // What the first takeover did: the update's art as one of yours, the old art as the game's.
+        // What the first takeover did: the update's art as one of yours.
         let mut lib = Library::load(&dir.join("library"));
-        let (mistaken, _) = lib.add(&png(5), Source::Yours, UPDATE + 24 * DAY).expect("add");
-        lib.add(&png(1), Source::Game, UPDATE + 24 * DAY).expect("add");
+        let (mistaken, _) = lib.add(&png(5), UPDATE + 24 * DAY).expect("add");
         let choices = Choices {
             splash: Some(mistaken.clone()),
             splash_written: Some(mistaken.clone()),
@@ -606,19 +575,18 @@ mod tests {
         let (mut w, reports) = worker(&dir, choices);
         assert_eq!(w.check(), None);
         assert_eq!(w.choices.splash.as_deref(), Some(GAME_SPLASH));
-        assert_eq!(w.lib.get(&mistaken).map(|e| e.source), Some(Source::Game), "the game's art, not yours");
+        assert!(w.lib.get(&mistaken).is_none(), "the game's art, not yours");
         assert!(!game::splash_is_custom(&root));
         assert_eq!(w.choices.takeover, TAKEOVER);
         w.send(None, true);
-        // The older art's date moves back to when the game installed it.
-        assert_eq!(kinds_and_dates(&reports), [(Kind::GameNow, 0), (Kind::GameEarlier, UPDATE - 120 * DAY)]);
+        assert_eq!(kinds(&reports), [Kind::GameNow]);
 
         // A choice made in this version stays, whatever the dates say.
         let (mut w, _) = worker(
             &dir,
             Choices { splash: Some(mistaken.clone()), splash_written: Some(mistaken), skip_trailer: None, takeover: 2 },
         );
-        w.lib.add(&png(5), Source::Yours, 3).expect("add");
+        w.lib.add(&png(5), 3).expect("add");
         assert_eq!(w.check(), None);
         assert_ne!(w.choices.splash.as_deref(), Some(GAME_SPLASH));
         let _ = fs::remove_dir_all(&dir);

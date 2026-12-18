@@ -246,30 +246,30 @@ fn sample_splash(n: u32) -> Pixels {
     Pixels { width: 320, height: 180, rgba: img.into_raw() }
 }
 
-/// The splash screen library with something on every tab: the game's own, an earlier one, four
-/// official ones (named by manifest ID), three of yours.
+/// The splash screen library with something on every tab: the game's own, five official ones
+/// (named by manifest ID), three of yours.
 fn sample_splashes(s: &mut State, official: bool) {
-    let tile = |id: &str, kind: Kind, name: &str, added: u64, n: u32| Tile {
+    let tile = |id: &str, kind: Kind, name: &str, n: u32| Tile {
         id: id.into(),
         kind,
         name: name.into(),
-        added,
         thumb: Some(sample_splash(n)),
     };
-    let mut tiles =
-        vec![tile(GAME_SPLASH, Kind::GameNow, "", 0, 0), tile("e1", Kind::GameEarlier, "", shot_unix(2, 18, 5), 1)];
+    let mut tiles = vec![tile(GAME_SPLASH, Kind::GameNow, "", 0)];
     if official {
-        for (i, name) in ["7438021561840357916", "1955013897611054342", "5267341990857315520", "8820449531876152340"]
-            .iter()
-            .enumerate()
-        {
-            tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 0, 2 + i as u32));
+        let names = [
+            "2889859645974915191",
+            "7438021561840357916",
+            "1955013897611054342",
+            "5267341990857315520",
+            "8820449531876152340",
+        ];
+        for (i, name) in names.iter().enumerate() {
+            tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 1 + i as u32));
         }
-    } else {
-        tiles.truncate(1);
     }
     for i in 0..3 {
-        tiles.push(tile(&format!("y{i}"), Kind::Yours, "", 0, 6 + i));
+        tiles.push(tile(&format!("y{i}"), Kind::Yours, "", 6 + i));
     }
     s.set_splash_tiles(tiles);
     s.settings.splash = Some("y1".into());
@@ -301,7 +301,7 @@ fn fill(ui: &AppWindow, s: &State) {
     let build = BuildInfo { git: "abc1234", date: "2026-12-18", platform: "Windows 11 (x64)".into() };
     view::window(ui, s, &build);
     view::matches(ui, s, &shot_now());
-    view::splash(ui, s, &shot_now());
+    view::splash(ui, s);
 }
 
 /// The splash screen library on `tab`.

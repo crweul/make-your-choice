@@ -68,7 +68,7 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     ui.set_busy(s.busy);
 
     ui.set_has_folder(s.install.is_some());
-    splash(ui, s, &chrono::Local::now());
+    splash(ui, s);
     ui.set_trailer_skipped(s.trailer == Trailer::Skipped);
     ui.set_game_note(s.game_note());
     ui.set_hosts_note(s.hosts_note());
@@ -107,8 +107,8 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
 }
 
 /// The splash screen row on Misc and the library.
-pub fn splash<Tz: TimeZone>(ui: &AppWindow, s: &State, now: &DateTime<Tz>) {
-    let v = s.splash_view(now);
+pub fn splash(ui: &AppWindow, s: &State) {
+    let v = s.splash_view();
     if !same(&ui.get_splash_tiles(), &v.tiles) {
         ui.set_splash_tiles(ModelRc::new(VecModel::from(v.tiles)));
     }

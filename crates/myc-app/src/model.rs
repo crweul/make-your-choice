@@ -174,17 +174,14 @@ impl State {
         }
     }
 
-    /// The library's tabs. Dates are shown in `now`'s time zone.
-    pub fn splash_view<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> SplashView {
+    /// The library's tabs.
+    pub fn splash_view(&self) -> SplashView {
         let tx = self.tx();
         let chosen = self.settings.splash.as_deref().unwrap_or(GAME_SPLASH);
         let mut view = SplashView { counts: [0, 0, 1], ..SplashView::default() };
         for (t, image) in &self.splash_tiles {
             let (tab, caption) = match t.kind {
                 Kind::GameNow => (0, tx.get("splash_current").to_owned()),
-                Kind::GameEarlier => {
-                    (1, local(now, t.added).map(|d| format::date(d.year(), d.month(), d.day(), tx)).unwrap_or_default())
-                }
                 Kind::Preset => (1, t.name.clone()),
                 Kind::Yours => (2, String::new()),
             };

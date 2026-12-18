@@ -6,7 +6,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -251,17 +251,6 @@ pub fn game_splash(root: &Path, ours: Option<&str>) -> Option<Vec<u8>> {
     }
 }
 
-/// When the game wrote its own splash art (unix seconds), as [`game_splash`] finds it. A backup
-/// keeps the date, so this is when the game version that shipped the art was installed.
-pub fn game_splash_date(root: &Path, ours: Option<&str>) -> Option<u64> {
-    let path = match splash_file(root, ours) {
-        SplashFile::Game(_) => splash_path(root),
-        SplashFile::Ours | SplashFile::Missing => backup(&splash_path(root)),
-    };
-    let written = fs::metadata(path).and_then(|m| m.modified()).ok()?;
-    written.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs())
-}
-
 /// How far apart in time the files of one game update or install are written.
 const SAME_UPDATE: Duration = Duration::from_secs(60);
 
@@ -308,14 +297,16 @@ pub enum Legacy {
     Custom(Vec<u8>),
     /// A game update has put its own splash screen in place since. The backup holds the game's
     /// art from before.
-    Replaced(Vec<u8>),
+    Replaced,
 }
 
 pub fn legacy_splash(root: &Path) -> Legacy {
     let target = splash_path(root);
-    let Ok(before) = fs::read(backup(&target)) else { return Legacy::None };
+    if !backup(&target).is_file() {
+        return Legacy::None;
+    }
     match fs::read(&target) {
-        Ok(_) if written_with_game(root, &target) => Legacy::Replaced(before),
+        Ok(_) if written_with_game(root, &target) => Legacy::Replaced,
         Ok(custom) => Legacy::Custom(custom),
         Err(_) => Legacy::None,
     }
@@ -430,6 +421,7 @@ pub fn set_trailer_skipped(root: &Path, skip: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::UNIX_EPOCH;
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("myc-test-{name}-{}", std::process::id()));
@@ -574,11 +566,10 @@ mod tests {
         fs::write(splash_path(&d), b"new art").expect("update");
         dated(&splash_path(&d), update + 1);
         assert!(written_with_game(&d, &splash_path(&d)));
-        assert_eq!(legacy_splash(&d), Legacy::Replaced(b"original".to_vec()));
+        assert_eq!(legacy_splash(&d), Legacy::Replaced);
         drop_splash_backup(&d).expect("drop");
         assert!(!splash_is_custom(&d));
         assert_eq!(legacy_splash(&d), Legacy::None);
-        assert_eq!(game_splash_date(&d, None), Some(update + 1));
         let _ = fs::remove_dir_all(&d);
     }
 

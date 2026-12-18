@@ -1,7 +1,6 @@
-//! The splash screens to pick from on Misc: each splash screen the game has shipped since the app
-//! first saw it, the images you added ([`Library`]), and the official ones from earlier game
-//! versions, downloaded from the creator's dbd-splash repository on GitHub ([`Presets`]). Kept on
-//! this PC, in the app's data folder.
+//! The splash screens to pick from on Misc, besides the game's own: the images you added
+//! ([`Library`]), and the official ones from earlier game versions, downloaded from the creator's
+//! dbd-splash repository on GitHub ([`Presets`]). Kept on this PC, in the app's data folder.
 
 use std::fs;
 use std::io;
@@ -17,7 +16,8 @@ use crate::{Error, Result, credits, net};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
-    /// The game shipped it.
+    /// A copy of the game's art, kept by an earlier build. The official ones are on GitHub, so
+    /// these are deleted when the library loads.
     Game,
     /// You added it.
     Yours,
@@ -28,7 +28,7 @@ pub struct Entry {
     /// [`image_id`] of the file.
     pub id: String,
     pub source: Source,
-    /// Unix seconds when it was added (for the game's art: when the app first saw it).
+    /// Unix seconds when it was added.
     pub added: u64,
 }
 
@@ -38,7 +38,7 @@ struct Index {
     images: Vec<Entry>,
 }
 
-/// The images, oldest first.
+/// Your images, oldest first.
 #[derive(Debug, Clone)]
 pub struct Library {
     dir: PathBuf,
@@ -46,14 +46,25 @@ pub struct Library {
 }
 
 impl Library {
-    /// Reads the library in `dir`. Entries whose file is gone are dropped.
+    /// Reads the library in `dir`. Entries whose file is gone are dropped, and copies of the
+    /// game's art an earlier build kept are deleted.
     pub fn load(dir: &Path) -> Library {
         let index: Index = fs::read_to_string(dir.join("index.json"))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         let mut lib = Library { dir: dir.to_path_buf(), entries: Vec::new() };
-        lib.entries = index.images.into_iter().filter(|e| lib.path(&e.id).is_file()).collect();
+        let (yours, copies): (Vec<Entry>, Vec<Entry>) =
+            index.images.into_iter().partition(|e| e.source == Source::Yours);
+        lib.entries = yours.into_iter().filter(|e| lib.path(&e.id).is_file()).collect();
+        if !copies.is_empty() {
+            for e in &copies {
+                let _ = fs::remove_file(lib.path(&e.id));
+            }
+            if let Err(e) = lib.save() {
+                log::warn!("splash library: {e}");
+            }
+        }
         lib
     }
 
@@ -69,27 +80,21 @@ impl Library {
         fs::read(self.path(id))
     }
 
-    /// Adds an image unless it's already there. Returns its id and whether it was new. For an
-    /// image that's there, an earlier `added` replaces the one kept.
-    pub fn add(&mut self, png: &[u8], source: Source, added: u64) -> io::Result<(String, bool)> {
+    /// Adds an image unless it's already there. Returns its id and whether it was new.
+    pub fn add(&mut self, png: &[u8], added: u64) -> io::Result<(String, bool)> {
         let id = image_id(png);
-        if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
-            if added < e.added {
-                e.added = added;
-                self.save()?;
-            }
+        if self.get(&id).is_some() {
             return Ok((id, false));
         }
         fs::create_dir_all(&self.dir)?;
         fs::write(self.path(&id), png)?;
-        self.entries.push(Entry { id: id.clone(), source, added });
+        self.entries.push(Entry { id: id.clone(), source: Source::Yours, added });
         self.save()?;
         Ok((id, true))
     }
 
-    /// Removes one of your images. The game's art stays.
     pub fn remove(&mut self, id: &str) -> io::Result<()> {
-        let Some(i) = self.entries.iter().position(|e| e.id == id && e.source == Source::Yours) else {
+        let Some(i) = self.entries.iter().position(|e| e.id == id) else {
             return Ok(());
         };
         self.entries.remove(i);
@@ -323,29 +328,45 @@ mod tests {
     }
 
     #[test]
-    fn adds_once_removes_only_yours_and_survives_a_reload() {
+    fn adds_once_removes_and_survives_a_reload() {
         let dir = std::env::temp_dir().join(format!("myc-splashes-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let mut lib = Library::load(&dir);
         assert!(lib.entries.is_empty());
-        let (game, new) = lib.add(b"game art", Source::Game, 100).expect("add");
+        let (first, new) = lib.add(b"first", 100).expect("add");
         assert!(new);
-        assert_eq!(lib.add(b"game art", Source::Yours, 200).expect("again"), (game.clone(), false));
-        let (mine, _) = lib.add(b"my art", Source::Yours, 300).expect("add");
+        assert_eq!(lib.add(b"first", 200).expect("again"), (first.clone(), false));
+        let (second, _) = lib.add(b"second", 300).expect("add");
 
         let mut lib = Library::load(&dir);
         assert_eq!(lib.entries.len(), 2);
-        assert_eq!(lib.get(&game).map(|e| e.source), Some(Source::Game));
-        assert_eq!(lib.bytes(&mine).expect("bytes"), b"my art");
-
-        lib.remove(&game).expect("remove game art");
-        lib.remove(&mine).expect("remove mine");
+        assert_eq!(lib.bytes(&second).expect("bytes"), b"second");
+        lib.remove(&second).expect("remove");
         assert_eq!(lib.entries.len(), 1);
-        assert!(!lib.path(&mine).exists());
+        assert!(!lib.path(&second).exists());
 
         // A file deleted by hand drops out of the list.
-        fs::remove_file(lib.path(&game)).expect("delete");
+        fs::remove_file(lib.path(&first)).expect("delete");
         assert!(Library::load(&dir).entries.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn copies_of_the_games_art_from_an_earlier_build_are_deleted() {
+        let dir = std::env::temp_dir().join(format!("myc-splashes-copies-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        fs::write(dir.join("aaaa.png"), b"game art").expect("copy");
+        fs::write(dir.join("bbbb.png"), b"my art").expect("mine");
+        fs::write(
+            dir.join("index.json"),
+            r#"{"images": [{"id": "aaaa", "source": "game", "added": 1}, {"id": "bbbb", "source": "yours", "added": 2}]}"#,
+        )
+        .expect("index");
+        let lib = Library::load(&dir);
+        assert_eq!(lib.entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["bbbb"]);
+        assert!(!dir.join("aaaa.png").exists());
+        assert_eq!(Library::load(&dir).entries.len(), 1, "the index was saved without the copy");
         let _ = fs::remove_dir_all(dir);
     }
 }
