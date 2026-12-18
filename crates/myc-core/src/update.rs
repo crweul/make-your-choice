@@ -58,10 +58,21 @@ struct RawAsset {
     size: u64,
 }
 
-/// Parses a version from a tag like `v3.1.0` or `3.1.0-beta.2`. v2 tags (`v2.9-b`) don't parse and
-/// are ignored.
+/// Parses a version from a release tag: `v3.1`, `v3.0.1` or `v3.1-beta.2`. Two numbers mean the
+/// third is 0. v2 tags (`v2.9-b`) parse as older versions, so they are never offered.
 pub fn parse_tag(tag: &str) -> Option<Version> {
-    Version::parse(tag.trim().trim_start_matches(['v', 'V'])).ok()
+    let tag = tag.trim().trim_start_matches(['v', 'V']);
+    let (numbers, rest) = tag.split_at(tag.find(['-', '+']).unwrap_or(tag.len()));
+    let full = if numbers.matches('.').count() == 1 { format!("{numbers}.0{rest}") } else { tag.to_owned() };
+    Version::parse(&full).ok()
+}
+
+/// A version as people see it: two numbers (`3.0`, `3.1`), a third only when it isn't 0
+/// (`3.0.1`), and any pre-release part (`3.1-beta.2`).
+pub fn short(v: &Version) -> String {
+    let numbers =
+        if v.patch == 0 { format!("{}.{}", v.major, v.minor) } else { format!("{}.{}.{}", v.major, v.minor, v.patch) };
+    if v.pre.is_empty() { numbers } else { format!("{numbers}-{}", v.pre) }
 }
 
 pub fn parse_releases(json: &str) -> Result<Vec<Release>> {
@@ -161,13 +172,27 @@ mod tests {
     #[test]
     fn offers_only_newer_stable_releases_to_stable_builds() {
         let rs = parse_releases(JSON).expect("parse");
-        assert_eq!(rs.len(), 3);
+        assert_eq!(rs.len(), 4, "the draft is left out; v2.9-b is an old version");
         let cur = Version::parse("3.0.0").expect("v");
         assert_eq!(newest_update(&rs, &cur).map(|r| r.tag.as_str()), Some("v3.1.0"));
         let newest = Version::parse("3.1.0").expect("v");
         assert!(newest_update(&rs, &newest).is_none());
         let ahead = Version::parse("3.5.0").expect("v");
         assert!(newest_update(&rs, &ahead).is_none(), "never a downgrade");
+    }
+
+    #[test]
+    fn tags_and_shown_versions_use_two_numbers_unless_there_is_a_third() {
+        let v = |t: &str| parse_tag(t).expect(t);
+        assert_eq!(v("v3.1"), Version::new(3, 1, 0));
+        assert_eq!(v("v3.0.1"), Version::new(3, 0, 1));
+        assert_eq!(v("3.1-beta.2"), Version::parse("3.1.0-beta.2").expect("v"));
+        assert_eq!(short(&v("v3.0.0")), "3.0");
+        assert_eq!(short(&v("v3.1")), "3.1");
+        assert_eq!(short(&v("v3.0.1")), "3.0.1");
+        assert_eq!(short(&v("v3.1.0-beta.2")), "3.1-beta.2");
+        assert_eq!(short(&v("v10.0.10")), "10.0.10");
+        assert!(parse_tag("latest").is_none());
     }
 
     #[test]

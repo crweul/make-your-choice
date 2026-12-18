@@ -58,18 +58,23 @@ fn main() {
 }
 
 /// The icon, the manifest and the version (from Cargo, the one place it is set), as an .rc file.
-/// The installer reads its version from here too.
+/// ProductVersion is the version as people see it (`3.0`, or `3.0.1` when there is a third
+/// number); the installer reads it for its name and the Installed apps list.
 #[cfg(windows)]
 fn windows_resources(manifest_dir: &std::path::Path) -> String {
     let path = |p: &str| manifest_dir.join(p).display().to_string().replace('\\', "/");
     let version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
     let number = |name: &str| env::var(name).ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(0);
-    let numeric = format!(
-        "{},{},{},0",
-        number("CARGO_PKG_VERSION_MAJOR"),
-        number("CARGO_PKG_VERSION_MINOR"),
-        number("CARGO_PKG_VERSION_PATCH")
-    );
+    let (major, minor, patch) =
+        (number("CARGO_PKG_VERSION_MAJOR"), number("CARGO_PKG_VERSION_MINOR"), number("CARGO_PKG_VERSION_PATCH"));
+    let numeric = format!("{major},{minor},{patch},0");
+    let pre = env::var("CARGO_PKG_VERSION_PRE").unwrap_or_default();
+    let shown = match (patch, pre.is_empty()) {
+        (0, true) => format!("{major}.{minor}"),
+        (0, false) => format!("{major}.{minor}-{pre}"),
+        (_, true) => format!("{major}.{minor}.{patch}"),
+        (_, false) => format!("{major}.{minor}.{patch}-{pre}"),
+    };
     format!(
         r#"#include <winver.h>
 
@@ -93,7 +98,7 @@ BEGIN
             VALUE "LegalCopyright", "GPL-3.0-or-later"
             VALUE "OriginalFilename", "make-your-choice.exe"
             VALUE "ProductName", "Make Your Choice"
-            VALUE "ProductVersion", "{version}"
+            VALUE "ProductVersion", "{shown}"
         END
     END
     BLOCK "VarFileInfo"

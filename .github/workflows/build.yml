@@ -16,7 +16,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The version lives in Cargo.toml only; a release tag that doesn't match it is a mistake.
+  # The version lives in Cargo.toml only; a release tag that doesn't match it is a mistake. People
+  # see two numbers unless there is a third (3.0.0 is v3.0, 3.0.1 stays v3.0.1), and so do the tag
+  # and the file names.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -26,12 +28,13 @@ jobs:
       - id: v
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          shown=$(echo "$version" | sed -E 's/^([0-9]+\.[0-9]+)\.0($|-)/\1\2/')
           tag="${{ github.event.release.tag_name }}"
-          if [ "${tag#v}" != "$version" ]; then
-            echo "::error::Release tag $tag doesn't match the version in Cargo.toml ($version)."
+          if [ "${tag#v}" != "$shown" ] && [ "${tag#v}" != "$version" ]; then
+            echo "::error::Release tag $tag doesn't match the version in Cargo.toml ($version). Tag it v$shown."
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version=$shown" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: version

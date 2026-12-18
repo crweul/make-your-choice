@@ -23,8 +23,13 @@ pub mod update;
 
 pub use error::{Error, Result};
 
-/// The app version, from the workspace manifest.
+/// The app version, from the workspace manifest (always three numbers: `3.0.0`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The app version as people see it: `3.0`, or `3.0.1` when there is a third number.
+pub fn version_shown() -> String {
+    update::parse_tag(VERSION).map(|v| update::short(&v)).unwrap_or_else(|| VERSION.to_owned())
+}
 
 /// Where the source lives. Shown in the UI and used for release notes links.
 pub const REPO_URL: &str = "https://github.com/crweul/make-your-choice";

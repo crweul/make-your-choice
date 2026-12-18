@@ -430,8 +430,8 @@ impl State {
     /// The update area in About, the sidebar's version and the banner.
     pub fn update_info(&self) -> UpdateInfo {
         let tx = self.tx();
-        let ready = self.staged.as_ref().map(|s| s.version.to_string()).unwrap_or_default();
-        let newest = self.update.as_ref().map(|r| r.version.to_string()).unwrap_or_default();
+        let ready = self.staged.as_ref().map(|s| myc_core::update::short(&s.version)).unwrap_or_default();
+        let newest = self.update.as_ref().map(|r| myc_core::update::short(&r.version)).unwrap_or_default();
         let fill = |key: &str, v: &str| tx.fill(key, &[("v", v)]);
         let (state, title, detail) = match self.update_phase {
             UpdatePhase::Idle => (0, String::new(), ""),
@@ -474,7 +474,10 @@ impl State {
     }
 
     pub fn update_to(&self) -> String {
-        self.update.as_ref().map(|r| self.tx().fill("update_to", &[("v", &r.version.to_string())])).unwrap_or_default()
+        self.update
+            .as_ref()
+            .map(|r| self.tx().fill("update_to", &[("v", &myc_core::update::short(&r.version))]))
+            .unwrap_or_default()
     }
 
     pub fn person(&self, id: u64) -> Person {
@@ -508,7 +511,7 @@ impl State {
             .map(|(y, m, d)| format::date(y, m, d, tx))
             .unwrap_or_else(|| build.date.to_owned());
         let mut rows = vec![
-            (tx.get("version"), myc_core::VERSION.to_owned()),
+            (tx.get("version"), myc_core::version_shown()),
             (tx.get("channel"), tx.get(if beta { "channel_beta" } else { "stable" }).to_owned()),
         ];
         if !build.git.is_empty() {
@@ -696,11 +699,11 @@ mod tests {
         let mut s = with_update(UpdatePhase::Ready);
         let info = s.update_info();
         assert_eq!((info.state, info.banner), (2, true));
-        assert!(info.title.contains("3.1.0"));
+        assert!(info.title.contains("3.1") && !info.title.contains("3.1.0"), "{}", info.title);
         assert_eq!(s.tray_update_label(), "Restart to update");
         s.banner_closed = Some(Version::new(3, 1, 0));
         assert!(!s.update_info().banner);
-        assert_eq!(s.update_info().ready_label, "3.1.0 ready");
+        assert_eq!(s.update_info().ready_label, "3.1 ready");
         s.banner_closed = Some(Version::new(3, 0, 9));
         assert!(s.update_info().banner);
     }
@@ -708,19 +711,19 @@ mod tests {
     #[test]
     fn update_states_say_what_happens() {
         let s = with_update(UpdatePhase::Downloading(0.424));
-        assert_eq!(s.update_info().title, "Downloading version 3.1.0 · 42%");
+        assert_eq!(s.update_info().title, "Downloading version 3.1 · 42%");
         assert!(!s.update_info().banner);
         assert_eq!(s.tray_update_label(), "");
 
         let s = with_update(UpdatePhase::Failed(Failure::Network));
         let info = s.update_info();
         assert_eq!(info.state, 4);
-        assert_eq!(info.title, "Version 3.1.0 couldn’t be downloaded.");
+        assert_eq!(info.title, "Version 3.1 couldn’t be downloaded.");
         assert!(info.detail.starts_with("GitHub didn’t respond."));
 
         let s = with_update(UpdatePhase::Manual);
         assert_eq!(s.update_info().state, 5);
-        assert_eq!(s.tray_update_label(), "Update to 3.1.0");
+        assert_eq!(s.tray_update_label(), "Update to 3.1");
         assert_eq!(with_update(UpdatePhase::Idle).update_info().state, 0);
     }
 }

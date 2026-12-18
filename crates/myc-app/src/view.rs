@@ -56,7 +56,7 @@ pub fn groups(state: &State) -> ModelRc<RegionGroup> {
 pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     let tx = s.tx();
     ui.set_status(s.status_info());
-    ui.set_version(myc_core::VERSION.into());
+    ui.set_version(myc_core::version_shown().into());
     ui.set_upd(s.update_info());
     ui.set_system_accent(s.appearance.accent.map(rgb).unwrap_or(slint::Color::from_rgb_u8(0x8a, 0x8a, 0x93)));
 
