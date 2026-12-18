@@ -45,7 +45,19 @@ pub struct Settings {
     pub notify_online: bool,
     /// A game folder the user chose. `None` means found automatically.
     pub game_folder: Option<PathBuf>,
+    /// The splash screen picked on Misc: an image id, or [`GAME_SPLASH`] for the game's own.
+    /// `None` until the app has seen the game folder, so a choice made before is taken over.
+    /// Put back whenever a game update resets it.
+    pub splash: Option<String>,
+    /// The id of the splash file the app wrote last, to tell it from the game's own.
+    pub splash_written: Option<String>,
+    /// Skip the launch trailer. `None` until the app has seen the game folder. Put back
+    /// whenever a game update brings the trailer back.
+    pub skip_trailer: Option<bool>,
 }
+
+/// `Settings::splash` for the game's own splash screen.
+pub const GAME_SPLASH: &str = "game";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -60,15 +72,26 @@ impl Default for Settings {
             minimize_to_tray: true,
             notify_online: true,
             game_folder: None,
+            splash: None,
+            splash_written: None,
+            skip_trailer: None,
         }
     }
 }
 
 impl Settings {
-    /// Options' Restore defaults: resets preferences, keeps the selection and what is applied.
+    /// Options' Restore defaults: resets preferences, keeps the selection and what is applied,
+    /// and the game-file choices from Misc (they describe what is in the game folder).
     pub fn restore_defaults(&mut self) {
-        let keep = (std::mem::take(&mut self.selected), self.last_apply.take());
-        *self = Settings { selected: keep.0, last_apply: keep.1, ..Settings::default() };
+        let old = std::mem::take(self);
+        *self = Settings {
+            selected: old.selected,
+            last_apply: old.last_apply,
+            splash: old.splash,
+            splash_written: old.splash_written,
+            skip_trailer: old.skip_trailer,
+            ..Settings::default()
+        };
     }
 
     /// Reads settings. A missing file gives defaults; a broken one is set aside and gives defaults.

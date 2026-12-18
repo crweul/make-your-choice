@@ -28,6 +28,7 @@ use myc_platform::sniffer::Sniffer;
 use myc_platform::{appearance, autostart, gamefind, hostsfile, instance, netinfo, notify};
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
+use crate::gamefiles::{Choices, Event, GameFiles, Report};
 use crate::model::{BuildInfo, CurrentMatch, FolderState, Msg, State, UpdatePhase};
 use crate::updater::{Failure, Installed, Staged, When};
 use crate::{AppTray, AppWindow, RegionGroup, RegionRow, T, Theme, TrayFlyout, avatars, splash, updater, view};
@@ -79,6 +80,7 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 
 #[derive(Default)]
 struct Jobs {
+    presets: bool,
     observing: bool,
     probing: bool,
     dbq: bool,
@@ -96,6 +98,8 @@ pub struct App {
     group_rows: Vec<Rc<VecModel<RegionRow>>>,
     shown_lang: Option<Lang>,
     ranges: Option<Arc<Ranges>>,
+    /// Makes every change to the game folder (splash screen, trailer).
+    game_files: GameFiles,
     sniffer: Option<Sniffer>,
     sniff_ip: Option<Ipv4Addr>,
     /// The game's connections to game servers, fed by the sniffer every second.
@@ -158,6 +162,14 @@ pub fn run(autostart: bool) -> Result<(), String> {
     let sys_lang = sys_locale::get_locale().as_deref().and_then(Lang::from_locale);
     let mut state = State::new(settings, sys_lang, appearance::read());
     state.history = History::load(&paths.match_history());
+    let choices = Choices {
+        splash: state.settings.splash.clone(),
+        splash_written: state.settings.splash_written.clone(),
+        skip_trailer: state.settings.skip_trailer,
+    };
+    let game_files = GameFiles::start(&paths.splash_library(), &paths.splash_presets(), choices, |report| {
+        post(move |a| a.game_files_report(report))
+    });
 
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
     let flyout = if cfg!(windows) { TrayFlyout::new().ok() } else { None };
@@ -177,6 +189,7 @@ pub fn run(autostart: bool) -> Result<(), String> {
         group_rows: Vec::new(),
         shown_lang: None,
         ranges: None,
+        game_files,
         sniffer: None,
         sniff_ip: None,
         tracker: Tracker::default(),
@@ -294,11 +307,14 @@ impl App {
         ui.on_undo(|| {
             with_app(App::undo);
         });
-        ui.on_choose_splash(|| {
-            with_app(App::choose_splash);
+        ui.on_add_splash(|| {
+            with_app(App::add_splash);
         });
-        ui.on_restore_splash(|| {
-            with_app(App::restore_splash);
+        ui.on_pick_splash(|id| {
+            with_app(move |a| a.pick_splash(id.into()));
+        });
+        ui.on_remove_splash(|id| {
+            with_app(move |a| a.remove_splash(id.into()));
         });
         ui.on_toggle_trailer(|| {
             with_app(App::toggle_trailer);
@@ -472,8 +488,12 @@ impl App {
         self.probe();
         self.fetch_dbq();
         self.load_credits();
+        self.refresh_presets();
         self.timers.push(repeat(Duration::from_secs(4), App::observe));
         self.timers.push(repeat(Duration::from_secs(1), App::sniff_tick));
+        // A game update resets the splash screen and the trailer; they're put back soon after.
+        self.timers.push(repeat(Duration::from_secs(10), |a| a.game_files.check()));
+        self.timers.push(repeat(Duration::from_secs(12 * 3600), App::refresh_presets));
         self.timers.push(repeat(Duration::from_secs(30), |a| {
             a.probe();
             a.restart_sniffer_if_moved();
@@ -525,19 +545,16 @@ impl App {
                 },
             };
             let exes = root.as_deref().map(game::find_exes).unwrap_or_default();
-            let splash = root.as_deref().is_some_and(game::splash_is_custom);
-            let trailer = root.as_deref().map(game::trailer_state).unwrap_or(Trailer::Missing);
             post(move |a| {
                 if chosen.is_some() && folder == FolderState::Auto {
                     a.state.settings.game_folder = None; // the chosen folder is gone; the found one wins
                     a.save();
                 }
                 log::info!("game: {:?} ({} executables)", root, exes.len());
+                a.game_files.set_folder(root.clone());
                 a.state.install = root;
                 a.state.folder = folder;
                 a.state.exes = exes;
-                a.state.splash_custom = splash;
-                a.state.trailer = trailer;
                 a.render();
             });
         });
@@ -972,73 +989,88 @@ impl App {
         });
     }
 
-    fn choose_splash(&mut self) {
-        let Some(root) = self.state.install.clone() else {
-            self.state.game_note = Some(Msg::new("need_folder", 2));
-            self.render();
-            return;
-        };
+    /// Adds images to the library's Custom tab.
+    fn add_splash(&mut self) {
         let tx = self.state.tx();
         let (title, filter) = (tx.get("splash_pick").to_owned(), tx.get("images").to_owned());
         spawn("splash", move || {
-            let Some(file) =
-                rfd::FileDialog::new().set_title(&title).add_filter(&filter, &splash::EXTENSIONS).pick_file()
+            let Some(files) =
+                rfd::FileDialog::new().set_title(&title).add_filter(&filter, &splash::EXTENSIONS).pick_files()
             else {
                 return;
             };
-            let result = std::fs::read(&file)
-                .map_err(|e| ("file_err", e.to_string()))
-                .and_then(|bytes| splash::fit(&bytes).map_err(|e| ("splash_err", e.to_string())))
-                .and_then(|png| game::set_splash(&root, &png).map_err(|e| ("file_err", e.to_string())));
+            post(move |a| a.game_files.add(files));
+        });
+    }
+
+    /// Downloads new official splash screens from GitHub.
+    fn refresh_presets(&mut self) {
+        if std::mem::replace(&mut self.jobs.presets, true) {
+            return;
+        }
+        let dir = paths().splash_presets();
+        spawn("splash-presets", move || {
+            let mut presets = myc_core::splashes::Presets::load(&dir);
+            let changed = presets.refresh().unwrap_or_else(|e| {
+                log::info!("splash presets: {e}");
+                false
+            });
             post(move |a| {
-                match result {
-                    Ok(()) => {
-                        a.state.splash_custom = true;
-                        a.state.game_note = None;
-                    }
-                    Err((key, e)) => {
-                        log::warn!("splash: {e}");
-                        a.state.game_note = Some(Msg::new(key, 3));
-                    }
+                a.jobs.presets = false;
+                if changed {
+                    a.game_files.presets_changed();
                 }
-                a.render();
             });
         });
     }
 
-    fn restore_splash(&mut self) {
-        let Some(root) = self.state.install.clone() else { return };
-        match game::restore_splash(&root) {
-            Ok(()) => {
-                self.state.splash_custom = false;
-                self.state.game_note = None;
-            }
-            Err(e) => {
-                log::warn!("restore splash: {e}");
-                self.state.game_note = Some(Msg::new("file_err", 3));
-            }
-        }
-        self.render();
+    fn pick_splash(&mut self, id: String) {
+        self.game_files.pick(id);
+    }
+
+    fn remove_splash(&mut self, id: String) {
+        self.game_files.remove(id);
     }
 
     fn toggle_trailer(&mut self) {
-        let Some(root) = self.state.install.clone() else {
+        if self.state.install.is_none() {
             self.state.game_note = Some(Msg::new("need_folder", 2));
             self.render();
             return;
-        };
-        let skip = self.state.trailer != Trailer::Skipped;
-        match game::set_trailer_skipped(&root, skip) {
-            Ok(()) => self.state.game_note = None,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                self.state.game_note = Some(Msg::new("trailer_missing", 2))
-            }
-            Err(e) => {
-                log::warn!("trailer: {e}");
-                self.state.game_note = Some(Msg::new("file_err", 3));
-            }
         }
-        self.state.trailer = game::trailer_state(&root);
+        self.game_files.set_trailer(self.state.trailer != Trailer::Skipped);
+    }
+
+    /// What the game-files worker did: your choices (saved), what's in the game folder, the
+    /// splash screens to pick from, and a note when something happened.
+    fn game_files_report(&mut self, r: Report) {
+        let s = &mut self.state.settings;
+        let choices = (r.choices.splash, r.choices.splash_written, r.choices.skip_trailer);
+        if (&s.splash, &s.splash_written, &s.skip_trailer) != (&choices.0, &choices.1, &choices.2) {
+            (s.splash, s.splash_written, s.skip_trailer) = choices;
+            self.save();
+        }
+        self.state.trailer = r.trailer;
+        if let Some(tiles) = r.tiles {
+            self.state.set_splash_tiles(tiles);
+        }
+        match r.event {
+            Some(Event::PutBack { splash, trailer }) => {
+                let key = match (splash, trailer) {
+                    (true, true) => "kept_both",
+                    (true, false) => "kept_splash",
+                    _ => "kept_trailer",
+                };
+                self.state.game_note = Some(Msg::new(key, 1));
+            }
+            Some(Event::NeedFolder) => self.state.game_note = Some(Msg::new("need_folder", 2)),
+            Some(Event::TrailerMissing) => self.state.game_note = Some(Msg::new("trailer_missing", 2)),
+            Some(Event::BadImage) => self.state.game_note = Some(Msg::new("splash_err", 3)),
+            Some(Event::FileError) => self.state.game_note = Some(Msg::new("file_err", 3)),
+            // A change you made went through: an older note no longer applies.
+            None if !r.from_check => self.state.game_note = None,
+            None => {}
+        }
         self.render();
     }
 
@@ -1075,8 +1107,7 @@ impl App {
                     a.state.settings.game_folder = Some(root.clone());
                     a.save();
                     a.state.exes = game::find_exes(&root);
-                    a.state.splash_custom = game::splash_is_custom(&root);
-                    a.state.trailer = game::trailer_state(&root);
+                    a.game_files.set_folder(Some(root.clone()));
                     a.state.install = Some(root);
                     a.state.folder = FolderState::Chosen;
                     a.state.game_note = None;

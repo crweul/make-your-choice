@@ -68,7 +68,7 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     ui.set_busy(s.busy);
 
     ui.set_has_folder(s.install.is_some());
-    ui.set_splash_custom(s.splash_custom);
+    splash(ui, s, &chrono::Local::now());
     ui.set_trailer_skipped(s.trailer == Trailer::Skipped);
     ui.set_game_note(s.game_note());
     ui.set_hosts_note(s.hosts_note());
@@ -104,6 +104,19 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
         ui.set_build_rows(ModelRc::new(VecModel::from(rows)));
     }
     matches(ui, s, &chrono::Local::now());
+}
+
+/// The splash screen row on Misc and the library.
+pub fn splash<Tz: TimeZone>(ui: &AppWindow, s: &State, now: &DateTime<Tz>) {
+    let v = s.splash_view(now);
+    if !same(&ui.get_splash_tiles(), &v.tiles) {
+        ui.set_splash_tiles(ModelRc::new(VecModel::from(v.tiles)));
+    }
+    if !same(&ui.get_splash_counts(), &v.counts) {
+        ui.set_splash_counts(ModelRc::new(VecModel::from(v.counts.to_vec())));
+    }
+    ui.set_splash_tab(v.tab);
+    ui.set_splash_preview(v.preview);
 }
 
 /// The Matches view, with times shown in `now`'s time zone.

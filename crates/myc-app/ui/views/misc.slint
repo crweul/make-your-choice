@@ -5,13 +5,13 @@ import { Note } from "../structs.slint";
 import { Icon, Button, ButtonKind, Card, Switch, SettingRow, SectionTitle, ScrollArea } from "../widgets.slint";
 
 export component MiscView inherits ScrollArea {
-    in property <bool> splash-custom;
+    // A preview of the splash screen in place.
+    in property <image> splash-preview;
     in property <bool> trailer-skipped;
     in property <bool> has-folder;
     in property <Note> game-note;
     in property <Note> hosts-note;
-    callback choose-splash();
-    callback restore-splash();
+    callback open-library();
     callback toggle-trailer();
     callback open-hosts-folder();
     callback reset-hosts();
@@ -34,20 +34,31 @@ export component MiscView inherits ScrollArea {
                 VerticalLayout {
                     SettingRow {
                         title: T.tx.splash-t;
-                        desc: root.splash-custom ? T.tx.splash-on : T.tx.splash-d;
-                        if root.splash-custom: Button {
-                            height: 32px;
-                            pad: 12px;
-                            text: T.tx.splash-restore;
-                            enabled: root.has-folder;
-                            clicked => { root.restore-splash(); }
+                        desc: T.tx.splash-d;
+                        if root.splash-preview.width > 0: Rectangle {
+                            width: 64px;
+                            height: 36px;
+                            border-radius: Theme.r-small;
+                            background: Theme.sf2;
+                            clip: true;
+                            Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.splash-preview;
+                                image-fit: cover;
+                            }
+                            Rectangle {
+                                border-radius: Theme.r-small;
+                                border-width: 1px;
+                                border-color: Theme.bd;
+                            }
                         }
                         Button {
                             height: 32px;
                             pad: 12px;
                             text: T.tx.choose;
                             enabled: root.has-folder;
-                            clicked => { root.choose-splash(); }
+                            clicked => { root.open-library(); }
                         }
                     }
                     SettingRow {

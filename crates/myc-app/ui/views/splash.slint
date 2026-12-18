@@ -1,0 +1,266 @@
+// The splash screen library: the game's own splash screen (Default), earlier ones and presets
+// (Official), and your images (Custom), as a grid of previews. Picking one puts it in place.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { T } from "tx.slint";
+import { Note, SplashTile } from "../structs.slint";
+import { Icon, Button, ScrollArea, Segment, SegmentGroup } from "../widgets.slint";
+
+// A preview, 160 × 90 (16:9 like the 800 × 450 splash screen).
+global Grid {
+    out property <length> w: 160px;
+    out property <length> h: 90px;
+    out property <length> gap: 12px;
+    out property <length> caption: 22px;
+    // Room around the grid for the selection ring.
+    out property <length> margin: 4px;
+}
+
+component Thumb inherits Rectangle {
+    in property <SplashTile> tile;
+    in property <bool> captioned;
+    callback pick();
+    callback remove();
+    width: Grid.w;
+    height: Grid.h + (captioned ? Grid.caption : 0);
+
+    private property <bool> hover: ta.has-hover || xta.has-hover;
+
+    if tile.selected: Rectangle {
+        x: -Grid.margin;
+        y: -Grid.margin;
+        width: Grid.w + 2 * Grid.margin;
+        height: Grid.h + 2 * Grid.margin;
+        border-radius: Theme.r-card + Grid.margin;
+        border-width: 2px;
+        border-color: Theme.ac;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: Grid.w;
+        height: Grid.h;
+        border-radius: Theme.r-card;
+        background: Theme.sf2;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.tile.image;
+            image-fit: cover;
+        }
+        Rectangle {
+            background: ta.pressed ? #00000038 : root.hover ? #0000001c : transparent;
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: Grid.w;
+        height: Grid.h;
+        border-radius: Theme.r-card;
+        border-width: 1px;
+        border-color: root.hover && !root.tile.selected ? Theme.so : Theme.bd;
+    }
+    ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: Grid.w;
+        height: Grid.h;
+        mouse-cursor: pointer;
+        clicked => { root.pick(); }
+    }
+    if tile.selected: Rectangle {
+        x: Grid.w - 26px;
+        y: Grid.h - 26px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.ac;
+        border-width: 1.5px;
+        border-color: Theme.act;
+        Icon {
+            source: Icons.check;
+            size: 12px;
+            colorize: Theme.act;
+        }
+    }
+    // Yours can be removed: an X in the corner while the pointer is over the image.
+    Rectangle {
+        x: Grid.w - 28px;
+        y: 6px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        visible: root.tile.tab == 2 && root.hover;
+        background: xta.has-hover ? Theme.dng : #000000a6;
+        accessible-role: button;
+        accessible-label: T.tx.lib-remove;
+        accessible-action-default => { root.remove(); }
+        Icon {
+            source: Icons.x;
+            size: 13px;
+            colorize: #ffffff;
+        }
+        xta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove(); }
+        }
+    }
+    if captioned: Text {
+        x: 1px;
+        y: Grid.h + 6px;
+        width: Grid.w - 2px;
+        text: root.tile.caption;
+        font-size: 11.5px;
+        color: root.tile.selected ? Theme.tx : Theme.mu;
+        font-weight: root.tile.selected ? 600 : 400;
+        overflow: elide;
+    }
+}
+
+// The first tile on Custom: a dashed outline with a plus, to add images.
+component AddTile inherits Rectangle {
+    callback clicked;
+    width: Grid.w;
+    height: Grid.h;
+    border-radius: Theme.r-card;
+    background: ta.pressed ? Theme.sf2.darker(0.04) : ta.has-hover ? Theme.sf2 : transparent;
+    accessible-role: button;
+    accessible-label: T.tx.lib-add;
+    accessible-action-default => { root.clicked(); }
+    Path {
+        width: Grid.w;
+        height: Grid.h;
+        viewbox-width: 160;
+        viewbox-height: 90;
+        commands: "M 8.75 0.75 L 151.25 0.75 A 8 8 0 0 1 159.25 8.75 L 159.25 81.25 A 8 8 0 0 1 151.25 89.25 L 8.75 89.25 A 8 8 0 0 1 0.75 81.25 L 0.75 8.75 A 8 8 0 0 1 8.75 0.75 Z";
+        fill: transparent;
+        stroke: ta.has-hover ? Theme.mu : Theme.so;
+        stroke-width: 1.5px;
+        stroke-dash-array: [6px, 4px];
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.plus;
+                size: 20px;
+                colorize: ta.has-hover ? Theme.tx : Theme.mu;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            Text {
+                text: T.tx.lib-add;
+                font-size: 12px;
+                font-weight: 500;
+                color: ta.has-hover ? Theme.tx : Theme.mu;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SplashLibrary inherits VerticalLayout {
+    in property <[SplashTile]> tiles;
+    // Tiles on each tab; Custom counts the add tile.
+    in property <[int]> counts: [0, 0, 1];
+    in-out property <int> tab;
+    in property <bool> has-folder;
+    in property <Note> note;
+    callback pick(string);
+    callback remove(string);
+    callback add();
+    callback close();
+
+    private property <bool> captioned: root.tab != 2;
+    private property <length> row-h: Grid.h + (self.captioned ? Grid.caption : 0);
+    private property <int> rows: Math.ceil(root.counts[root.tab] / 3);
+    private property <length> grid-w: 3 * Grid.w + 2 * Grid.gap + 2 * Grid.margin;
+
+    spacing: 12px;
+
+    Text {
+        text: T.tx.lib-title;
+        font-size: 16px;
+        font-weight: 650;
+        color: Theme.tx;
+    }
+    HorizontalLayout {
+        alignment: start;
+        SegmentGroup {
+            Segment { text: T.tx.lib-default; selected: root.tab == 0; picked => { root.tab = 0; } }
+            Segment { text: T.tx.lib-official; selected: root.tab == 1; picked => { root.tab = 1; } }
+            Segment { text: T.tx.lib-custom; selected: root.tab == 2; picked => { root.tab = 2; } }
+        }
+    }
+    Text {
+        text: root.tab == 0 ? T.tx.lib-default-d : root.tab == 1 ? T.tx.lib-official-d : T.tx.lib-custom-d;
+        font-size: 12px;
+        color: Theme.mu;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        height: 2 * (Grid.h + Grid.caption) + Grid.gap + 52px;
+        ScrollArea {
+            x: -Grid.margin;
+            width: parent.width + Grid.margin;
+            content-height: root.rows * root.row-h + max(0, root.rows - 1) * Grid.gap + 2 * Grid.margin;
+            Rectangle {
+                width: root.grid-w;
+                height: parent.height;
+                for t in root.tiles: Thumb {
+                    x: Grid.margin + Math.mod(t.pos, 3) * (Grid.w + Grid.gap);
+                    y: Grid.margin + Math.floor(t.pos / 3) * (root.row-h + Grid.gap);
+                    visible: t.tab == root.tab;
+                    tile: t;
+                    captioned: root.captioned;
+                    pick => { root.pick(t.id); }
+                    remove => { root.remove(t.id); }
+                }
+                if root.tab == 2: AddTile {
+                    x: Grid.margin;
+                    y: Grid.margin;
+                    clicked => { root.add(); }
+                }
+            }
+        }
+        if root.counts[root.tab] == 0: Text {
+            x: 24px;
+            width: parent.width - 48px;
+            text: root.tab == 0 ? T.tx.need-folder : T.tx.lib-official-empty;
+            font-size: 12.5px;
+            color: Theme.fa;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.note.text != "" ? root.note.text : T.tx.lib-hint;
+            font-size: 12px;
+            color: root.note.text == "" ? Theme.fa
+                : root.note.kind == 1 ? Theme.ok : root.note.kind == 3 ? Theme.ba : root.note.kind == 2 ? Theme.wa : Theme.mu;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        Button {
+            height: 32px;
+            text: T.tx.close;
+            clicked => { root.close(); }
+        }
+    }
+}

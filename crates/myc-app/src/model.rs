@@ -15,15 +15,29 @@ use myc_core::i18n::{Lang, Texts};
 use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{self, Firewall, Health, Observed, Status};
 use myc_core::regions::{Catalog, Group};
-use myc_core::settings::{Accent, Settings, Theme as ThemeMode};
+use myc_core::settings::{Accent, GAME_SPLASH, Settings, Theme as ThemeMode};
 use myc_core::update::{Release, Version};
 use myc_platform::appearance::Appearance;
 use slint::SharedString;
 
+use crate::gamefiles::{Kind, Tile};
 use crate::updater::{Failure, Staged};
 use crate::{
-    KeyValue, MatchDay, MatchKind, MatchNow, MatchRow, Note, Person, RegionRow, StatusInfo, StatusKind, UpdateInfo,
+    KeyValue, MatchDay, MatchKind, MatchNow, MatchRow, Note, Person, RegionRow, SplashTile, StatusInfo, StatusKind,
+    UpdateInfo,
 };
+
+/// The splash screen library as the window shows it.
+#[derive(Debug, Clone, Default)]
+pub struct SplashView {
+    pub tiles: Vec<SplashTile>,
+    /// Tiles on Default, Official and Custom (which counts the add tile).
+    pub counts: [i32; 3],
+    /// The tab of the splash screen in place.
+    pub tab: i32,
+    /// A preview of the splash screen in place.
+    pub preview: slint::Image,
+}
 
 /// A message shown in the window, kept as a text key so it follows language changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,7 +118,6 @@ pub struct State {
     /// The last folder picked in Options didn’t contain the game.
     pub folder_pick_bad: bool,
     pub exes: Vec<PathBuf>,
-    pub splash_custom: bool,
     pub trailer: Trailer,
     pub game_note: Option<Msg>,
     pub hosts_note: Option<Msg>,
@@ -122,6 +135,8 @@ pub struct State {
     pub avatars: HashMap<u64, slint::Image>,
     /// Matches played earlier, newest first.
     pub history: History,
+    /// The splash screens to pick from, with their previews.
+    pub splash_tiles: Vec<(Tile, slint::Image)>,
 }
 
 impl State {
@@ -142,7 +157,6 @@ impl State {
             folder: FolderState::Missing,
             folder_pick_bad: false,
             exes: Vec::new(),
-            splash_custom: false,
             trailer: Trailer::Missing,
             game_note: None,
             hosts_note: None,
@@ -156,7 +170,52 @@ impl State {
             credits: BTreeMap::new(),
             avatars: HashMap::new(),
             history: History::default(),
+            splash_tiles: Vec::new(),
         }
+    }
+
+    /// The library's tabs. Dates are shown in `now`'s time zone.
+    pub fn splash_view<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> SplashView {
+        let tx = self.tx();
+        let chosen = self.settings.splash.as_deref().unwrap_or(GAME_SPLASH);
+        let mut view = SplashView { counts: [0, 0, 1], ..SplashView::default() };
+        for (t, image) in &self.splash_tiles {
+            let (tab, caption) = match t.kind {
+                Kind::GameNow => (0, tx.get("splash_current").to_owned()),
+                Kind::GameEarlier => {
+                    (1, local(now, t.added).map(|d| format::date(d.year(), d.month(), d.day(), tx)).unwrap_or_default())
+                }
+                Kind::Preset => (1, t.name.clone()),
+                Kind::Yours => (2, String::new()),
+            };
+            let slot = &mut view.counts[tab];
+            let selected = t.id == chosen;
+            if selected {
+                view.tab = tab as i32;
+                view.preview = image.clone();
+            }
+            view.tiles.push(SplashTile {
+                id: t.id.as_str().into(),
+                tab: tab as i32,
+                pos: *slot,
+                image: image.clone(),
+                caption: caption.into(),
+                selected,
+            });
+            *slot += 1;
+        }
+        view
+    }
+
+    /// Takes the worker's tiles, turning their previews into images once.
+    pub fn set_splash_tiles(&mut self, tiles: Vec<Tile>) {
+        self.splash_tiles = tiles
+            .into_iter()
+            .map(|mut t| {
+                let image = t.thumb.take().map(|p| p.to_image()).unwrap_or_default();
+                (t, image)
+            })
+            .collect();
     }
 
     pub fn lang(&self) -> Lang {

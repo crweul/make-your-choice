@@ -116,3 +116,16 @@ export struct MatchDay {
     title: string,
     rows: [MatchRow],
 }
+
+// An image in the splash screen library.
+export struct SplashTile {
+    id: string,
+    // 0 Default, 1 Official, 2 Custom (yours, which can be removed).
+    tab: int,
+    // Its place in the tab's grid. Custom starts at 1: the add tile comes first.
+    pos: int,
+    image: image,
+    // Under the image on Default and Official: "Current version", a date, a preset's name.
+    caption: string,
+    selected: bool,
+}

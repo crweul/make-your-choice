@@ -13,6 +13,7 @@ pub mod instance;
 pub mod netinfo;
 pub mod notify;
 pub mod paths;
+pub mod process;
 pub mod sniffer;
 
 #[cfg(target_os = "linux")]

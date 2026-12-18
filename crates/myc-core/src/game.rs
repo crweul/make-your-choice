@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 pub const EXE_NAMES: [&str; 3] = [
     "DeadByDaylight-Win64-Shipping.exe",  // Steam (also Proton)
@@ -209,35 +210,84 @@ fn backup(path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// A short fingerprint of an image file, to recognize it later.
+pub fn image_id(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// True when a custom splash is in place (the original is kept as a backup).
 pub fn splash_is_custom(root: &Path) -> bool {
     backup(&splash_path(root)).is_file()
 }
 
-/// Puts a PNG (already 800 × 450) in place, keeping the original once.
-pub fn set_splash(root: &Path, png: &[u8]) -> io::Result<()> {
+/// Where the game's splash file stands against the one the app put there last (`ours`, its
+/// [`image_id`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SplashFile {
+    /// No splash file at all.
+    Missing,
+    /// The app's choice is in place.
+    Ours,
+    /// The game's own art: nothing was chosen, or a game update put its own back.
+    Game(Vec<u8>),
+}
+
+pub fn splash_file(root: &Path, ours: Option<&str>) -> SplashFile {
+    match fs::read(splash_path(root)) {
+        Ok(bytes) if ours.is_some_and(|id| id == image_id(&bytes)) => SplashFile::Ours,
+        // Chosen with an older version that didn't note what it wrote: assume it's ours.
+        Ok(_) if ours.is_none() && splash_is_custom(root) => SplashFile::Ours,
+        Ok(bytes) => SplashFile::Game(bytes),
+        Err(_) => SplashFile::Missing,
+    }
+}
+
+/// The game's own splash art: the backup while a custom one is in place, else the file itself.
+pub fn game_splash(root: &Path, ours: Option<&str>) -> Option<Vec<u8>> {
+    match splash_file(root, ours) {
+        SplashFile::Game(bytes) => Some(bytes),
+        SplashFile::Ours | SplashFile::Missing => fs::read(backup(&splash_path(root))).ok(),
+    }
+}
+
+/// Puts `png` in place as the splash and returns its id. The game's own art is kept as the
+/// backup: what is there now, unless it is `ours` (what the app put there last). After a game
+/// update replaced our file, the update's art becomes the new backup.
+pub fn set_splash(root: &Path, png: &[u8], ours: Option<&str>) -> io::Result<String> {
     let target = splash_path(root);
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }
     let bak = backup(&target);
-    if !bak.exists() && target.exists() {
-        fs::rename(&target, &bak)?;
+    if let SplashFile::Game(original) = splash_file(root, ours) {
+        write_atomic(&bak, &original)?;
     }
-    let tmp = target.with_extension("png.tmp");
-    fs::write(&tmp, png)?;
-    if target.exists() {
-        fs::remove_file(&target)?;
+    write_atomic(&target, png)?;
+    Ok(image_id(png))
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    fs::write(&tmp, bytes)?;
+    if path.exists() {
+        fs::remove_file(path)?;
     }
-    fs::rename(&tmp, &target)
+    fs::rename(&tmp, path)
 }
 
 /// Puts the original splash back.
-pub fn restore_splash(root: &Path) -> io::Result<()> {
+/// Puts the game's own splash screen back. When a game update already replaced the app's file
+/// (`ours`), the update's art stays and the older backup is dropped.
+pub fn restore_splash(root: &Path, ours: Option<&str>) -> io::Result<()> {
     let target = splash_path(root);
     let bak = backup(&target);
     if !bak.is_file() {
         return Ok(());
+    }
+    if let SplashFile::Game(_) = splash_file(root, ours) {
+        return fs::remove_file(&bak);
     }
     if target.exists() {
         fs::remove_file(&target)?;
@@ -369,12 +419,58 @@ mod tests {
         assert_eq!(fs::read(trailer_path(&d)).expect("movie"), b"movie");
 
         assert!(!splash_is_custom(&d));
-        set_splash(&d, b"mine").expect("set");
-        set_splash(&d, b"mine2").expect("set again");
+        assert_eq!(splash_file(&d, None), SplashFile::Game(b"original".to_vec()));
+        let ours = set_splash(&d, b"mine", None).expect("set");
+        assert_eq!(splash_file(&d, Some(&ours)), SplashFile::Ours);
+        let ours = set_splash(&d, b"mine2", Some(&ours)).expect("set again");
         assert!(splash_is_custom(&d));
-        restore_splash(&d).expect("restore");
+        assert_eq!(game_splash(&d, Some(&ours)).as_deref(), Some(&b"original"[..]));
+        restore_splash(&d, Some(&ours)).expect("restore");
         assert_eq!(fs::read(splash_path(&d)).expect("splash"), b"original");
         assert!(!splash_is_custom(&d));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_game_update_over_a_custom_splash_becomes_the_new_original() {
+        let d = temp_dir("update");
+        fake_install(&d);
+        let ours = set_splash(&d, b"mine", None).expect("set");
+        // The update writes its own art over ours.
+        fs::write(splash_path(&d), b"new art").expect("update");
+        assert_eq!(splash_file(&d, Some(&ours)), SplashFile::Game(b"new art".to_vec()));
+        assert_eq!(game_splash(&d, Some(&ours)).as_deref(), Some(&b"new art"[..]));
+        let again = set_splash(&d, b"mine", Some(&ours)).expect("re-apply");
+        assert_eq!(again, ours);
+        assert_eq!(fs::read(splash_path(&d)).expect("splash"), b"mine");
+        restore_splash(&d, Some(&again)).expect("restore");
+        assert_eq!(fs::read(splash_path(&d)).expect("splash"), b"new art");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restoring_after_an_update_keeps_the_updates_art() {
+        let d = temp_dir("restore-after-update");
+        fake_install(&d);
+        let ours = set_splash(&d, b"mine", None).expect("set");
+        fs::write(splash_path(&d), b"new art").expect("update");
+        restore_splash(&d, Some(&ours)).expect("restore");
+        assert_eq!(fs::read(splash_path(&d)).expect("splash"), b"new art");
+        assert!(!splash_is_custom(&d));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_custom_splash_from_an_older_version_keeps_its_original() {
+        let d = temp_dir("legacy");
+        fake_install(&d);
+        // Set the old way: original moved to the backup, no record of what was written.
+        fs::rename(splash_path(&d), backup(&splash_path(&d))).expect("backup");
+        fs::write(splash_path(&d), b"old custom").expect("custom");
+        assert_eq!(splash_file(&d, None), SplashFile::Ours);
+        let ours = set_splash(&d, b"new custom", None).expect("set");
+        restore_splash(&d, Some(&ours)).expect("restore");
+        assert_eq!(fs::read(splash_path(&d)).expect("splash"), b"original");
         let _ = fs::remove_dir_all(&d);
     }
 }

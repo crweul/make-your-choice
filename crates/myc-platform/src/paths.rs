@@ -27,6 +27,16 @@ impl Paths {
         self.config.join("config.yaml")
     }
 
+    /// The splash screens to pick from: the game's own over time, and yours.
+    pub fn splash_library(&self) -> PathBuf {
+        self.data.join("Splash screens")
+    }
+
+    /// Official splash screens, downloaded from GitHub.
+    pub fn splash_presets(&self) -> PathBuf {
+        self.data.join("Splash presets")
+    }
+
     pub fn match_history(&self) -> PathBuf {
         self.data.join("matches.json")
     }

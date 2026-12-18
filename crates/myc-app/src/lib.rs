@@ -12,6 +12,7 @@ pub mod accent;
 pub mod avatars;
 pub mod cli;
 mod controller;
+pub mod gamefiles;
 mod licenses;
 mod logging;
 pub mod model;

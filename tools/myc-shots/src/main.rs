@@ -14,6 +14,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, TimeZone};
+use myc_app::avatars::Pixels;
+use myc_app::gamefiles::{Kind, Tile};
 use myc_app::model::{BuildInfo, CurrentMatch, FolderState, Msg, State, UpdatePhase};
 use myc_app::updater::{Failure, Staged};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
@@ -25,7 +27,7 @@ use myc_core::i18n::Lang;
 use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
-use myc_core::settings::{Settings, Theme as ThemeMode};
+use myc_core::settings::{GAME_SPLASH, Settings, Theme as ThemeMode};
 use myc_core::update::{Release, Version};
 use myc_platform::appearance::Appearance;
 use slint::ComponentHandle;
@@ -206,7 +208,71 @@ fn sample_state(lang: Option<Lang>, dark: bool) -> State {
     });
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(picture.as_raw(), 128, 128);
     s.avatars.insert(myc_core::credits::CREATOR_ID, slint::Image::from_rgba8(buffer));
+    sample_splashes(&mut s, true);
     s
+}
+
+/// A placeholder splash preview (320 × 180): a night sky in a gradient, a moon, a hill line.
+/// Stands in for real splash art, which these screenshots don't use.
+fn sample_splash(n: u32) -> Pixels {
+    let hues = [
+        (38, 30, 62),
+        (20, 44, 58),
+        (62, 26, 30),
+        (28, 46, 36),
+        (52, 40, 22),
+        (40, 28, 56),
+        (24, 34, 66),
+        (58, 22, 44),
+    ];
+    let (r, g, b) = hues[n as usize % hues.len()];
+    let moon = (60.0 + (n * 53 % 200) as f32, 46.0 + (n * 17 % 40) as f32);
+    let img = image::RgbaImage::from_fn(320, 180, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let hill = 128.0 + 18.0 * ((xf / 40.0 + n as f32).sin()) + 8.0 * ((xf / 13.0).cos());
+        let d = ((xf - moon.0).powi(2) + (yf - moon.1).powi(2)).sqrt();
+        let t = yf / 180.0;
+        let shade = |c: u32| ((c as f32) * (0.55 + t * 0.9)).min(255.0) as u8;
+        if yf > hill {
+            image::Rgba([shade(r) / 3, shade(g) / 3, shade(b) / 3, 255])
+        } else if d < 16.0 {
+            image::Rgba([238, 232, 214, 255])
+        } else {
+            let glow = (40.0 - d).max(0.0) * 1.4;
+            let c = |v: u32| (shade(v) as f32 + glow).min(255.0) as u8;
+            image::Rgba([c(r), c(g), c(b), 255])
+        }
+    });
+    Pixels { width: 320, height: 180, rgba: img.into_raw() }
+}
+
+/// The splash screen library with something on every tab: the game's own, an earlier one, four
+/// official ones (named by manifest ID), three of yours.
+fn sample_splashes(s: &mut State, official: bool) {
+    let tile = |id: &str, kind: Kind, name: &str, added: u64, n: u32| Tile {
+        id: id.into(),
+        kind,
+        name: name.into(),
+        added,
+        thumb: Some(sample_splash(n)),
+    };
+    let mut tiles =
+        vec![tile(GAME_SPLASH, Kind::GameNow, "", 0, 0), tile("e1", Kind::GameEarlier, "", shot_unix(2, 18, 5), 1)];
+    if official {
+        for (i, name) in ["7438021561840357916", "1955013897611054342", "5267341990857315520", "8820449531876152340"]
+            .iter()
+            .enumerate()
+        {
+            tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 0, 2 + i as u32));
+        }
+    } else {
+        tiles.truncate(1);
+    }
+    for i in 0..3 {
+        tiles.push(tile(&format!("y{i}"), Kind::Yours, "", 0, 6 + i));
+    }
+    s.set_splash_tiles(tiles);
+    s.settings.splash = Some("y1".into());
 }
 
 /// A sample state with version 3.1.0 out and the update at `phase`.
@@ -235,6 +301,16 @@ fn fill(ui: &AppWindow, s: &State) {
     let build = BuildInfo { git: "abc1234", date: "2026-12-18", platform: "Windows 11 (x64)".into() };
     view::window(ui, s, &build);
     view::matches(ui, s, &shot_now());
+    view::splash(ui, s, &shot_now());
+}
+
+/// The splash screen library on `tab`.
+fn library(ui: &AppWindow, window: &MinimalSoftwareWindow, tab: i32, out: &Path) {
+    ui.set_view(1);
+    ui.set_library_tab(tab);
+    ui.set_library_open(true);
+    snapshot(window, out);
+    ui.set_library_open(false);
 }
 
 fn main() {
@@ -366,6 +442,27 @@ fn main() {
         ui.set_reset_dialog_open(true);
         snapshot(&window, &out.join(format!("reset-dialog-{mode}.png")));
         ui.set_reset_dialog_open(false);
+        for (tab, name) in ["default", "official", "custom"].iter().enumerate() {
+            library(&ui, &window, tab as i32, &out.join(format!("library-{name}-{mode}.png")));
+        }
+        // Hovering one of yours shows the X to remove it.
+        ui.set_view(1);
+        ui.set_library_tab(2);
+        ui.set_library_open(true);
+        settle();
+        window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(400.0, 245.0) });
+        snapshot(&window, &out.join(format!("library-custom-hover-{mode}.png")));
+        window.dispatch_event(WindowEvent::PointerExited);
+        ui.set_library_open(false);
+        let mut fresh = sample_state(None, dark);
+        sample_splashes(&mut fresh, false);
+        fresh.settings.splash = Some(GAME_SPLASH.into());
+        fill(&ui, &fresh);
+        library(&ui, &window, 1, &out.join(format!("library-official-empty-{mode}.png")));
+        library(&ui, &window, 0, &out.join(format!("library-default-picked-{mode}.png")));
+        ui.set_view(1);
+        snapshot(&window, &out.join(format!("misc-default-{mode}.png")));
+        fill(&ui, &sample_state(None, dark));
         ui.set_view(3);
         ui.set_licenses_open(true);
         snapshot(&window, &out.join(format!("licenses-{mode}.png")));
@@ -392,6 +489,9 @@ fn main() {
             }
             ui.set_view(4);
             snapshot(&window, &out.join(format!("matches-{}-{mode}.png", lang.code())));
+            for (tab, name) in ["default", "official", "custom"].iter().enumerate() {
+                library(&ui, &window, tab as i32, &out.join(format!("library-{name}-{}-{mode}.png", lang.code())));
+            }
             // The longest header pill: disabled and not in a match.
             let mut off = sample_state(Some(lang), dark);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });

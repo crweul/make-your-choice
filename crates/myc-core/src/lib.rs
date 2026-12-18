@@ -20,6 +20,7 @@ pub mod probe;
 pub mod regions;
 pub mod settings;
 pub mod sniff;
+pub mod splashes;
 pub mod update;
 
 pub use error::{Error, Result};

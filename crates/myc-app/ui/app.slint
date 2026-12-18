@@ -5,7 +5,7 @@ import "../../../assets/fonts/ZurichSans-Variable.ttf";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T, Tx } from "tx.slint";
-import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay } from "structs.slint";
+import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile } from "structs.slint";
 import { Icon, Spinner, Dot, Button, ButtonKind, Card, Panel, ScrollArea, SectionTitle, Divider, BrandButton } from "widgets.slint";
 import { StatusCard, StatusIcon, StatusLook, MatchLine, QueueLine } from "status.slint";
 import { ServersView } from "views/servers.slint";
@@ -13,8 +13,9 @@ import { MiscView } from "views/misc.slint";
 import { OptionsView } from "views/options.slint";
 import { AboutView } from "views/about.slint";
 import { MatchesView } from "views/matches.slint";
+import { SplashLibrary } from "views/splash.slint";
 
-export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay }
+export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile }
 
 component NavButton inherits Rectangle {
     in property <string> text;
@@ -327,7 +328,13 @@ export component AppWindow inherits Window {
     in property <bool> busy;
 
     // Misc
-    in property <bool> splash-custom;
+    in property <image> splash-preview;
+    in property <[SplashTile]> splash-tiles;
+    in property <[int]> splash-counts: [0, 0, 1];
+    // The tab of the splash screen in place, where the library opens.
+    in property <int> splash-tab;
+    in-out property <bool> library-open: false;
+    in-out property <int> library-tab;
     in property <bool> trailer-skipped;
     in property <bool> has-folder;
     in property <Note> game-note;
@@ -375,8 +382,9 @@ export component AppWindow inherits Window {
     callback apply();
     callback disable();
     callback undo();
-    callback choose-splash();
-    callback restore-splash();
+    callback add-splash();
+    callback pick-splash(string);
+    callback remove-splash(string);
     callback toggle-trailer();
     callback open-hosts-folder();
     callback confirm-reset-hosts();
@@ -597,13 +605,15 @@ export component AppWindow inherits Window {
                 }
                 if root.view == 1: MiscView {
                     vertical-stretch: 1;
-                    splash-custom: root.splash-custom;
+                    splash-preview: root.splash-preview;
                     trailer-skipped: root.trailer-skipped;
                     has-folder: root.has-folder;
                     game-note: root.game-note;
                     hosts-note: root.hosts-note;
-                    choose-splash => { root.choose-splash(); }
-                    restore-splash => { root.restore-splash(); }
+                    open-library => {
+                        root.library-tab = root.splash-tab;
+                        root.library-open = true;
+                    }
                     toggle-trailer => { root.toggle-trailer(); }
                     open-hosts-folder => { root.open-hosts-folder(); }
                     reset-hosts => { root.reset-dialog-open = true; }
@@ -751,6 +761,23 @@ export component AppWindow inherits Window {
                     root.confirm-reset-hosts();
                 }
             }
+        }
+    }
+
+    // ── Splash screen library ──────────────────────────
+    if root.library-open: Dialog {
+        card-width: 560px;
+        dismissed => { root.library-open = false; }
+        SplashLibrary {
+            tiles: root.splash-tiles;
+            counts: root.splash-counts;
+            tab <=> root.library-tab;
+            has-folder: root.has-folder;
+            note: root.game-note;
+            pick(id) => { root.pick-splash(id); }
+            remove(id) => { root.remove-splash(id); }
+            add => { root.add-splash(); }
+            close => { root.library-open = false; }
         }
     }
 
