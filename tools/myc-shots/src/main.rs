@@ -2,7 +2,7 @@
 //!
 //! Uses Slint's software renderer with an in-memory window and a sample state, through the same
 //! code the app uses to fill the window. Nothing touches the system: no hosts file, no firewall,
-//! no network.
+//! no network (except for the official splash art when `MYC_SHOTS_SPLASH` is set).
 //!
 //! `cargo run -p myc-shots -- <output folder> [promo background]`
 //!
@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, TimeZone};
@@ -32,6 +33,7 @@ use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
 use myc_core::settings::{GAME_SPLASH, Settings, Theme as ThemeMode};
+use myc_core::splashes::{Preset, Presets};
 use myc_core::update::{Release, Version};
 use myc_platform::appearance::Appearance;
 use slint::ComponentHandle;
@@ -249,9 +251,36 @@ fn sample_splash(n: u32) -> Pixels {
     Pixels { width: 320, height: 180, rgba: img.into_raw() }
 }
 
+/// With `MYC_SHOTS_SPLASH` set to a folder: the official splash art from the creator's
+/// dbd-splash repository, downloaded into that folder the way the app does (only what's new or
+/// changed), newest first. Without it, `None`: the previews use placeholders and stay offline.
+fn official_tiles() -> Option<&'static [Tile]> {
+    static TILES: OnceLock<Option<Vec<Tile>>> = OnceLock::new();
+    TILES
+        .get_or_init(|| {
+            let dir = PathBuf::from(std::env::var_os("MYC_SHOTS_SPLASH")?);
+            std::fs::create_dir_all(&dir).expect("splash art folder");
+            let mut presets = Presets::load(&dir);
+            presets.refresh(|_| {}).expect("official splash art");
+            let tile = |p: &Preset| {
+                let thumb = myc_app::splash::thumbnail(&presets.bytes(&p.id)?)?;
+                Some(Tile {
+                    id: p.id.clone(),
+                    kind: Kind::Preset,
+                    name: p.chapter.clone(),
+                    same_as: None,
+                    thumb: Some(thumb),
+                })
+            };
+            Some(presets.list.iter().filter_map(tile).collect())
+        })
+        .as_deref()
+}
+
 /// The splash screen library with something on every tab: the game's own (named once the
-/// repository has it too), five official ones (named after their chapter, two sharing one), three
-/// of yours.
+/// repository has it too), the official ones (named after their chapter), three of yours. The
+/// official ones are the real ones with `MYC_SHOTS_SPLASH` set (see [`official_tiles`]), the
+/// newest as the game's own; else five placeholders, two sharing a chapter.
 fn sample_splashes(s: &mut State, official: bool) {
     let tile = |id: &str, kind: Kind, name: &str, n: u32| Tile {
         id: id.into(),
@@ -260,11 +289,25 @@ fn sample_splashes(s: &mut State, official: bool) {
         same_as: None,
         thumb: Some(sample_splash(n)),
     };
-    let mut tiles = vec![tile(GAME_SPLASH, Kind::GameNow, if official { "Terrifier" } else { "" }, 0)];
-    if official {
-        let names = ["Academia", "All-Kill: Comeback", "Resident Evil: Project W", "Commitment", "Commitment"];
-        for (i, name) in names.iter().enumerate() {
-            tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 1 + i as u32));
+    let mut tiles = Vec::new();
+    match official.then(official_tiles).flatten() {
+        Some([newest, older @ ..]) => {
+            tiles.push(Tile {
+                id: GAME_SPLASH.into(),
+                kind: Kind::GameNow,
+                same_as: Some(newest.id.clone()),
+                ..newest.clone()
+            });
+            tiles.extend(older.iter().cloned());
+        }
+        _ => {
+            tiles.push(tile(GAME_SPLASH, Kind::GameNow, if official { "Terrifier" } else { "" }, 0));
+            if official {
+                let names = ["Academia", "All-Kill: Comeback", "Resident Evil: Project W", "Commitment", "Commitment"];
+                for (i, name) in names.iter().enumerate() {
+                    tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 1 + i as u32));
+                }
+            }
         }
     }
     for i in 0..3 {
