@@ -1,0 +1,52 @@
+[package]
+name = "myc-platform"
+description = "Windows and Linux backends for Make Your Choice: hosts file, firewall, sniffer, autostart, appearance and notifications."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+myc-core.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+socket2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.101"
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Storage_FileSystem",
+    "UI_ViewManagement",
+    "UI_Notifications",
+    "Data_Xml_Dom",
+    "Foundation",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+notify-rust = { version = "4", default-features = false, features = ["z"] }
+
+[lints]
+workspace = true

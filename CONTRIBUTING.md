@@ -11,7 +11,7 @@ Thanks for wanting to help. I maintain Make Your Choice on my own and review eve
 2. **Open an issue first.** Every PR links an issue (`Closes #123`). For anything bigger than a small bug fix, wait until I've agreed to the idea in the issue before you write code.
 3. **Keep it small.** Aim for under 400 changed lines. Lockfiles and images don't count. A check fails larger PRs unless we agreed on the size in the issue first.
 4. **Leave maintainer-only files alone.** I change these myself:
-    - version numbers (`VERSINF.yml`) and releases
+    - the version number (in `Cargo.toml`) and releases
     - `README.md`, screenshots, branding, credits and donation links
     - everything in `.github/` (workflows, templates, code owners)
     - `LICENSE`
@@ -19,7 +19,7 @@ Thanks for wanting to help. I maintain Make Your Choice on my own and review eve
 6. **Say how you tested it.** Which Windows version, which launcher (Steam, Epic Games, Microsoft Store) and what you checked.
 7. **You're responsible for every line.** If you used AI tools, say so in your own words in the "AI assistance" section of the PR, and make sure you've read and understood everything you submit.
 8. **Only real people as authors.** Every commit author and co-author must be a real person whose commit email is linked to their GitHub account. Commits authored or co-authored by bots, AI tools or other automated services aren't accepted. This keeps the contributors list accurate: it should show the individual people who actually contributed. To keep your email private, use your GitHub noreply address (GitHub → Settings → Emails).
-9. **No watermarks or tool credit.** For the same reason, remove anything automated services add to credit themselves, from both your commits and the PR description: `Co-Authored-By:` lines for AI tools or bots, "Generated with …" footers, and similar. A check on every PR enforces rules 8 and 9.
+9. **No watermarks or tool credit.** For the same reason, remove anything automated services add to credit themselves, from both your commits and the PR description: `Co-Authored-By:` lines for AI tools or bots, "Generated with …" footers, and similar. Files for AI coding tools, such as `CLAUDE.md` or a `.claude/` folder, stay out of the repo too. A check on every PR enforces rules 8 and 9.
 
 ## Bigger ideas
 

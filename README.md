@@ -1,58 +1,236 @@
-> [!NOTE]
-> This repository was previously hosted on Codeberg and has been moved to GitHub on December 17, 2025.  
-> You are currently on the new repository, no action is required.  
-> ↳ [Visit the old repository](https://codeberg.org/ky/make-your-choice).
+<p align="center">
+  <a href="https://github.com/crweul/make-your-choice/releases"><img src="https://img.shields.io/github/downloads/crweul/make-your-choice/total?style=for-the-badge&color=7a60a1&logo=github&logoColor=f5f5f5&label=downloads" alt="Downloads"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest"><img src="https://img.shields.io/github/v/release/crweul/make-your-choice?style=for-the-badge&color=7a60a1&label=latest" alt="Latest release"></a>
+  <a href="https://github.com/crweul/make-your-choice/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/crweul/make-your-choice/ci.yml?style=for-the-badge&logo=githubactions&logoColor=f5f5f5&label=build" alt="Build status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/crweul/make-your-choice?style=for-the-badge&color=4c5563" alt="License: GPL-3.0"></a>
+  <a href="https://discord.gg/mH7vgCEFWq"><img src="https://img.shields.io/discord/1173896039401521245?style=for-the-badge&color=5865f2&logo=discord&logoColor=f5f5f5&label=discord" alt="Discord"></a>
+  <a href="https://ko-fi.com/kaii"><img src="https://img.shields.io/badge/support_me_on_ko--fi-F16061?style=for-the-badge&logo=kofi&logoColor=f5f5f5" alt="Support me on Ko-fi"></a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/promo.png" alt="Make Your Choice: the Servers view, with London and Frankfurt am Main picked" width="880">
+</p>
+
+Make Your Choice lets you pick the Dead by Daylight server regions you want to play on. Tick the regions you want, click **Apply & Enable**, and matchmaking only puts you on those. It also shows each region's ping and status, the queue times on the server you're connected to, and a history of the matches you played.
+
+<p align="center">
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows: Installer" width="232"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage"><img src="assets/readme/download-appimage.png" alt="Download for Linux: AppImage" width="232"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb"><img src="assets/readme/download-deb.png" alt="Download for Linux: .deb package" width="232"></a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/download-flathub.png" alt="Download for Linux: Flathub (coming soon)" width="232"><br>
+  Coming soon!
+</p>
+
+<p align="center">
+  Windows 10 and 11 (64-bit) · Linux (x86-64) · <a href="https://github.com/crweul/make-your-choice/releases">All releases</a>
+</p>
 
 > [!IMPORTANT]
-> Make Your Choice does <u>**NOT**</u> work reliably with an active VPN connection, or any other tools / services that may be altering the network.
+> Make Your Choice doesn't work reliably with a VPN, or with other tools or services that change your network.
 
-[![GitHub Downloads](https://img.shields.io/github/downloads/crweul/make-your-choice/total?style=for-the-badge&color=6e5494&logo=github&logoColor=f5f5f5&label=downloads+(precompiled))](https://github.com/crweul/make-your-choice/releases)
-[![Codeberg Downloads](https://img.shields.io/badge/dynamic/json?style=for-the-badge&logo=codeberg&logoColor=f5f5f5&label=downloads+(1.0.0+RC)&query=$.assets[0].download_count&url=https://codeberg.org/api/v1/repos/ky/make-your-choice/releases/tags/1.0.0-RC)](https://codeberg.org/ky/make-your-choice/releases/tag/1.0.0-RC)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/crweul/make-your-choice/build.yml?style=for-the-badge&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD20lEQVRYR7WXaYiOURTHvfliGJNCmpAlNdb4YAljkiyNpUHJ+oFIItuIL8QYDI1dGSkU2Uuyjd1EBllTCmMb0hAzaYw1H16//3TvdOf1vu/zPK+ZU6fnLv9zzv+5z3PPPTfUwKeEw+FGQMeg49HOaAuj8lBu9CnPE+i5UCj0y4/rkBeIwK3ArEWnokleeDP/g+cBdCVEPseziUuA4LkYL0X19omIiKyHhF4gqkQlQODmoM+g/SOsntA/hV5F36MfzHwqzzboMDQL7RphV0R/HEQqI1n8Q4DgXQCdR9s54Ae0F+Dglp9lwMdgcDvQHg7+Be2h+Hjn+qhFAEO9xR20tQOah1GBn8CRGPwtZmxLBIl++Ptix2oIAE5h8KbDWss7BrDePmHB7yCMT6L6rJLb6BC7S1wCO5mYa0C/eQ4A9DDhyI4hJDLoXkMbmuHV+M5Ru5oAgI48Xjk20wHsr4vg1gcxltDeZPrfeHYgRrklcJiByWaymIn0ugzukFCiUhKTbCVOdghmTel8dQKmM1EciwD4bOaOgikLShJbZVFlSkkFPlqIwCQ6R8zgYwZ7xXMMPsz8dzQP3Qj+j18imGrFP6FK45IMEThEY4oZyMXhKh8ELOQ1DeWHcwFI7AE70+DzReAend5mYKBXsjErEBnvAgPKFyIUV7CfAOC4ARWKQCkdm/Xa4+RtgBVwofoU21BtMX2iqEI8feJHZvKJCAjc2AwkeR2jMVbADabTb2yslcS+GfM2E1aKgHaAdoIkOR57AXwS0METdSdhn4ybKhOvSgR0SHQyA2kYlvzHJ9iObY7HJ1AeUD6QlIjADRrK15LhGF9OgMBFbOZjq5eJK8TLBFBoQEUisJvObDOgfb0sAAEdrQp82iuwnSeejun5pl8gAqrzrIMSnKX5IGAT0WbwOrh8C/GUQVXASDJFQOVWBWp3go5KVTBRBbzO+GMJpuJR2J41jqvwkWIPo30MzjAT95no4/uVAgAhr5KumzHZRZy5loASUanjaxaTewP49oQSfBGgrQ4wlRgf3YJEWWyhAdR3QZJH8OWK5RJQglBJ1tOQqK+S7C7+B0PgZy0C6rBM+jsFUHFqZQ5gbdXAgj/dKfIdwze0++JPN6lqiVaWK1NdQts6hvdp69hVQekpBNb9QNVwdwf8nHYmPkSiRmJdTFqC0BkfuRt0imkbXUHLcPaSYDpHtHIiPAIdido/3Qa6TiMLvPfFxGWH8zX0V3i+cmyAis91BN4QC+LncqpLihxMC0BEmfKgyLvfO5q9JwFrxGo0oT0anYiqjNdFQ7WdakR7PX9GWwWr77PhL8wGiLa1JMgJAAAAEGRlQkdDNzZFNENGNTAxMTcwQTFCfZSh2AAAAABJRU5ErkJggg==)](https://github.com/crweul/make-your-choice/actions)
-[![Discord](https://img.shields.io/discord/1173896039401521245?style=for-the-badge&color=5865f2&logo=discord&logoColor=f5f5f5&label=discord)](https://discord.gg/mH7vgCEFWq)
-[![Ko-fi](https://img.shields.io/badge/support_me_through_ko--fi-F16061?style=for-the-badge&logo=kofi&logoColor=f5f5f5)](https://ko-fi.com/kylo)
+## Contents
 
-# Make Your Choice
-Make Your Choice is a server region changer for Dead by Daylight. It allows you to play on any server of choice.
-
-<img src="https://i.imgur.com/oJetRV7.png" alt="Main">
-
-# Table of Contents
-- [Make Your Choice](#make-your-choice)
-- [Installation](#installation)
-  - [Supported Windows Versions](#supported-windows-versions)
-  - [UAC Popup & SmartScreen Alert](#uac-popup--smartscreen-alert)
+- [Features](#features)
 - [Screenshots](#screenshots)
-- [Frequently Asked Questions](#faq)
+- [Installation](#installation)
+  - [Windows](#windows)
+  - [Linux](#linux)
+- [Updating](#updating)
+- [Uninstalling](#uninstalling)
+- [FAQ](#faq)
+- [Building from source](#building-from-source)
+- [Contributing](#contributing)
+- [License and credits](#license-and-credits)
 
-# Installation
-Download the latest `.exe` file from the [Releases](https://github.com/crweul/make-your-choice/releases/latest) page and run it as administrator.
+## Features
 
-## Supported Windows Versions
-- Windows 10
-- Windows 11
+- **Region selection.** Pick one or more regions in Europe, the Americas, Asia and Oceania. The game uses the closest one you picked.
+- **Strict mode.** Also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default.
+- **Ping and status.** Every region shows its ping and whether it's online. You can get a notification when a region you picked comes back online.
+- **Queue times.** The region you're connected to shows the current killer and survivor queue times.
+- **Match history.** Your current match and your last 65 matches, each with its region, its duration and whether it was in your regions. It's kept on your PC only.
+- **Splash art.** Choose the splash art Easy Anti-Cheat shows while the game starts, from official art of past chapters or your own images.
+- **Skip the launch trailer.** Skips the chapter trailer when the game starts.
+- **Persists through game updates.** When a game update resets your splash art or brings the launch trailer back, Make Your Choice puts your choice back.
+- **Tray menu.** Check your status, open the app or disable the region lock from the tray.
+- **Updates itself.** New versions download in the background and install the next time the app starts.
+- **Light and dark theme**, your system's accent color, and five languages: English, German, French, Spanish and Russian.
 
-## UAC Popup & SmartScreen Alert
-The application needs to be run with [administrator permissions](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/) to ensure the hosts file can be edited. Since I don't want to pay Microsoft a fee for getting this free application signed, you will be met with a prompt to trust the unknown developer.  
-<img src="https://i.imgur.com/zpMPDzM.png" alt="Main" height="350"> <img src="https://i.imgur.com/bu62CXd.png" alt="Main" height="350">
+## Screenshots
 
-# Screenshots
-<img src="https://i.imgur.com/36jV4su.png" alt="Main" height="450"> <img src="https://i.imgur.com/45Gesfc.png" alt="Main" height="450">  
-*Screenshots taken on Windows 11 Pro 25H2*
+<table>
+  <tr>
+    <td width="50%"><img src="assets/readme/screenshots/servers.png" alt="The Servers view"><br><b>Servers.</b> Pick your regions and see each one's ping and status.</td>
+    <td width="50%"><img src="assets/readme/screenshots/status.png" alt="The status menu in the header"><br><b>Status.</b> Which regions are allowed, and the match you're in.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/readme/screenshots/matches.png" alt="The Matches view"><br><b>Matches.</b> Your current match and your match history.</td>
+    <td width="50%"><img src="assets/readme/screenshots/splash-art.png" alt="The Splash art view"><br><b>Splash art.</b> Official splash art from past chapters, or your own images.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/readme/screenshots/misc.png" alt="The Misc view"><br><b>Misc.</b> Skip the launch trailer, and open or reset the hosts file.</td>
+    <td width="50%"><img src="assets/readme/screenshots/options.png" alt="The Options view"><br><b>Options.</b> Strict mode, theme, accent color, language and startup.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/readme/screenshots/tray.png" alt="The tray menu"><br><b>Tray menu.</b> Your status and the region you're on, one click away.</td>
+    <td width="50%"><img src="assets/readme/screenshots/update.png" alt="The update banner"><br><b>Updates.</b> A banner tells you when a new version is ready.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/readme/screenshots/about.png" alt="The About view"><br><b>About.</b> Your version, updates and the people who made it.</td>
+    <td width="50%"><img src="assets/readme/screenshots/servers-light.png" alt="The Servers view in the light theme"><br><b>Light theme.</b> Follows your system, or pick one yourself.</td>
+  </tr>
+</table>
 
-# FAQ
+## Installation
+
+### Windows
+
+Download the [installer](https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe) and run it. It installs Make Your Choice for all users and adds it to the Start menu.
+
+Make Your Choice changes the hosts file and firewall rules, so Windows asks for administrator rights when it starts. The app isn't code-signed (signing costs money every year, and the app is free), so SmartScreen may warn about an unknown publisher. Click **More info**, then **Run anyway**.
+
+### Linux
+
+There are two downloads. Both run as your normal user. When you apply or disable your regions, your system asks for your password (through polkit), and only that step runs as root.
+
+**Debian, Ubuntu, Linux Mint, Pop!_OS and other apt-based systems:** download the [.deb package](https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb) and install it. It adds Make Your Choice to your app menu.
+
+```sh
+sudo apt install ./MakeYourChoice-Linux-amd64.deb
+```
+
+**Any other distribution:** download the [AppImage](https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage), make it executable and run it.
+
+```sh
+chmod +x MakeYourChoice-Linux-x86_64.AppImage
+./MakeYourChoice-Linux-x86_64.AppImage
+```
+
+On Linux, Strict mode uses nftables. Its rules cover every app, but only the game's ports (UDP 7770–7820), and they're cleared when you restart your computer, so open Make Your Choice and apply again after a restart. Showing the server of your current match needs the `CAP_NET_RAW` capability. Everything else works without it.
+
+Every download has a `.sha256` file next to it on the [releases page](https://github.com/crweul/make-your-choice/releases/latest), if you want to check it.
+
+## Updating
+
+You only download Make Your Choice once. It checks for new versions, downloads them in the background and installs them the next time it starts. A banner tells you when one is ready, and **Restart now** installs it right away. The installer, the .deb package and the AppImage all update themselves.
+
+Coming from version 2? Version 3 takes over from it and keeps your regions and settings.
+
+## Uninstalling
+
+- **Windows:** uninstall Make Your Choice in Settings → Apps. It turns the region lock off first, so the game is never left blocked.
+- **.deb package:** run `sudo apt remove make-your-choice`. It turns the region lock off first, so the game is never left blocked.
+- **AppImage:** click **Disable** in the app, then delete the file.
+
+## FAQ
+
 <details>
-  <summary><b>Does Make Your Choice work on Steam Deck?</b></summary>
-  No. The Linux build has been discontinued; Make Your Choice is currently Windows-only.
+  <summary><b>What does Make Your Choice change on my computer?</b></summary>
   <br>
+  It adds entries to your hosts file that block the game's servers in the regions you didn't pick. With Strict mode on, it also adds firewall rules for those regions. It doesn't read or change the game's memory or its network traffic. The splash art and launch trailer options only replace the splash art image and the trailer video in the game folder.
+  <br><br>
 </details>
+
 <details>
-  <summary><b>Does Make Your Choice need to remain open in the background for it to work?</b></summary>
-  No. Once your selections are applied, MYC will remain functional even if you close the application.
+  <summary><b>Does Make Your Choice need to stay open?</b></summary>
   <br>
+  No. Your regions stay in effect after you close it. Queue times, match history, notifications and putting back your splash art after game updates only work while it's running, so you can keep it in the tray.
+  <br><br>
 </details>
+
 <details>
-  <summary><b>Does Make Your Choice work in my region?</b></summary>
-  MYC is mostly incompatible with VPNs. If you live in a country with restricted internet access and rely on a VPN to get online, the program may not function correctly.
+  <summary><b>Does it work with a VPN?</b></summary>
   <br>
+  Mostly not. A VPN changes how your connection reaches the game's servers, so the region you pick may not be the one you get. If you live in a country where you need a VPN to get online, Make Your Choice may not work for you.
+  <br><br>
 </details>
+
+<details>
+  <summary><b>Why does it need administrator rights, or my password?</b></summary>
+  <br>
+  The hosts file and the firewall are system settings, so only an administrator (on Linux, root) can change them. On Linux, only the step that changes them asks for your password. The rest of the app runs as your normal user.
+  <br><br>
+</details>
+
+<details>
+  <summary><b>How do I go back to normal?</b></summary>
+  <br>
+  Click <b>Disable</b> on the Servers view, or in the tray menu. The game can then choose any region again. If your hosts file is broken for some other reason, <b>Misc → Reset hosts file</b> restores the system default.
+  <br><br>
+</details>
+
+<details>
+  <summary><b>What is Strict mode?</b></summary>
+  <br>
+  The hosts file alone steers matchmaking, but the game can sometimes still fall back to another region. Strict mode also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default, and you can turn it off in Options.
+  <br><br>
+</details>
+
+<details>
+  <summary><b>How does it know which server I'm on?</b></summary>
+  <br>
+  It looks at which game server your PC is exchanging packets with, and finds that server's region. It only reads packet headers. It sends nothing, and the game's traffic isn't touched. Region status and queue times come from <a href="https://deadbyqueue.com">Dead by Queue</a>.
+  <br><br>
+</details>
+
+<details>
+  <summary><b>Does it work on Steam Deck?</b></summary>
+  <br>
+  The AppImage should work in desktop mode, but it hasn't been tested on a Steam Deck yet. If you try it, let me know on <a href="https://discord.gg/mH7vgCEFWq">Discord</a> or in an <a href="https://github.com/crweul/make-your-choice/issues">issue</a>.
+  <br><br>
+</details>
+
+<details>
+  <summary><b>Where are my settings and match history stored?</b></summary>
+  <br>
+  On Windows, settings are in <code>%APPDATA%\MakeYourChoice</code>, and match history, splash art and logs are in <code>%LOCALAPPDATA%\MakeYourChoice</code>. On Linux, they're in the <code>make-your-choice</code> folders inside <code>~/.config</code>, <code>~/.local/share</code>, <code>~/.cache</code> and <code>~/.local/state</code>. Nothing is uploaded.
+  <br><br>
+</details>
+
+<details>
+  <summary><b>Where does the official splash art come from?</b></summary>
+  <br>
+  From <a href="https://github.com/crweul/dbd-splash">crweul/dbd-splash</a>, which collects the splash art of Dead by Daylight's chapters. New art downloads by itself. You can also add your own images in the Custom tab.
+  <br><br>
+</details>
+
+## Building from source
+
+You need [Rust](https://rustup.rs) 1.88 or newer. On Windows, also the Visual Studio C++ build tools. On Linux, the development packages for fontconfig, freetype, xkbcommon, Wayland, X11 and D-Bus (see [`ci.yml`](.github/workflows/ci.yml) for the exact list).
+
+```sh
+cargo build --release
+cargo test --workspace
+```
+
+The app is `target/release/make-your-choice`. To build the Windows installer, install [Inno Setup 7](https://jrsoftware.org/isinfo.php) and run `iscc packaging\windows\make-your-choice.iss` after the release build. It lands in `dist\`. The version comes from `Cargo.toml`, the only place it's set.
+
+The code is split into three crates:
+
+| Crate | What it does |
+| --- | --- |
+| `crates/myc-core` | Regions, the hosts block, firewall plans, latency, the Dead by Queue and GitHub APIs, settings and translations. No system changes, fully tested. |
+| `crates/myc-platform` | Everything that touches the system: the hosts file, Windows Firewall or nftables, autostart, notifications, match detection. |
+| `crates/myc-app` | The window and tray (built with [Slint](https://slint.dev)) and the logic that connects them. |
+
+Translations live in `lang/`, the region list in `data/regions.toml`. `cargo run -p myc-shots -- <folder>` draws every view into PNG files without opening a window. The screenshots here are made that way.
+
+## Contributing
+
+Bug reports and ideas are welcome in the [issues](https://github.com/crweul/make-your-choice/issues). Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem privately, see [SECURITY.md](SECURITY.md).
+
+## License and credits
+
+Make Your Choice is free software under the [GNU GPL 3.0](LICENSE). It's made by [Kaii](https://github.com/crweul) and [its contributors](https://github.com/crweul/make-your-choice/graphs/contributors), and built with:
+
+- [Slint](https://slint.dev) for the interface
+- [Zürich Sans](https://github.com/crweul/zurich-sans), the font
+- [Lucide](https://lucide.dev) icons
+- [Dead by Queue](https://deadbyqueue.com) for region status and queue times
+
+The full list, with licenses, is in [THIRD-PARTY.md](THIRD-PARTY.md).
+
+Not affiliated with or endorsed by Behaviour Interactive. Dead by Daylight is a trademark of Behaviour Interactive.

@@ -1,0 +1,375 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { T } from "tx.slint";
+import { MatchNow, MatchRow, MatchDay } from "../structs.slint";
+import { Icon, Button, Card, ScrollArea } from "../widgets.slint";
+
+// Widths of the history columns after the server; the server takes the rest.
+global Cols {
+    out property <length> time: 104px;
+    out property <length> latency: 78px;
+    out property <length> duration: 100px;
+    out property <length> check: 22px;
+}
+
+component Heading inherits Text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.55px;
+    color: Theme.fa;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Chip inherits Rectangle {
+    in property <int> check;
+    in property <string> text;
+    height: 22px;
+    border-radius: Theme.r-small;
+    background: check == 0 ? Theme.oks : check == 1 ? Theme.was : Theme.sf2;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 9px;
+        spacing: 5px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.check == 0 ? Icons.circle-check : root.check == 1 ? Icons.circle-alert : Icons.circle-minus;
+            size: 12px;
+            colorize: root.check == 0 ? Theme.ok : root.check == 1 ? Theme.wa : Theme.mu;
+        }
+        Text {
+            text: root.text;
+            font-size: 11.5px;
+            font-weight: 650;
+            color: root.check == 0 ? Theme.ok : root.check == 1 ? Theme.wa : Theme.mu;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Stat inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> color: Theme.tx;
+    spacing: 3px;
+    Heading { text: root.label.to-uppercase(); }
+    Text {
+        text: root.value;
+        font-size: 15px;
+        font-weight: 600;
+        color: root.color;
+    }
+}
+
+component CurrentCard inherits Card {
+    in property <MatchNow> match;
+
+    accessible-role: groupbox;
+    accessible-label: T.tx.current-match;
+
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: Theme.oks;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.ok;
+                }
+            }
+            Heading {
+                text: T.tx.current-match.to-uppercase();
+                color: Theme.ok;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.match.started;
+                font-size: 12px;
+                color: Theme.fa;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: root.match.city;
+                font-size: 20px;
+                font-weight: 650;
+                letter-spacing: -0.2px;
+                color: Theme.tx;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.match.code;
+                font-family: Theme.mono;
+                font-size: 12px;
+                color: Theme.fa;
+                vertical-alignment: center;
+            }
+            if root.match.check != 3: Chip {
+                y: (parent.height - self.height) / 2;
+                check: root.match.check;
+                text: root.match.check-text;
+            }
+        }
+        HorizontalLayout {
+            spacing: 32px;
+            alignment: start;
+            Stat {
+                label: T.tx.latency;
+                value: root.match.latency;
+                color: root.match.lat-level == 0 ? Theme.ok
+                    : root.match.lat-level == 1 ? Theme.wa
+                    : root.match.lat-level == 2 ? Theme.ba : Theme.fa;
+            }
+            Stat {
+                label: T.tx.duration;
+                value: root.match.duration;
+            }
+        }
+    }
+}
+
+component IdleCard inherits Card {
+    accessible-role: groupbox;
+    accessible-label: T.tx.current-match;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 12px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.so;
+        }
+        VerticalLayout {
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: T.tx.no-match;
+                font-weight: 600;
+                color: Theme.tx;
+            }
+            Text {
+                text: T.tx.idle-d;
+                font-size: 12px;
+                color: Theme.mu;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component DayHeader inherits HorizontalLayout {
+    in property <string> title;
+    height: 30px;
+    padding-top: 6px;
+    padding-left: 14px;
+    padding-right: 14px;
+    Heading {
+        width: Cols.time;
+        text: root.title.to-uppercase();
+        color: Theme.mu;
+    }
+    Heading { text: T.tx.server; horizontal-stretch: 1; }
+    Heading { text: T.tx.latency; width: Cols.latency; }
+    Heading { text: T.tx.duration; width: Cols.duration; }
+    Rectangle { width: Cols.check; }
+}
+
+component HistoryLine inherits Rectangle {
+    in property <MatchRow> item;
+    min-height: 32px;
+    background: ta.has-hover ? Theme.sf2 : transparent;
+
+    accessible-role: list-item;
+    accessible-label: root.item.time + ", " + root.item.city + ", " + root.item.latency + ", " + root.item.duration + ", " + root.item.check-text;
+
+    ta := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            width: Cols.time;
+            text: root.item.time;
+            color: Theme.mu;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            padding-top: 3px;
+            padding-bottom: 3px;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: root.item.city;
+                    font-weight: 500;
+                    color: Theme.tx;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.item.code;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    color: Theme.fa;
+                    vertical-alignment: center;
+                }
+            }
+            if root.item.note != "": Text {
+                text: root.item.note;
+                font-size: 11.5px;
+                color: root.item.check == 1 ? Theme.wa : Theme.mu;
+                overflow: elide;
+            }
+        }
+        Text {
+            width: Cols.latency;
+            text: root.item.latency;
+            font-weight: 500;
+            color: root.item.lat-level == 0 ? Theme.ok
+                : root.item.lat-level == 1 ? Theme.wa
+                : root.item.lat-level == 2 ? Theme.ba : Theme.fa;
+            vertical-alignment: center;
+        }
+        Text {
+            width: Cols.duration;
+            text: root.item.duration;
+            color: Theme.mu;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            width: Cols.check;
+            alignment: end;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                size: 15px;
+                source: root.item.check == 0 ? Icons.circle-check
+                    : root.item.check == 1 ? Icons.circle-alert
+                    : root.item.check == 2 ? Icons.circle-minus : Icons.circle-help;
+                colorize: root.item.check == 0 ? Theme.ok : root.item.check == 1 ? Theme.wa : Theme.fa;
+            }
+        }
+    }
+}
+
+export component MatchesView inherits VerticalLayout {
+    in property <MatchNow> current;
+    in property <[MatchDay]> days;
+    in property <string> summary;
+    callback clear-history();
+
+    padding-left: 22px;
+    padding-right: 22px;
+    padding-top: 2px;
+    padding-bottom: 22px;
+    spacing: 14px;
+
+    if root.current.active: CurrentCard { match: root.current; }
+    if !root.current.active: IdleCard { }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 26px;
+            spacing: 10px;
+            Heading {
+                text: T.tx.history.to-uppercase();
+                horizontal-stretch: 1;
+            }
+            if root.summary != "": Text {
+                text: root.summary;
+                font-size: 12px;
+                color: Theme.mu;
+                vertical-alignment: center;
+            }
+            Button {
+                height: 26px;
+                pad: 10px;
+                font-size: 12px;
+                icon: Icons.trash;
+                text: T.tx.clear-history;
+                enabled: root.days.length > 0;
+                clicked => { root.clear-history(); }
+            }
+        }
+
+        if root.days.length > 0: Card {
+            vertical-stretch: 1;
+            ScrollArea {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                content-height: lines.preferred-height;
+                lines := VerticalLayout {
+                    width: parent.width;
+                    padding-bottom: 4px;
+                    accessible-role: list;
+                    accessible-label: T.tx.history;
+                    for day in root.days: VerticalLayout {
+                        DayHeader { title: day.title; }
+                        for item in day.rows: HistoryLine { item: item; }
+                    }
+                }
+            }
+        }
+
+        if root.days.length == 0: Card {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                padding: 24px;
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.history;
+                        size: 30px;
+                        colorize: Theme.so;
+                    }
+                }
+                Text {
+                    text: T.tx.empty-t;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.tx;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Text {
+                        max-width: 360px;
+                        text: T.tx.empty-d;
+                        font-size: 12.5px;
+                        color: Theme.mu;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

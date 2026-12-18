@@ -1,0 +1,131 @@
+// Data the Rust side hands to the UI.
+
+export enum StatusKind { ok, warn, off, busy }
+
+export enum MatchKind { ours, foreign, idle }
+
+// What the pill, the status popover and the tray show: what is in effect now, never unapplied edits.
+export struct StatusInfo {
+    kind: StatusKind,
+    title: string,
+    detail: string,
+    regions-text: string,
+    regions-set: bool,
+    match-kind: MatchKind,
+    match-city: string,
+    match-ms: string,
+    queue-text: string,
+    mismatch-text: string,
+    can-disable: bool,
+    pill-label: string,
+}
+
+// An update: the update area in About, the sidebar's version, the banner and the tray.
+export struct UpdateInfo {
+    // 0 nothing to do, 1 downloading, 2 ready, 3 restarting, 4 download failed,
+    // 5 a new version this copy can't install itself
+    state: int,
+    // The progress line, or the state's headline.
+    title: string,
+    // Under the headline: why the download failed, or that this copy can't update itself.
+    detail: string,
+    // The sidebar's version once the banner is closed: "3.1.0 ready".
+    ready-label: string,
+    // The green "has updated" banner shows: ready, and not closed for this version.
+    banner: bool,
+}
+
+export struct RegionRow {
+    code: string,
+    city: string,
+    latency: string,
+    // 0 good, 1 fair, 2 poor, 3 unknown
+    lat-level: int,
+    status: string,
+    // 0 online, 1 offline, 2 unknown, 3 connected
+    status-kind: int,
+    checked: bool,
+    connected: bool,
+    queue: string,
+}
+
+export struct RegionGroup {
+    name: string,
+    count: string,
+    regions: [RegionRow],
+}
+
+export struct Person {
+    ready: bool,
+    name: string,
+    handle: string,
+    initial: string,
+    url: string,
+    // GitHub profile picture; the initial shows until it has loaded.
+    avatar: image,
+    has-avatar: bool,
+}
+
+export struct KeyValue {
+    k: string,
+    v: string,
+}
+
+// 0 info/tip, 1 success, 2 warning, 3 error
+export struct Note {
+    text: string,
+    kind: int,
+}
+
+// The current match at the top of Matches.
+export struct MatchNow {
+    active: bool,
+    city: string,
+    // The region code, or the server's address when its region isn't known.
+    code: string,
+    // 0 in your regions, 1 not one of them, 2 region selection off, 3 region unknown
+    check: int,
+    check-text: string,
+    // "Started 8:14 PM"
+    started: string,
+    latency: string,
+    // 0 good, 1 fair, 2 poor, 3 unknown
+    lat-level: int,
+    duration: string,
+}
+
+// One match in the history.
+export struct MatchRow {
+    time: string,
+    city: string,
+    code: string,
+    // A second line under the server: why the match didn't count for your regions.
+    note: string,
+    // As in MatchNow, with 2 meaning region selection was off.
+    check: int,
+    check-text: string,
+    latency: string,
+    lat-level: int,
+    duration: string,
+}
+
+// The history's matches of one day, newest first.
+export struct MatchDay {
+    title: string,
+    rows: [MatchRow],
+}
+
+// An image in the splash screen library.
+export struct SplashTile {
+    id: string,
+    // 0 Official (the game's own first), 1 Custom (yours, which can be removed).
+    tab: int,
+    // Its place in the tab's grid. Custom starts at 1: the add tile comes first.
+    pos: int,
+    image: image,
+    // Under the image on Official: the chapter's name.
+    caption: string,
+    // The game's own now, labeled Current Version.
+    current: bool,
+    selected: bool,
+}

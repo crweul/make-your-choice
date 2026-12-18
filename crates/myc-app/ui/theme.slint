@@ -1,0 +1,66 @@
+// Design tokens from the approved mockup (light and dark), plus the accent the app computes.
+
+export global Theme {
+    in-out property <bool> dark: false;
+    // Windows draws the border, rounded corners and shadow of our frameless windows; Linux
+    // compositors don't, so there the windows draw a 1px edge themselves.
+    in-out property <bool> window-border: false;
+
+    // Accent fill (contrast-safe with white text), its soft tint and its text color, per theme.
+    // Rust computes these from the system accent or Slate.
+    in-out property <color> ac: #5d6e79;
+    in-out property <color> acs-light: #e3e6e8;
+    in-out property <color> acs-dark: #2e3339;
+    in-out property <color> acx-light: #4d5c65;
+    in-out property <color> acx-dark: #bac3ca;
+
+    out property <color> acs: dark ? acs-dark : acs-light;
+    out property <color> acx: dark ? acx-dark : acx-light;
+
+    out property <color> bg: dark ? #121214 : #f6f6f7;
+    out property <color> sf: dark ? #1a1a1d : #ffffff;
+    out property <color> sf2: dark ? #232327 : #f0f0f2;
+    out property <color> bd: dark ? #2f2f34 : #e3e3e7;
+    out property <color> tx: dark ? #f4f4f5 : #18181b;
+    out property <color> mu: dark ? #b4b4bc : #52525b;
+    out property <color> fa: dark ? #8e8e98 : #6b6b74;
+    out property <color> act: #ffffff;
+    out property <color> ok: dark ? #4ade80 : #157a3a;
+    out property <color> oks: dark ? #16301f : #e5f5ea;
+    out property <color> wa: dark ? #fbbf24 : #a8520a;
+    out property <color> was: dark ? #33270f : #fcf1e3;
+    out property <color> ba: dark ? #f87171 : #b42318;
+    out property <color> bas: dark ? #3a1c1c : #fbe9e7;
+    // The "has updated" banner.
+    out property <color> upd: dark ? #166534 : #15803d;
+    out property <color> updx: dark ? #f0fdf4 : #ffffff;
+    out property <color> dng: dark ? #c0392e : #b42318;
+    out property <color> so: dark ? #70707a : #8a8a93;
+    out property <color> scrim: dark ? #0000008c : #18181b52;
+    out property <color> sw0: dark ? #2a2a2f : #e4e4e8;
+
+    // Raised ("3D") buttons: a soft vertical gradient, a 1px top highlight and a small shadow.
+    out property <brush> btn: dark ? @linear-gradient(180deg, #2d2d32 0%, #232327 100%) : @linear-gradient(180deg, #ffffff 0%, #f1f1f4 100%);
+    out property <color> btnbd: dark ? #3c3c43 : #d5d5db;
+    out property <color> btn-hi: dark ? #ffffff12 : #ffffffff;
+    out property <color> btn-shadow: dark ? #00000073 : #10101414;
+
+    out property <brush> pri: @linear-gradient(180deg, ac 0%, ac.mix(#000000, 0.8) 100%);
+    out property <color> pribd: ac.mix(#000000, 0.68);
+    out property <brush> dngg: @linear-gradient(180deg, dng 0%, dng.mix(#000000, 0.8) 100%);
+    out property <color> dngbd: dng.mix(#000000, 0.68);
+
+    out property <color> shadow: dark ? #00000059 : #1010141a;
+
+    // Type
+    out property <length> fs: 13px;
+    out property <length> fs-small: 12px;
+    out property <length> fs-tiny: 11px;
+    out property <string> mono: "Consolas";
+
+    // Shape
+    out property <length> r-card: 8px;
+    out property <length> r-btn: 6px;
+    out property <length> r-panel: 8px;
+    out property <length> r-small: 4px;
+}

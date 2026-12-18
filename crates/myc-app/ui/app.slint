@@ -1,0 +1,1135 @@
+// Make Your Choice: the main window, the tray flyout (Windows) and the tray icon.
+
+import "../../../assets/fonts/ZurichSans-Variable.ttf";
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { T, Tx } from "tx.slint";
+import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile } from "structs.slint";
+import { Icon, Spinner, Dot, Button, ButtonKind, Card, Panel, ScrollArea, SectionTitle, Divider, BrandButton } from "widgets.slint";
+import { StatusCard, StatusIcon, StatusLook, MatchLine, QueueLine } from "status.slint";
+import { ServersView } from "views/servers.slint";
+import { MiscView } from "views/misc.slint";
+import { OptionsView } from "views/options.slint";
+import { AboutView } from "views/about.slint";
+import { MatchesView } from "views/matches.slint";
+import { SplashScreensView } from "views/splash.slint";
+
+export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile }
+
+component NavButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> current;
+    callback clicked;
+    height: 36px;
+    border-radius: Theme.r-btn;
+    background: current ? Theme.acs : ta.has-hover ? Theme.sf2 : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 18px;
+            colorize: root.current ? Theme.acx : Theme.mu;
+        }
+        Text {
+            text: root.text;
+            color: root.current ? Theme.acx : Theme.mu;
+            font-weight: root.current ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component GhostButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked;
+    width: 30px;
+    height: 30px;
+    border-radius: Theme.r-btn;
+    background: ta.has-hover ? Theme.sf2 : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        source: root.icon;
+        size: 15px;
+        colorize: Theme.fa;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The merged status pill in the header: state on the left, the current match on the right.
+component StatusPill inherits Rectangle {
+    in property <StatusInfo> status;
+    in property <bool> open;
+    callback clicked;
+    height: 32px;
+    border-radius: Theme.r-btn;
+    background: Theme.btn;
+    border-width: 1px;
+    border-color: ta.has-hover || open ? Theme.fa : Theme.btnbd;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
+    drop-shadow-color: Theme.btn-shadow;
+    clip: true;
+    min-width: lay.preferred-width;
+    preferred-width: lay.preferred-width;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: status.pill-label + ". " + (status.match-kind == MatchKind.idle ? T.tx.no-match : status.match-city + (status.match-ms == "" ? "" : ", " + status.match-ms));
+    accessible-action-default => { root.clicked(); }
+
+    lay := HorizontalLayout {
+        Rectangle {
+            background: StatusLook.bg(root.status.kind);
+            preferred-width: state.preferred-width;
+            state := HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 6px;
+                StatusIcon {
+                    y: (parent.height - self.height) / 2;
+                    kind: root.status.kind;
+                    size: 14px;
+                }
+                Text {
+                    text: root.status.pill-label;
+                    color: StatusLook.fg(root.status.kind);
+                    font-size: 12px;
+                    font-weight: 650;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 8px;
+            spacing: 6px;
+            MatchLine {
+                status: root.status;
+                font-size: 12px;
+            }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                source: Icons.chevron-down;
+                size: 14px;
+                colorize: Theme.fa;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Dialog inherits Rectangle {
+    in property <length> card-width: 400px;
+    callback dismissed();
+    background: Theme.scrim;
+    TouchArea {
+        clicked => { root.dismissed(); }
+    }
+    Rectangle {
+        width: root.card-width;
+        height: content.preferred-height;
+        background: Theme.sf;
+        border-width: 1px;
+        border-color: Theme.bd;
+        border-radius: Theme.r-panel;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        content := VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            @children
+        }
+    }
+}
+
+// The sidebar's version when an update is ready (green) or couldn't be downloaded (red).
+component VersionLink inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <image> icon;
+    in property <color> ink;
+    callback clicked;
+    height: 22px;
+    preferred-width: lay.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: Theme.r-small;
+    background: ta.has-hover ? Theme.sf2 : transparent;
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-action-default => { root.clicked(); }
+    lay := HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 5px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 13px;
+            colorize: root.ink;
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 11px;
+            font-weight: 650;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The green bar across the bottom of the window once a new version is downloaded.
+component UpdateBanner inherits Rectangle {
+    in property <bool> restarting;
+    // The window's width: the banner's own comes from the layout, which needs the message's.
+    in property <length> window-width;
+    callback restart();
+    callback close();
+    background: Theme.upd;
+    min-height: 40px;
+    accessible-role: text;
+    accessible-label: msg.text;
+
+    // Measures the link, so the message wraps before it rather than under it.
+    probe := Text {
+        visible: false;
+        text: T.tx.banner-restart;
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: root.restarting ? 14px : 6px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+        if !root.restarting: Icon {
+            y: (parent.height - self.height) / 2;
+            source: Icons.circle-check-big;
+            size: 16px;
+            colorize: Theme.updx;
+        }
+        if root.restarting: Spinner {
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+            tint: Theme.updx;
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 5px;
+            msg := Text {
+                text: root.restarting ? T.tx.banner-restarting : T.tx.banner-t;
+                // Less the padding, the icon, the link and the close button.
+                max-width: root.restarting ? root.window-width - 54px
+                    : root.window-width - 69px - probe.preferred-width - 5px - 38px;
+                color: Theme.updx;
+                font-size: 12.5px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            if !root.restarting: Rectangle {
+                width: probe.preferred-width;
+                accessible-role: button;
+                accessible-label: T.tx.banner-restart;
+                accessible-action-default => { root.restart(); }
+                link := Text {
+                    text: T.tx.banner-restart;
+                    color: Theme.updx;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                // Underline.
+                Rectangle {
+                    y: (parent.height + link.font-size) / 2 + 1px;
+                    height: 1px;
+                    background: Theme.updx;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.restart(); }
+                }
+            }
+        }
+        if !root.restarting: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 28px;
+            height: 28px;
+            border-radius: Theme.r-btn;
+            background: x-ta.has-hover ? #ffffff24 : transparent;
+            accessible-role: button;
+            accessible-label: T.tx.close;
+            accessible-action-default => { root.close(); }
+            Icon {
+                source: Icons.x;
+                size: 16px;
+                colorize: Theme.updx;
+            }
+            x-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close(); }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Make Your Choice";
+    icon: Icons.logo;
+    no-frame: true;
+    width: 800px;
+    height: 620px;
+    background: Theme.bg;
+    default-font-family: "Zürich Sans";
+    default-font-size: 13px;
+
+    // Navigation and header
+    in-out property <int> view: 0;
+    in property <StatusInfo> status;
+    in-out property <bool> popover-open: false;
+    in property <string> version;
+    in property <UpdateInfo> upd;
+
+    // Servers
+    in property <[RegionGroup]> groups;
+    in property <bool> dirty;
+    in property <Note> servers-note;
+    in property <bool> can-apply;
+    in property <bool> can-disable;
+    in property <bool> busy;
+
+    // Splash screens
+    in property <[SplashTile]> splash-tiles;
+    in property <[int]> splash-counts: [0, 1];
+    // Official splash art is being checked for or downloads: what's happening, and how far (0
+    // to 1, or below 0 while that isn't known yet).
+    in property <bool> presets-busy;
+    in property <string> presets-status;
+    in property <float> presets-progress;
+    // The tab of the splash screen in place, where the view opens.
+    in property <int> splash-tab;
+    in-out property <int> library-tab;
+
+    // Misc
+    in property <bool> trailer-skipped;
+    in property <bool> has-folder;
+    in property <Note> game-note;
+    in property <Note> hosts-note;
+    in-out property <bool> reset-dialog-open: false;
+
+    // Options
+    in property <bool> strict: true;
+    in property <bool> strict-pending;
+    in property <string> strict-desc;
+    in property <int> theme-mode;
+    in property <int> accent-mode;
+    in property <color> system-accent: #8a8a93;
+    in property <string> accent-hint;
+    in property <[string]> lang-options;
+    in property <int> lang-index;
+    in property <string> lang-hint;
+    in property <bool> start-login;
+    in property <bool> to-tray: true;
+    in property <bool> notify: true;
+    in property <string> folder-path;
+    in property <Note> folder-note;
+
+    // About
+    in property <bool> checking;
+    in property <bool> up-to-date;
+    in property <Note> update-note;
+    in property <Person> creator;
+    in property <[Person]> thanks;
+    in property <[KeyValue]> build-rows;
+    in-out property <bool> licenses-open: false;
+    in property <[KeyValue]> licenses;
+
+    // Matches
+    in property <MatchNow> match-now;
+    in property <[MatchDay]> match-days;
+    in property <string> match-summary;
+    in-out property <bool> clear-dialog-open: false;
+
+    callback drag-window();
+    callback minimize();
+    callback close-window();
+    callback navigate(int);
+    callback toggle-region(string);
+    callback apply();
+    callback disable();
+    callback undo();
+    callback add-splash();
+    callback pick-splash(string);
+    callback remove-splash(string);
+    callback toggle-trailer();
+    callback open-hosts-folder();
+    callback confirm-reset-hosts();
+    callback clear-history();
+    callback open-url(string);
+    callback toggle-strict();
+    callback set-theme(int);
+    callback set-accent(int);
+    callback set-lang(int);
+    callback toggle-start();
+    callback toggle-tray();
+    callback toggle-notify();
+    callback change-folder();
+    callback restore-defaults();
+    callback check-updates();
+    callback restart-update();
+    callback retry-update();
+    callback close-banner();
+    callback release-notes();
+
+    // Views: 0 Servers, 1 Misc, 2 Options, 3 About, 4 Matches, 5 Splash screens.
+    private property <[string]> titles: [T.tx.servers, T.tx.misc, T.tx.options, T.tx.about, T.tx.matches, T.tx.lib-title];
+    // Bumped when the language changes. The Skia renderer can keep a text's old width after
+    // its text changes, so the header pill is rebuilt (and measured afresh) for every language.
+    in property <int> text-epoch;
+
+    if Theme.window-border: Rectangle {
+        border-width: 1px;
+        border-color: Theme.bd;
+    }
+
+    VerticalLayout {
+        padding: Theme.window-border ? 1px : 0px;
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            // ── Rail ───────────────────────────────────────
+            Rectangle {
+                width: 160px;
+                background: Theme.sf;
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.bd;
+                }
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 13px;
+                    padding-top: 14px;
+                    padding-bottom: 12px;
+                    spacing: 4px;
+
+                    HorizontalLayout {
+                        padding-left: 2px;
+                        padding-bottom: 14px;
+                        spacing: 9px;
+                        Image {
+                            source: Icons.logo;
+                            width: 38px;
+                            height: 38px;
+                        }
+                        Text {
+                            text: "Make Your\nChoice";
+                            font-weight: 650;
+                            font-size: 13px;
+                            color: Theme.tx;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    NavButton {
+                        text: T.tx.servers;
+                        icon: Icons.globe;
+                        current: root.view == 0;
+                        clicked => { root.navigate(0); }
+                    }
+                    NavButton {
+                        text: T.tx.matches;
+                        icon: Icons.history;
+                        current: root.view == 4;
+                        clicked => { root.navigate(4); }
+                    }
+                    NavButton {
+                        text: T.tx.lib-title;
+                        icon: Icons.image;
+                        current: root.view == 5;
+                        clicked => {
+                            root.library-tab = root.splash-tab;
+                            root.navigate(5);
+                        }
+                    }
+                    NavButton {
+                        text: T.tx.misc;
+                        icon: Icons.layout-grid;
+                        current: root.view == 1;
+                        clicked => { root.navigate(1); }
+                    }
+                    NavButton {
+                        text: T.tx.options;
+                        icon: Icons.sliders;
+                        current: root.view == 2;
+                        clicked => { root.navigate(2); }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        BrandButton {
+                            text: "GitHub";
+                            icon: Icons.github;
+                            top: #7a60a1;
+                            bottom: #634a88;
+                            edge: #523d73;
+                            ink: #ffffff;
+                            clicked => { root.open-url("https://github.com/crweul/make-your-choice"); }
+                        }
+                        Button {
+                            icon: Icons.info;
+                            text: T.tx.about;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            pad: 12px;
+                            selected: root.view == 3;
+                            text-color: root.view == 3 ? Theme.acx : Theme.tx;
+                            clicked => { root.navigate(3); }
+                        }
+                        if root.upd.state == 2 && !root.upd.banner: HorizontalLayout {
+                            alignment: center;
+                            VersionLink {
+                                text: root.upd.ready-label;
+                                label: root.upd.title;
+                                icon: Icons.circle-arrow-up;
+                                ink: Theme.ok;
+                                clicked => { root.navigate(3); }
+                            }
+                        }
+                        if root.upd.state == 4: HorizontalLayout {
+                            alignment: center;
+                            VersionLink {
+                                text: "v" + root.version;
+                                label: root.upd.title;
+                                icon: Icons.circle-alert;
+                                ink: Theme.ba;
+                                clicked => { root.navigate(3); }
+                            }
+                        }
+                        if !(root.upd.state == 2 && !root.upd.banner) && root.upd.state != 4: Text {
+                            height: 22px;
+                            text: "v" + root.version;
+                            font-size: 11px;
+                            color: Theme.fa;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // ── Content ────────────────────────────────────
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                Rectangle {
+                    height: 58px;
+                    // Dragging the empty header moves the window.
+                    TouchArea {
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                root.drag-window();
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 22px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        Text {
+                            text: root.titles[root.view];
+                            font-size: 19px;
+                            font-weight: 650;
+                            letter-spacing: -0.2px;
+                            color: Theme.tx;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        for epoch in [root.text-epoch]: StatusPill {
+                            y: (parent.height - self.height) / 2;
+                            status: root.status;
+                            open: root.popover-open;
+                            clicked => { root.popover-open = !root.popover-open; }
+                        }
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            spacing: 2px;
+                            GhostButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.minus;
+                                label: T.tx.minimize;
+                                clicked => { root.minimize(); }
+                            }
+                            GhostButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.x;
+                                label: T.tx.close;
+                                clicked => { root.close-window(); }
+                            }
+                        }
+                    }
+                }
+
+                if root.view == 0: ServersView {
+                    vertical-stretch: 1;
+                    groups: root.groups;
+                    dirty: root.dirty;
+                    note: root.servers-note;
+                    can-apply: root.can-apply;
+                    can-disable: root.can-disable;
+                    busy: root.busy;
+                    toggle-region(code) => { root.toggle-region(code); }
+                    apply => { root.apply(); }
+                    disable => { root.disable(); }
+                    undo => { root.undo(); }
+                }
+                if root.view == 1: MiscView {
+                    vertical-stretch: 1;
+                    trailer-skipped: root.trailer-skipped;
+                    has-folder: root.has-folder;
+                    game-note: root.game-note;
+                    hosts-note: root.hosts-note;
+                    toggle-trailer => { root.toggle-trailer(); }
+                    open-hosts-folder => { root.open-hosts-folder(); }
+                    reset-hosts => { root.reset-dialog-open = true; }
+                }
+                if root.view == 5: SplashScreensView {
+                    vertical-stretch: 1;
+                    tiles: root.splash-tiles;
+                    counts: root.splash-counts;
+                    busy: root.presets-busy;
+                    status: root.presets-status;
+                    progress: root.presets-progress;
+                    tab <=> root.library-tab;
+                    note: root.game-note;
+                    pick(id) => { root.pick-splash(id); }
+                    remove(id) => { root.remove-splash(id); }
+                    add => { root.add-splash(); }
+                }
+                if root.view == 2: OptionsView {
+                    vertical-stretch: 1;
+                    strict: root.strict;
+                    strict-pending: root.strict-pending;
+                    strict-desc: root.strict-desc;
+                    theme-mode: root.theme-mode;
+                    accent-mode: root.accent-mode;
+                    system-accent: root.system-accent;
+                    accent-hint: root.accent-hint;
+                    lang-options: root.lang-options;
+                    lang-index: root.lang-index;
+                    lang-hint: root.lang-hint;
+                    start-login: root.start-login;
+                    to-tray: root.to-tray;
+                    notify: root.notify;
+                    folder-path: root.folder-path;
+                    folder-note: root.folder-note;
+                    toggle-strict => { root.toggle-strict(); }
+                    go-servers => { root.navigate(0); }
+                    set-theme(i) => { root.set-theme(i); }
+                    set-accent(i) => { root.set-accent(i); }
+                    set-lang(i) => { root.set-lang(i); }
+                    toggle-start => { root.toggle-start(); }
+                    toggle-tray => { root.toggle-tray(); }
+                    toggle-notify => { root.toggle-notify(); }
+                    change-folder => { root.change-folder(); }
+                    restore-defaults => { root.restore-defaults(); }
+                }
+                if root.view == 4: MatchesView {
+                    vertical-stretch: 1;
+                    current: root.match-now;
+                    days: root.match-days;
+                    summary: root.match-summary;
+                    clear-history => { root.clear-dialog-open = true; }
+                }
+                if root.view == 3: AboutView {
+                    vertical-stretch: 1;
+                    version: root.version;
+                    checking: root.checking;
+                    up-to-date: root.up-to-date;
+                    update-note: root.update-note;
+                    upd: root.upd;
+                    creator: root.creator;
+                    thanks: root.thanks;
+                    build-rows: root.build-rows;
+                    check-updates => { root.check-updates(); }
+                    restart-update => { root.restart-update(); }
+                    retry-update => { root.retry-update(); }
+                    release-notes => { root.release-notes(); }
+                    open-url(url) => { root.open-url(url); }
+                    show-licenses => { root.licenses-open = true; }
+                }
+            }
+            }
+
+        // ── Update banner ──────────────────────────────
+        if root.upd.banner: UpdateBanner {
+            window-width: root.width - (Theme.window-border ? 2px : 0px);
+            restarting: root.upd.state == 3;
+            restart => { root.restart-update(); }
+            close => { root.close-banner(); }
+        }
+    }
+
+    // ── Status popover ─────────────────────────────────
+    if root.popover-open: TouchArea {
+        clicked => { root.popover-open = false; }
+    }
+    if root.popover-open: Rectangle {
+        x: root.width - 88px - 340px;
+        y: 50px;
+        width: 340px;
+        height: card.preferred-height + 32px;
+        background: Theme.sf;
+        border-width: 1px;
+        border-color: Theme.bd;
+        border-radius: Theme.r-panel;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+        card := StatusCard {
+            x: 16px;
+            y: 16px;
+            width: parent.width - 32px;
+            status: root.status;
+            disable => {
+                root.popover-open = false;
+                root.disable();
+            }
+            edit => {
+                root.popover-open = false;
+                root.navigate(0);
+            }
+        }
+    }
+
+    // ── Reset hosts dialog ─────────────────────────────
+    if root.reset-dialog-open: Dialog {
+        dismissed => { root.reset-dialog-open = false; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: Theme.was;
+                Icon {
+                    source: Icons.triangle-alert;
+                    size: 17px;
+                    colorize: Theme.wa;
+                }
+            }
+            Text {
+                text: T.tx.dlg-t;
+                font-size: 16px;
+                font-weight: 650;
+                color: Theme.tx;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        Text {
+            text: T.tx.dlg-d;
+            color: Theme.mu;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            alignment: end;
+            Button {
+                text: T.tx.cancel;
+                clicked => { root.reset-dialog-open = false; }
+            }
+            Button {
+                kind: ButtonKind.danger;
+                text: T.tx.reset-confirm;
+                clicked => {
+                    root.reset-dialog-open = false;
+                    root.confirm-reset-hosts();
+                }
+            }
+        }
+    }
+
+    // ── Clear match history dialog ─────────────────────
+    if root.clear-dialog-open: Dialog {
+        dismissed => { root.clear-dialog-open = false; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: Theme.bas;
+                Icon {
+                    source: Icons.trash;
+                    size: 16px;
+                    colorize: Theme.ba;
+                }
+            }
+            Text {
+                text: T.tx.clear-t;
+                font-size: 16px;
+                font-weight: 650;
+                color: Theme.tx;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+        }
+        Text {
+            text: T.tx.clear-d;
+            color: Theme.mu;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            alignment: end;
+            Button {
+                text: T.tx.cancel;
+                clicked => { root.clear-dialog-open = false; }
+            }
+            Button {
+                kind: ButtonKind.danger;
+                text: T.tx.clear-confirm;
+                clicked => {
+                    root.clear-dialog-open = false;
+                    root.clear-history();
+                }
+            }
+        }
+    }
+
+    // ── Third-party licenses ───────────────────────────
+    if root.licenses-open: Dialog {
+        card-width: 460px;
+        dismissed => { root.licenses-open = false; }
+        Text {
+            text: T.tx.licenses;
+            font-size: 16px;
+            font-weight: 650;
+            color: Theme.tx;
+        }
+        Text {
+            text: T.tx.licenses-intro;
+            color: Theme.mu;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 260px;
+            border-width: 1px;
+            border-color: Theme.bd;
+            border-radius: Theme.r-card;
+            ScrollArea {
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    width: parent.width;
+                    padding: 6px;
+                    for item in root.licenses: HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 12px;
+                        height: 26px;
+                        spacing: 12px;
+                        Text {
+                            text: item.k;
+                            color: Theme.tx;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: item.v;
+                            color: Theme.mu;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            alignment: end;
+            Button {
+                icon: Icons.external-link;
+                icon-after: true;
+                text: T.tx.licenses-all;
+                clicked => { root.open-url("https://github.com/crweul/make-your-choice/blob/main/THIRD-PARTY.md"); }
+            }
+            Button {
+                kind: ButtonKind.primary;
+                text: T.tx.close;
+                clicked => { root.licenses-open = false; }
+            }
+        }
+    }
+}
+
+component TrayItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> busy;
+    in property <bool> enabled: true;
+    in property <bool> accent;
+    in property <bool> good;
+    callback clicked;
+    height: 32px;
+    border-radius: Theme.r-btn;
+    background: ta.has-hover && enabled ? Theme.sf2 : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        if root.busy: Spinner {
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+        }
+        if !root.busy: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 16px;
+            colorize: root.good ? Theme.ok : root.accent ? Theme.acx : Theme.mu;
+        }
+        Text {
+            text: root.text;
+            color: !root.enabled ? Theme.mu : root.good ? Theme.ok : root.accent ? Theme.acx : Theme.tx;
+            font-weight: root.accent || root.good ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The small menu that opens from the tray icon on Windows (a native menu on Linux).
+export component TrayFlyout inherits Window {
+    title: "Make Your Choice tray";
+    no-frame: true;
+    always-on-top: true;
+    width: 296px;
+    height: lay.preferred-height + 2px;
+    background: Theme.sf;
+    default-font-family: "Zürich Sans";
+    default-font-size: 13px;
+
+    in property <StatusInfo> status;
+    // Restart to update, or a version this copy can't install itself; empty: none.
+    in property <string> update-label;
+    in property <bool> update-ready;
+    callback disable();
+    callback update();
+    callback open-app();
+    callback quit();
+
+    if Theme.window-border: Rectangle {
+        border-width: 1px;
+        border-color: Theme.bd;
+    }
+
+    lay := VerticalLayout {
+        x: Theme.window-border ? 1px : 0px;
+        y: Theme.window-border ? 1px : 0px;
+        width: root.width - (Theme.window-border ? 2px : 0px);
+        padding: 6px;
+
+        VerticalLayout {
+            padding: 8px;
+            padding-bottom: 10px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.logo;
+                    width: 20px;
+                    height: 20px;
+                }
+                Text {
+                    text: "Make Your Choice";
+                    font-weight: 650;
+                    color: Theme.tx;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Rectangle {
+                    height: 22px;
+                    border-radius: Theme.r-small;
+                    background: StatusLook.bg(root.status.kind);
+                    min-width: chip.preferred-width;
+                    preferred-width: chip.preferred-width;
+                    chip := HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 9px;
+                        spacing: 5px;
+                        StatusIcon {
+                            y: (parent.height - self.height) / 2;
+                            kind: root.status.kind;
+                            size: 12px;
+                        }
+                        Text {
+                            text: root.status.pill-label;
+                            color: StatusLook.fg(root.status.kind);
+                            font-size: 11.5px;
+                            font-weight: 650;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-left: 28px;
+                spacing: 2px;
+                MatchLine { status: root.status; }
+                if root.status.match-kind == MatchKind.foreign: HorizontalLayout {
+                    padding-left: 20px;
+                    Text {
+                        text: T.tx.not-yours-short;
+                        font-size: 12px;
+                        color: Theme.wa;
+                    }
+                }
+                if root.status.queue-text != "": QueueLine { text: root.status.queue-text; }
+            }
+        }
+
+        Rectangle {
+            height: 9px;
+            Rectangle {
+                x: 4px;
+                y: 0;
+                width: parent.width - 8px;
+                height: 1px;
+                background: Theme.bd;
+            }
+        }
+
+        if root.status.can-disable: TrayItem {
+            icon: Icons.circle-minus;
+            text: T.tx.disable;
+            clicked => { root.disable(); }
+        }
+        if root.status.kind == StatusKind.busy: TrayItem {
+            busy: true;
+            text: T.tx.applying;
+            enabled: false;
+        }
+        if root.update-label != "": TrayItem {
+            icon: root.update-ready ? Icons.rotate-cw : Icons.download;
+            text: root.update-label;
+            accent: !root.update-ready;
+            good: root.update-ready;
+            clicked => { root.update(); }
+        }
+        if root.status.kind != StatusKind.off || root.update-label != "": Rectangle {
+            height: 9px;
+            Rectangle {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: 1px;
+                background: Theme.bd;
+            }
+        }
+        TrayItem {
+            icon: Icons.app-window;
+            text: T.tx.tray-open;
+            clicked => { root.open-app(); }
+        }
+        TrayItem {
+            icon: Icons.power;
+            text: T.tx.quit;
+            clicked => { root.quit(); }
+        }
+    }
+}
+
+// The tray icon. Windows: left-click opens the flyout, right-click this menu. Linux: this menu.
+export component AppTray inherits SystemTrayIcon {
+    icon: Icons.logo;
+    tooltip: "Make Your Choice";
+    title: "Make Your Choice";
+    visible: true;
+
+    in property <string> status-line;
+    in property <bool> can-disable;
+    in property <string> update-label;
+    in property <string> open-label;
+    in property <string> disable-label;
+    in property <string> quit-label;
+    callback open-app();
+    callback disable();
+    callback update();
+    callback quit();
+    callback flyout();
+
+    clicked => { root.flyout(); }
+
+    Menu {
+        MenuItem {
+            title: root.status-line;
+            enabled: false;
+        }
+        MenuSeparator { }
+        if root.can-disable: MenuItem {
+            title: root.disable-label;
+            activated => { root.disable(); }
+        }
+        if root.update-label != "": MenuItem {
+            title: root.update-label;
+            activated => { root.update(); }
+        }
+        MenuItem {
+            title: root.open-label;
+            activated => { root.open-app(); }
+        }
+        MenuItem {
+            title: root.quit-label;
+            activated => { root.quit(); }
+        }
+    }
+}

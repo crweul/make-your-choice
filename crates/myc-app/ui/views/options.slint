@@ -1,0 +1,360 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { T } from "tx.slint";
+import { Note } from "../structs.slint";
+import { Icon, Button, ButtonKind, Card, Switch, SettingRow, SectionTitle, ScrollArea, Segment, SegmentGroup } from "../widgets.slint";
+
+component LanguagePicker inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+
+    width: 214px;
+    height: 32px;
+    border-radius: Theme.r-btn;
+    background: Theme.btn;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.fa : Theme.btnbd;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
+    drop-shadow-color: Theme.btn-shadow;
+    accessible-role: combobox;
+    accessible-label: T.tx.lang-t;
+    accessible-value: root.options[root.current];
+    accessible-action-default => { menu.show(); }
+
+    Text {
+        x: 11px;
+        width: parent.width - 41px;
+        text: root.options[root.current];
+        color: Theme.tx;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 24px;
+        source: Icons.chevron-down;
+        size: 14px;
+        colorize: Theme.mu;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        Rectangle {
+            background: Theme.sf;
+            border-width: 1px;
+            border-color: Theme.bd;
+            border-radius: Theme.r-card;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding: 4px;
+                for option[i] in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: Theme.r-small;
+                    background: i == root.current ? Theme.acs : item-ta.has-hover ? Theme.sf2 : transparent;
+                    Text {
+                        x: 9px;
+                        text: option;
+                        color: i == root.current ? Theme.acx : Theme.tx;
+                        font-weight: i == root.current ? 600 : 400;
+                        vertical-alignment: center;
+                    }
+                    item-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.picked(i);
+                            menu.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component OptionsView inherits ScrollArea {
+    in property <bool> strict;
+    in property <bool> strict-pending;
+    in property <string> strict-desc;
+    in property <int> theme-mode;
+    in property <int> accent-mode;
+    in property <color> system-accent;
+    in property <string> accent-hint;
+    in property <[string]> lang-options;
+    in property <int> lang-index;
+    in property <string> lang-hint;
+    in property <bool> start-login;
+    in property <bool> to-tray;
+    in property <bool> notify;
+    in property <string> folder-path;
+    in property <Note> folder-note;
+    callback toggle-strict();
+    callback go-servers();
+    callback set-theme(int);
+    callback set-accent(int);
+    callback set-lang(int);
+    callback toggle-start();
+    callback toggle-tray();
+    callback toggle-notify();
+    callback change-folder();
+    callback restore-defaults();
+
+    content-height: body.preferred-height;
+
+    body := VerticalLayout {
+        width: parent.width;
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 2px;
+        padding-bottom: 22px;
+        spacing: 18px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: T.tx.sec-connection.to-uppercase(); }
+            Card {
+                VerticalLayout {
+                    Rectangle {
+                        min-height: 60px;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                horizontal-stretch: 1;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text { text: T.tx.strict-t; font-weight: 600; color: Theme.tx; vertical-alignment: center; }
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        height: 18px;
+                                        border-radius: Theme.r-small;
+                                        background: Theme.acs;
+                                        preferred-width: badge.preferred-width + 14px;
+                                        badge := Text {
+                                            text: T.tx.recommended;
+                                            color: Theme.acx;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.strict-desc;
+                                    font-size: 12px;
+                                    color: Theme.mu;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            Switch {
+                                y: (parent.height - self.height) / 2;
+                                label: T.tx.strict-t;
+                                checked: root.strict;
+                                toggled => { root.toggle-strict(); }
+                            }
+                        }
+                    }
+                    if root.strict-pending: Rectangle {
+                        background: Theme.acs;
+                        Rectangle { y: 0; height: 1px; background: Theme.bd; }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 10px;
+                            padding-top: 9px;
+                            padding-bottom: 9px;
+                            spacing: 10px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.info;
+                                size: 16px;
+                                colorize: Theme.acx;
+                            }
+                            Text {
+                                text: T.tx.strict-changed;
+                                font-size: 12px;
+                                color: Theme.acx;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                y: (parent.height - self.height) / 2;
+                                kind: ButtonKind.primary;
+                                height: 28px;
+                                radius: 9px;
+                                pad: 10px;
+                                font-size: 12px;
+                                text: T.tx.go-servers;
+                                clicked => { root.go-servers(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: T.tx.sec-appearance.to-uppercase(); }
+            Card {
+                VerticalLayout {
+                    SettingRow {
+                        min-height: 56px;
+                        title: T.tx.theme-t;
+                        SegmentGroup {
+                            Segment { text: T.tx.theme-system; selected: root.theme-mode == 0; picked => { root.set-theme(0); } }
+                            Segment { text: T.tx.theme-light; selected: root.theme-mode == 1; picked => { root.set-theme(1); } }
+                            Segment { text: T.tx.theme-dark; selected: root.theme-mode == 2; picked => { root.set-theme(2); } }
+                        }
+                    }
+                    SettingRow {
+                        line: true;
+                        title: T.tx.accent-t;
+                        desc: root.accent-hint;
+                        SegmentGroup {
+                            Segment {
+                                text: T.tx.accent-system;
+                                has-swatch: true;
+                                swatch: root.system-accent;
+                                selected: root.accent-mode == 0;
+                                picked => { root.set-accent(0); }
+                            }
+                            Segment {
+                                text: T.tx.accent-slate;
+                                has-swatch: true;
+                                swatch: #5d6e79;
+                                selected: root.accent-mode == 1;
+                                picked => { root.set-accent(1); }
+                            }
+                        }
+                    }
+                    SettingRow {
+                        line: true;
+                        title: T.tx.lang-t;
+                        desc: root.lang-hint;
+                        LanguagePicker {
+                            options: root.lang-options;
+                            current: root.lang-index;
+                            picked(i) => { root.set-lang(i); }
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: T.tx.sec-app.to-uppercase(); }
+            Card {
+                VerticalLayout {
+                    SettingRow {
+                        title: T.tx.start-t;
+                        desc: T.tx.start-d;
+                        Switch {
+                            label: T.tx.start-t;
+                            checked: root.start-login;
+                            toggled => { root.toggle-start(); }
+                        }
+                    }
+                    SettingRow {
+                        line: true;
+                        title: T.tx.tray-t;
+                        desc: T.tx.tray-d;
+                        Switch {
+                            label: T.tx.tray-t;
+                            checked: root.to-tray;
+                            toggled => { root.toggle-tray(); }
+                        }
+                    }
+                    SettingRow {
+                        line: true;
+                        title: T.tx.notify-t;
+                        desc: T.tx.notify-d;
+                        Switch {
+                            label: T.tx.notify-t;
+                            checked: root.notify;
+                            toggled => { root.toggle-notify(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: T.tx.sec-folder.to-uppercase(); }
+            Card {
+                Rectangle {
+                    min-height: 60px;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 11px;
+                        padding-bottom: 11px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: root.folder-path;
+                                font-family: Theme.mono;
+                                font-size: 12px;
+                                color: Theme.tx;
+                                overflow: elide;
+                            }
+                            HorizontalLayout {
+                                spacing: 5px;
+                                alignment: start;
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    source: root.folder-note.kind == 1 ? Icons.check : Icons.triangle-alert;
+                                    size: 13px;
+                                    colorize: root.folder-note.kind == 1 ? Theme.ok : Theme.wa;
+                                }
+                                Text {
+                                    text: root.folder-note.text;
+                                    font-size: 12px;
+                                    color: root.folder-note.kind == 1 ? Theme.ok : Theme.wa;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                        Button {
+                            y: (parent.height - self.height) / 2;
+                            height: 32px;
+                            pad: 12px;
+                            text: T.tx.change;
+                            clicked => { root.change-folder(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                height: 32px;
+                pad: 12px;
+                text: T.tx.restore;
+                clicked => { root.restore-defaults(); }
+            }
+        }
+    }
+}

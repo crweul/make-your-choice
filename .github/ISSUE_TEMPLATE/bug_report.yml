@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: Make Your Choice version
-      placeholder: v2.9-b
+      placeholder: "3.0"
     validations:
       required: true
 

@@ -1,0 +1,225 @@
+// The status card shown in the header popover, and the colors and icons every status view shares.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { T } from "tx.slint";
+import { StatusInfo, StatusKind, MatchKind } from "structs.slint";
+import { Icon, Spinner, Dot, Button, LinkButton } from "widgets.slint";
+
+export global StatusLook {
+    public pure function bg(kind: StatusKind) -> color {
+        if (kind == StatusKind.ok) { return Theme.oks; }
+        if (kind == StatusKind.warn) { return Theme.was; }
+        if (kind == StatusKind.busy) { return Theme.acs; }
+        return Theme.sf2;
+    }
+    public pure function fg(kind: StatusKind) -> color {
+        if (kind == StatusKind.ok) { return Theme.ok; }
+        if (kind == StatusKind.warn) { return Theme.wa; }
+        if (kind == StatusKind.busy) { return Theme.acx; }
+        return Theme.mu;
+    }
+    public pure function icon(kind: StatusKind) -> image {
+        if (kind == StatusKind.ok) { return Icons.circle-check; }
+        if (kind == StatusKind.warn) { return Icons.circle-alert; }
+        return Icons.circle-minus;
+    }
+}
+
+export component StatusIcon inherits Rectangle {
+    in property <StatusKind> kind;
+    in property <length> size: 14px;
+    width: size;
+    height: size;
+    if kind != StatusKind.busy: Icon {
+        source: StatusLook.icon(root.kind);
+        size: root.size;
+        colorize: StatusLook.fg(root.kind);
+    }
+    if kind == StatusKind.busy: Spinner {
+        size: root.size;
+        tint: StatusLook.fg(root.kind);
+    }
+}
+
+// One line about the current match: green dot / warning / hollow dot.
+export component MatchLine inherits HorizontalLayout {
+    in property <StatusInfo> status;
+    in property <length> font-size: 12.5px;
+    spacing: 7px;
+    if status.match-kind == MatchKind.ours: Dot {
+        y: (parent.height - self.height) / 2;
+        tint: Theme.ok;
+    }
+    if status.match-kind == MatchKind.foreign: Icon {
+        y: (parent.height - self.height) / 2;
+        source: Icons.triangle-alert;
+        size: 14px;
+        colorize: Theme.wa;
+    }
+    if status.match-kind == MatchKind.idle: Dot {
+        y: (parent.height - self.height) / 2;
+        hollow: true;
+        tint: Theme.fa;
+    }
+    if status.match-kind != MatchKind.idle: Text {
+        text: status.match-city;
+        font-weight: 600;
+        font-size: root.font-size;
+        color: Theme.tx;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if status.match-kind != MatchKind.idle && status.match-ms != "": Text {
+        text: "· " + status.match-ms;
+        font-size: root.font-size;
+        color: Theme.fa;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    if status.match-kind == MatchKind.idle: Text {
+        text: T.tx.no-match;
+        font-size: root.font-size;
+        color: Theme.mu;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+}
+
+export component QueueLine inherits HorizontalLayout {
+    in property <string> text;
+    in property <length> font-size: 12px;
+    spacing: 6px;
+    Icon {
+        y: (parent.height - self.height) / 2;
+        source: Icons.hourglass;
+        size: 12px;
+        colorize: Theme.fa;
+    }
+    Text {
+        text: root.text;
+        font-size: root.font-size;
+        color: Theme.mu;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+}
+
+export component StatusCard inherits VerticalLayout {
+    in property <StatusInfo> status;
+    callback disable();
+    callback edit();
+    spacing: 12px;
+
+    HorizontalLayout {
+        spacing: 11px;
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: StatusLook.bg(root.status.kind);
+            StatusIcon {
+                kind: root.status.kind;
+                size: 18px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.status.title;
+                font-size: 14px;
+                font-weight: 650;
+                color: StatusLook.fg(root.status.kind);
+            }
+            Text {
+                text: root.status.detail;
+                font-size: 12px;
+                color: Theme.mu;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    VerticalLayout {
+        Rectangle { height: 1px; background: Theme.bd; }
+        HorizontalLayout {
+            min-height: 34px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 14px;
+            Text {
+                text: T.tx.your-regions;
+                font-size: 12.5px;
+                color: Theme.fa;
+                vertical-alignment: center;
+                width: 92px;
+            }
+            Text {
+                text: root.status.regions-text;
+                font-size: 12.5px;
+                font-weight: root.status.regions-set ? 600 : 400;
+                color: root.status.regions-set ? Theme.tx : Theme.mu;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            LinkButton {
+                y: (parent.height - self.height) / 2;
+                text: T.tx.edit;
+                clicked => { root.edit(); }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.bd; }
+        HorizontalLayout {
+            padding-top: 7px;
+            padding-bottom: 7px;
+            spacing: 14px;
+            Text {
+                text: T.tx.current-match;
+                font-size: 12.5px;
+                color: Theme.fa;
+                width: 92px;
+            }
+            VerticalLayout {
+                spacing: 3px;
+                horizontal-stretch: 1;
+                MatchLine { status: root.status; }
+                if root.status.queue-text != "": QueueLine { text: root.status.queue-text; }
+            }
+        }
+    }
+
+    if root.status.mismatch-text != "": Rectangle {
+        border-radius: Theme.r-card;
+        background: Theme.was;
+        HorizontalLayout {
+            padding: 9px;
+            padding-left: 11px;
+            spacing: 8px;
+            Icon {
+                source: Icons.triangle-alert;
+                size: 15px;
+                colorize: Theme.wa;
+            }
+            Text {
+                text: root.status.mismatch-text;
+                font-size: 12px;
+                color: Theme.tx;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    if root.status.can-disable: Button {
+        text: T.tx.disable;
+        horizontal-stretch: 1;
+        clicked => { root.disable(); }
+    }
+    if root.status.kind == StatusKind.busy: Button {
+        text: T.tx.applying;
+        busy: true;
+        enabled: false;
+        horizontal-stretch: 1;
+    }
+}

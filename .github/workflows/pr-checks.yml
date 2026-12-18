@@ -1,9 +1,10 @@
 name: PR checks
 
 # Enforces CONTRIBUTING.md: small PRs, no edits to maintainer-only files from outside
-# contributors, and only real people as commit authors with no tool credit lines. Adding the
-# `maintainer-ok` label skips the size and maintainer-file checks (only people with triage or
-# write access can add labels); the author check always runs. Uses `pull_request`, never
+# contributors, no files for AI coding tools (CLAUDE.md, .claude/) from anyone, and only real
+# people as commit authors with no tool credit lines. Adding the `maintainer-ok` label skips the
+# size and maintainer-file checks (only people with triage or write access can add labels); the
+# AI-tool file and author checks always run. Uses `pull_request`, never
 # `pull_request_target`, and never checks out PR code: it only reads PR data through the API
 # with a read-only token.
 
@@ -72,16 +73,38 @@ jobs:
           script: |
             const EXCEPTION_LABEL = 'maintainer-ok';
             const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            // Files for AI coding tools never go in the repo, whoever opens the PR and whatever
+            // its labels (CONTRIBUTING.md, rule 9). Removing one is fine.
+            const FORBIDDEN = [/(^|\/)claude(\.local)?\.md$/i, /(^|\/)\.claude\//i];
             // Files only the maintainer changes (CONTRIBUTING.md, rule 4).
             const PROTECTED = [
-              /^VERSINF\.yml$/,
               /^README\.md$/,
               /^LICENSE$/,
               /^\.github\//,
-              /^shared\//,
+              // Branding: the app icon, the logo, the font and the Ko-fi and GitHub marks.
+              /^assets\/(icon\.ico|logo\.png|fonts\/)/,
+              /^assets\/icons\/(kofi|github)\.svg$/,
             ];
 
             const pr = context.payload.pull_request;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+
+            const forbidden = files
+              .filter(f => f.status !== 'removed' && FORBIDDEN.some(re => re.test(f.filename)))
+              .map(f => f.filename);
+            if (forbidden.length > 0) {
+              core.setFailed(
+                `This PR adds files for AI coding tools: ${forbidden.join(', ')}. ` +
+                `Keep them out of the repo; no label or role skips this. See CONTRIBUTING.md.`
+              );
+              return;
+            }
+
             if (TRUSTED.includes(pr.author_association)) {
               core.info(`Skipped: the author's role is ${pr.author_association}.`);
               return;
@@ -91,12 +114,6 @@ jobs:
               return;
             }
 
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: pr.number,
-              per_page: 100,
-            });
             // A renamed file counts if either its old or its new path is protected.
             const touched = files
               .flatMap(f => [f.filename, f.previous_filename].filter(Boolean))

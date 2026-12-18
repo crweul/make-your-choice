@@ -1,0 +1,482 @@
+// Building blocks shared by every view: raised buttons, pill switches, checkboxes, cards, rows.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+
+export component Icon inherits Image {
+    in property <length> size: 16px;
+    width: self.size;
+    height: self.size;
+    colorize: Theme.tx;
+    accessible-role: none;
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.mu;
+    width: self.size;
+    height: self.size;
+    accessible-role: none;
+    Image {
+        width: root.size;
+        height: root.size;
+        source: Icons.loader;
+        colorize: root.tint;
+        transform-rotation: (animation-tick() / 1s) * 360deg;
+    }
+}
+
+export component Dot inherits Rectangle {
+    in property <bool> hollow: false;
+    in property <color> tint: Theme.ok;
+    width: 7px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: hollow ? transparent : tint;
+    border-width: hollow ? 1.5px : 0;
+    border-color: tint;
+}
+
+export enum ButtonKind { secondary, primary, danger, quiet }
+
+// A raised button: vertical gradient, 1px top highlight and a soft shadow, like the mockup.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> icon-after: false;
+    in property <ButtonKind> kind: ButtonKind.secondary;
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    in property <bool> selected: false;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: kind == ButtonKind.secondary ? 500 : 600;
+    in property <length> pad: 14px;
+    in property <color> text-color: kind == ButtonKind.primary || kind == ButtonKind.danger ? Theme.act : Theme.tx;
+    in property <length> radius: Theme.r-btn;
+    callback clicked;
+
+    private property <bool> has-icon: self.icon.width > 0 || busy;
+    private property <bool> active: enabled && !busy;
+
+    height: 34px;
+    min-width: lay.min-width;
+    preferred-width: lay.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: radius;
+    opacity: enabled ? 1 : 0.5;
+    background: kind == ButtonKind.primary ? Theme.pri
+        : kind == ButtonKind.danger ? Theme.dngg
+        : kind == ButtonKind.quiet ? (ta.has-hover && active ? Theme.sf2 : transparent)
+        : selected ? Theme.acs : Theme.btn;
+    border-width: kind == ButtonKind.quiet ? 0 : 1px;
+    border-color: kind == ButtonKind.primary ? Theme.pribd
+        : kind == ButtonKind.danger ? Theme.dngbd
+        : selected ? Theme.ac
+        : ta.has-hover && active ? Theme.fa : Theme.btnbd;
+    drop-shadow-offset-y: kind == ButtonKind.quiet || selected ? 0 : 1px;
+    drop-shadow-blur: kind == ButtonKind.quiet || selected ? 0 : 2px;
+    drop-shadow-color: Theme.btn-shadow;
+
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: active;
+    accessible-action-default => { if (active) { root.clicked(); } }
+
+    // Top highlight (the CSS used an inset 1px white line).
+    if kind != ButtonKind.quiet && !selected: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: root.radius - 1px;
+        border-width: 1px;
+        border-color: @linear-gradient(180deg, (kind == ButtonKind.secondary ? Theme.btn-hi : #ffffff3d) 0%, transparent 30%);
+    }
+
+    // Hover and press tints.
+    Rectangle {
+        border-radius: root.radius;
+        background: !active || kind == ButtonKind.quiet ? transparent
+            : ta.pressed ? #00000017
+            : ta.has-hover && (kind == ButtonKind.primary || kind == ButtonKind.danger) ? #ffffff14
+            : transparent;
+    }
+
+    lay := HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: 7px;
+        alignment: center;
+        if busy: Spinner {
+            y: (parent.height - self.height) / 2;
+            size: 15px;
+            tint: root.text-color;
+        }
+        if root.has-icon && !busy && !icon-after: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 15px;
+            colorize: root.text-color;
+        }
+        Text {
+            text: root.text;
+            color: root.text-color;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.has-icon && !busy && icon-after: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 13px;
+            colorize: root.text-color;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.active;
+        mouse-cursor: root.active ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Pill-shaped switch with a pill knob (48 × 26, knob 30 × 20).
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    width: 48px;
+    height: 26px;
+    border-radius: 13px;
+    background: checked ? Theme.ac : Theme.sw0;
+    border-width: checked ? 0 : 1px;
+    border-color: Theme.so;
+    opacity: enabled ? 1 : 0.5;
+    animate background { duration: 150ms; }
+
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-label: label;
+    accessible-action-default => { if (enabled) { root.toggled(); } }
+
+    // Inner shading where the CSS had an inset shadow.
+    Rectangle {
+        border-radius: 13px;
+        background: @linear-gradient(180deg, #0000001f 0%, transparent 40%);
+    }
+
+    Rectangle {
+        x: root.checked ? 15px : 3px;
+        y: 3px;
+        width: 30px;
+        height: 20px;
+        border-radius: 10px;
+        background: @linear-gradient(180deg, #ffffff 0%, #f2f2f4 100%);
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 2px;
+        drop-shadow-color: #0000004d;
+        animate x { duration: 180ms; easing: ease; }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+export component Checkbox inherits Rectangle {
+    in property <bool> checked;
+    width: 16px;
+    height: 16px;
+    border-radius: Theme.r-small;
+    background: checked ? Theme.pri : transparent;
+    border-width: 1.5px;
+    border-color: checked ? Theme.pribd : Theme.so;
+    if checked: Icon {
+        source: Icons.check-bold;
+        size: 12px;
+        colorize: Theme.act;
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.sf;
+    border-width: 1px;
+    border-color: Theme.bd;
+    border-radius: Theme.r-card;
+    clip: true;
+}
+
+export component Panel inherits Rectangle {
+    background: Theme.sf;
+    border-width: 1px;
+    border-color: Theme.bd;
+    border-radius: Theme.r-panel;
+}
+
+export component SectionTitle inherits HorizontalLayout {
+    in property <color> color: Theme.fa;
+    in property <string> text;
+    padding-left: 2px;
+    Text {
+        text: root.text;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.55px;
+        color: root.color;
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.bd;
+}
+
+// A row in a settings card: title and description on the left, controls on the right.
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <color> desc-color: Theme.mu;
+    in property <bool> line: false;
+    in property <bool> mono-title: false;
+    min-height: 60px;
+
+    if line: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 1px;
+        background: Theme.bd;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-weight: root.mono-title ? 400 : 600;
+                font-family: root.mono-title ? Theme.mono : "";
+                font-size: root.mono-title ? 12px : 13px;
+                color: Theme.tx;
+                wrap: root.mono-title ? no-wrap : word-wrap;
+                overflow: elide;
+            }
+            if root.desc != "": Text {
+                text: root.desc;
+                font-size: 12px;
+                color: root.desc-color;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+}
+
+// Segmented control item (theme and accent pickers).
+export component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <color> swatch;
+    in property <bool> has-swatch: false;
+    callback picked();
+    height: 28px;
+    preferred-width: lay.preferred-width;
+    border-radius: Theme.r-small;
+    background: selected ? Theme.btn : (ta.has-hover ? Theme.bd.with-alpha(0.5) : transparent);
+    drop-shadow-offset-y: selected ? 1px : 0;
+    drop-shadow-blur: selected ? 2px : 0;
+    drop-shadow-color: Theme.btn-shadow;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: selected;
+    accessible-action-default => { root.picked(); }
+    lay := HorizontalLayout {
+        padding-left: root.has-swatch ? 10px : 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+        if root.has-swatch: Rectangle {
+            y: (parent.height - 11px) / 2;
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: root.swatch;
+        }
+        Text {
+            text: root.text;
+            font-size: 12.5px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? Theme.tx : Theme.mu;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+export component SegmentGroup inherits Rectangle {
+    background: Theme.sf2;
+    border-width: 1px;
+    border-color: Theme.bd;
+    border-radius: Theme.r-card;
+    height: 36px;
+    preferred-width: lay.preferred-width;
+    lay := HorizontalLayout {
+        // 1px border + 3px gap on every side, so the 28px segments sit exactly in the middle.
+        padding: 4px;
+        spacing: 2px;
+        @children
+    }
+}
+
+// A text link styled like the mockup's underlined accent buttons.
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 12px;
+    callback clicked;
+    height: 24px;
+    preferred-width: label.preferred-width + 8px;
+    border-radius: Theme.r-small;
+    background: ta.has-hover ? Theme.acs : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: Theme.acx;
+        font-size: root.font-size;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 4px;
+        y: label.y + label.height / 2 + root.font-size * 0.55;
+        width: root.width - 8px;
+        height: 1px;
+        background: Theme.acx;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Scrolling area with a thin overlay scrollbar.
+export component ScrollArea inherits Rectangle {
+    in property <length> content-height;
+    out property <length> viewport-y: fl.content-y;
+    clip: true;
+
+    fl := Flickable {
+        content-width: self.width;
+        content-height: max(root.content-height, self.height);
+        @children
+    }
+
+    private property <length> track: root.height - 8px;
+    private property <length> thumb-h: max(28px, self.track * self.height / max(1px, root.content-height));
+    private property <length> range: max(1px, root.content-height - root.height);
+
+    if root.content-height > root.height + 1px: Rectangle {
+        x: root.width - 9px;
+        y: 4px + (root.track - root.thumb-h) * clamp(-fl.content-y / root.range, 0, 1);
+        width: 6px;
+        height: root.thumb-h;
+        border-radius: 3px;
+        background: thumb-ta.has-hover || thumb-ta.pressed ? Theme.mu : Theme.so.with-alpha(0.7);
+        thumb-ta := TouchArea {
+            private property <length> start-y;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    self.start-y = fl.content-y;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    fl.content-y = clamp(self.start-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.track - root.thumb-h), -root.range, 0);
+                }
+            }
+        }
+    }
+}
+
+// Ko-fi and GitHub: brand-colored raised buttons.
+export component BrandButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> top;
+    in property <color> bottom;
+    in property <color> edge;
+    in property <color> ink;
+    callback clicked;
+    height: 34px;
+    border-radius: Theme.r-btn;
+    background: @linear-gradient(180deg, top 0%, bottom 100%);
+    border-width: 1px;
+    border-color: edge;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
+    drop-shadow-color: #0000002e;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: Theme.r-btn - 1px;
+        border-width: 1px;
+        border-color: @linear-gradient(180deg, #ffffff4d 0%, transparent 30%);
+    }
+    Rectangle {
+        border-radius: Theme.r-btn;
+        background: ta.has-hover ? #ffffff14 : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 16px;
+            colorize: root.ink;
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 12.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

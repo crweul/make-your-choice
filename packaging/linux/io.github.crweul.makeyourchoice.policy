@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Installed by distribution packages (not needed for the AppImage, which uses pkexec's generic
+  prompt). Lets polkit show a clear message when Make Your Choice changes the hosts file and the
+  nftables rules. Adjust exec.path if the binary lives elsewhere.
+-->
+<policyconfig>
+  <vendor>Make Your Choice</vendor>
+  <vendor_url>https://github.com/crweul/make-your-choice</vendor_url>
+  <icon_name>make-your-choice</icon_name>
+  <action id="io.github.crweul.makeyourchoice.apply">
+    <description>Change server region settings</description>
+    <description xml:lang="de">Servereinstellungen ändern</description>
+    <description xml:lang="fr">Modifier les réglages de région</description>
+    <description xml:lang="es">Cambiar la configuración de regiones</description>
+    <description xml:lang="ru">Изменить настройки регионов</description>
+    <message>Make Your Choice needs your password to change the hosts file and firewall rules.</message>
+    <message xml:lang="de">Make Your Choice braucht dein Passwort, um die hosts-Datei und die Firewall-Regeln zu ändern.</message>
+    <message xml:lang="fr">Make Your Choice a besoin de votre mot de passe pour modifier le fichier hosts et les règles du pare-feu.</message>
+    <message xml:lang="es">Make Your Choice necesita tu contraseña para cambiar el archivo hosts y las reglas del firewall.</message>
+    <message xml:lang="ru">Make Your Choice нужен ваш пароль, чтобы изменить файл hosts и правила брандмауэра.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/make-your-choice</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
+  </action>
+</policyconfig>
