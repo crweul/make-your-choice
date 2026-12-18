@@ -11,6 +11,7 @@ myc-app.workspace = true
 myc-core.workspace = true
 myc-platform.workspace = true
 semver.workspace = true
+chrono.workspace = true
 slint = { workspace = true, features = ["std", "compat-1-2", "renderer-software"] }
 image.workspace = true
 

@@ -5,15 +5,16 @@ import "../../../assets/fonts/ZurichSans-Variable.ttf";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T, Tx } from "tx.slint";
-import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo } from "structs.slint";
+import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay } from "structs.slint";
 import { Icon, Spinner, Dot, Button, ButtonKind, Card, Panel, ScrollArea, SectionTitle, Divider, BrandButton } from "widgets.slint";
 import { StatusCard, StatusIcon, StatusLook, MatchLine, QueueLine } from "status.slint";
 import { ServersView } from "views/servers.slint";
 import { MiscView } from "views/misc.slint";
 import { OptionsView } from "views/options.slint";
 import { AboutView } from "views/about.slint";
+import { MatchesView } from "views/matches.slint";
 
-export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo }
+export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay }
 
 component NavButton inherits Rectangle {
     in property <string> text;
@@ -360,6 +361,12 @@ export component AppWindow inherits Window {
     in-out property <bool> licenses-open: false;
     in property <[KeyValue]> licenses;
 
+    // Matches
+    in property <MatchNow> match-now;
+    in property <[MatchDay]> match-days;
+    in property <string> match-summary;
+    in-out property <bool> clear-dialog-open: false;
+
     callback drag-window();
     callback minimize();
     callback close-window();
@@ -373,6 +380,7 @@ export component AppWindow inherits Window {
     callback toggle-trailer();
     callback open-hosts-folder();
     callback confirm-reset-hosts();
+    callback clear-history();
     callback open-url(string);
     callback toggle-strict();
     callback set-theme(int);
@@ -389,7 +397,8 @@ export component AppWindow inherits Window {
     callback close-banner();
     callback release-notes();
 
-    private property <[string]> titles: [T.tx.servers, T.tx.misc, T.tx.options, T.tx.about];
+    // Views: 0 Servers, 1 Misc, 2 Options, 3 About, 4 Matches.
+    private property <[string]> titles: [T.tx.servers, T.tx.misc, T.tx.options, T.tx.about, T.tx.matches];
     // Bumped when the language changes. The Skia renderer can keep a text's old width after
     // its text changes, so the header pill is rebuilt (and measured afresh) for every language.
     in property <int> text-epoch;
@@ -444,6 +453,12 @@ export component AppWindow inherits Window {
                         icon: Icons.globe;
                         current: root.view == 0;
                         clicked => { root.navigate(0); }
+                    }
+                    NavButton {
+                        text: T.tx.matches;
+                        icon: Icons.history;
+                        current: root.view == 4;
+                        clicked => { root.navigate(4); }
                     }
                     NavButton {
                         text: T.tx.misc;
@@ -621,6 +636,13 @@ export component AppWindow inherits Window {
                     change-folder => { root.change-folder(); }
                     restore-defaults => { root.restore-defaults(); }
                 }
+                if root.view == 4: MatchesView {
+                    vertical-stretch: 1;
+                    current: root.match-now;
+                    days: root.match-days;
+                    summary: root.match-summary;
+                    clear-history => { root.clear-dialog-open = true; }
+                }
                 if root.view == 3: AboutView {
                     vertical-stretch: 1;
                     version: root.version;
@@ -727,6 +749,56 @@ export component AppWindow inherits Window {
                 clicked => {
                     root.reset-dialog-open = false;
                     root.confirm-reset-hosts();
+                }
+            }
+        }
+    }
+
+    // ── Clear match history dialog ─────────────────────
+    if root.clear-dialog-open: Dialog {
+        dismissed => { root.clear-dialog-open = false; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: Theme.bas;
+                Icon {
+                    source: Icons.trash;
+                    size: 16px;
+                    colorize: Theme.ba;
+                }
+            }
+            Text {
+                text: T.tx.clear-t;
+                font-size: 16px;
+                font-weight: 650;
+                color: Theme.tx;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+        }
+        Text {
+            text: T.tx.clear-d;
+            color: Theme.mu;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            alignment: end;
+            Button {
+                text: T.tx.cancel;
+                clicked => { root.clear-dialog-open = false; }
+            }
+            Button {
+                kind: ButtonKind.danger;
+                text: T.tx.clear-confirm;
+                clicked => {
+                    root.clear-dialog-open = false;
+                    root.clear-history();
                 }
             }
         }

@@ -42,16 +42,23 @@ pub fn parse_ipv4_udp(buf: &[u8]) -> Option<UdpPacket> {
     })
 }
 
-/// The game server a packet was exchanged with, if it is game traffic.
-pub fn game_server(p: &UdpPacket, local: &[Ipv4Addr]) -> Option<SocketAddrV4> {
-    let (remote, remote_port) = if local.contains(&p.src) {
-        (p.dst, p.dst_port)
+/// Which way a packet went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Sent,
+    Received,
+}
+
+/// The game server a packet was exchanged with, and which way it went, if it is game traffic.
+pub fn game_server(p: &UdpPacket, local: &[Ipv4Addr]) -> Option<(SocketAddrV4, Dir)> {
+    let (remote, remote_port, dir) = if local.contains(&p.src) {
+        (p.dst, p.dst_port, Dir::Sent)
     } else if local.contains(&p.dst) || GAME_PORTS.contains(&p.src_port) {
-        (p.src, p.src_port)
+        (p.src, p.src_port, Dir::Received)
     } else {
-        (p.dst, p.dst_port)
+        (p.dst, p.dst_port, Dir::Sent)
     };
-    (is_public(remote) && GAME_PORTS.contains(&remote_port)).then(|| SocketAddrV4::new(remote, remote_port))
+    (is_public(remote) && GAME_PORTS.contains(&remote_port)).then(|| (SocketAddrV4::new(remote, remote_port), dir))
 }
 
 /// True for globally routable unicast addresses.
@@ -88,9 +95,10 @@ mod tests {
     fn finds_the_server_in_both_directions() {
         let me = [Ipv4Addr::new(192, 168, 1, 20)];
         let out = parse_ipv4_udp(&packet([192, 168, 1, 20], [3, 120, 1, 2], 50000, 7779)).expect("udp");
-        assert_eq!(game_server(&out, &me), Some(SocketAddrV4::new(Ipv4Addr::new(3, 120, 1, 2), 7779)));
+        let server = SocketAddrV4::new(Ipv4Addr::new(3, 120, 1, 2), 7779);
+        assert_eq!(game_server(&out, &me), Some((server, Dir::Sent)));
         let back = parse_ipv4_udp(&packet([3, 120, 1, 2], [192, 168, 1, 20], 7779, 50000)).expect("udp");
-        assert_eq!(game_server(&back, &me), Some(SocketAddrV4::new(Ipv4Addr::new(3, 120, 1, 2), 7779)));
+        assert_eq!(game_server(&back, &me), Some((server, Dir::Received)));
     }
 
     #[test]

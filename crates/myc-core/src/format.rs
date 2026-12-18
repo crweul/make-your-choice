@@ -34,6 +34,47 @@ pub fn date(year: i32, month: u32, day: u32, tx: &Texts) -> String {
     tx.fill("date_fmt", &[("d", &day.to_string()), ("m", m), ("y", &year.to_string())])
 }
 
+/// A time of day in the language's style, e.g. "8:14 PM" or "20:14". The pattern (`clock_fmt`)
+/// uses `H`/`HH` for the 24-hour clock, `h` for the 12-hour clock, `mm` for minutes and `a` for
+/// AM or PM.
+pub fn clock(hour: u32, minute: u32, tx: &Texts) -> String {
+    let am_pm: Vec<&str> = tx.get("am_pm").split(',').collect();
+    let mut out = String::new();
+    let mut chars = tx.get("clock_fmt").chars().peekable();
+    while let Some(c) = chars.next() {
+        let twice = chars.next_if_eq(&c).is_some();
+        match c {
+            'H' if twice => out.push_str(&format!("{hour:02}")),
+            'H' => out.push_str(&hour.to_string()),
+            'h' => out.push_str(&(if hour.is_multiple_of(12) { 12 } else { hour % 12 }).to_string()),
+            'm' => out.push_str(&format!("{minute:02}")),
+            'a' => out.push_str(am_pm.get(usize::from(hour >= 12)).copied().unwrap_or("")),
+            c => {
+                out.push(c);
+                if twice {
+                    out.push(c);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A day heading in the match history: "Today", "Yesterday", "Tue, Dec 16", or the full date
+/// for another year. `weekday` counts from Monday (0).
+pub fn day(date: (i32, u32, u32), weekday: u32, days_ago: i64, this_year: i32, tx: &Texts) -> String {
+    match days_ago {
+        0 => tx.get("today").to_owned(),
+        1 => tx.get("yesterday").to_owned(),
+        _ if date.0 != this_year => self::date(date.0, date.1, date.2, tx),
+        _ => {
+            let pick = |key, i: u32| tx.get(key).split(',').nth(i as usize).unwrap_or("").to_owned();
+            let (w, m) = (pick("weekdays", weekday), pick("months", date.1.saturating_sub(1)));
+            tx.fill("day_fmt", &[("w", &w), ("d", &date.2.to_string()), ("m", &m)])
+        }
+    }
+}
+
 /// Parses `YYYY-MM-DD`.
 pub fn parse_ymd(s: &str) -> Option<(i32, u32, u32)> {
     let mut it = s.trim().splitn(3, '-');
@@ -72,6 +113,28 @@ mod tests {
         assert_eq!(date(2026, 12, 17, Texts::of(Lang::Ru)), "17 дек. 2026 г.");
         assert_eq!(parse_ymd("2026-12-17"), Some((2026, 12, 17)));
         assert_eq!(parse_ymd("2026-13-01"), None);
+    }
+
+    #[test]
+    fn clock_times_per_language() {
+        assert_eq!(clock(20, 14, Texts::of(Lang::En)), "8:14 PM");
+        assert_eq!(clock(0, 5, Texts::of(Lang::En)), "12:05 AM");
+        assert_eq!(clock(12, 0, Texts::of(Lang::En)), "12:00 PM");
+        assert_eq!(clock(20, 14, Texts::of(Lang::De)), "20:14");
+        assert_eq!(clock(8, 5, Texts::of(Lang::Ru)), "08:05");
+        assert_eq!(clock(20, 14, Texts::of(Lang::Es)), "8:14 p.m.");
+    }
+
+    #[test]
+    fn day_headings_per_language() {
+        let en = Texts::of(Lang::En);
+        assert_eq!(day((2026, 12, 18), 4, 0, 2026, en), "Today");
+        assert_eq!(day((2026, 12, 17), 3, 1, 2026, en), "Yesterday");
+        assert_eq!(day((2026, 12, 16), 2, 2, 2026, en), "Wed, Dec 16");
+        assert_eq!(day((2025, 12, 16), 1, 367, 2026, en), "Dec 16, 2025");
+        assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::De)), "Di., 15. Dez.");
+        assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::Fr)), "mar. 15 déc.");
+        assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::Ru)), "вт, 15 дек.");
     }
 
     #[test]

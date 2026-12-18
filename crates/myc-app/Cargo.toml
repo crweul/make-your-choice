@@ -29,6 +29,7 @@ serde.workspace = true
 serde_json.workspace = true
 image.workspace = true
 semver.workspace = true
+chrono.workspace = true
 slint = { workspace = true, features = [
     "std",
     "compat-1-2",

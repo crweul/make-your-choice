@@ -1,12 +1,13 @@
 //! Pushes the app state into the Slint components. Used by the app and by the screenshot tool.
 
+use chrono::{DateTime, TimeZone};
 use myc_core::game::Trailer;
 use myc_core::i18n::Texts;
 use myc_core::settings::{Accent, Theme as ThemeMode};
 use slint::{Model, ModelRc, VecModel};
 
 use crate::model::{BuildInfo, State, UpdatePhase};
-use crate::{AppTray, AppWindow, KeyValue, RegionGroup, T, Theme, TrayFlyout, accent, licenses, tx_from};
+use crate::{AppTray, AppWindow, KeyValue, MatchDay, RegionGroup, T, Theme, TrayFlyout, accent, licenses, tx_from};
 
 /// Whether a list model already shows exactly these rows (so it isn't rebuilt for nothing).
 fn same<T: Clone + PartialEq + 'static>(current: &ModelRc<T>, rows: &[T]) -> bool {
@@ -102,6 +103,27 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     if !same(&ui.get_build_rows(), &rows) {
         ui.set_build_rows(ModelRc::new(VecModel::from(rows)));
     }
+    matches(ui, s, &chrono::Local::now());
+}
+
+/// The Matches view, with times shown in `now`'s time zone.
+pub fn matches<Tz: TimeZone>(ui: &AppWindow, s: &State, now: &DateTime<Tz>) {
+    ui.set_match_now(s.match_now(now));
+    ui.set_match_summary(s.match_summary().into());
+    let days = s.match_days(now);
+    if !same_days(&ui.get_match_days(), &days) {
+        ui.set_match_days(ModelRc::new(VecModel::from(days)));
+    }
+}
+
+/// Whether the history already shows these days (rows compared one by one).
+fn same_days(current: &ModelRc<MatchDay>, days: &[MatchDay]) -> bool {
+    current.row_count() == days.len()
+        && days.iter().enumerate().all(|(i, d)| {
+            current.row_data(i).is_some_and(|c| {
+                c.title == d.title && c.rows.row_count() == d.rows.row_count() && c.rows.iter().eq(d.rows.iter())
+            })
+        })
 }
 
 pub fn flyout(f: &TrayFlyout, s: &State) {

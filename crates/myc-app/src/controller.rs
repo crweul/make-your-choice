@@ -9,13 +9,14 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use myc_core::aws::{self, Ranges};
 use myc_core::credits;
 use myc_core::dbq;
 use myc_core::game::{self, Trailer};
 use myc_core::i18n::Lang;
+use myc_core::matches::{Check, Connection, History, Record, Tracker};
 use myc_core::plan::{LastApply, Plan};
 use myc_core::regions::Catalog;
 use myc_core::settings::{Accent, Settings, Theme as ThemeMode, import_v2};
@@ -97,6 +98,10 @@ pub struct App {
     ranges: Option<Arc<Ranges>>,
     sniffer: Option<Sniffer>,
     sniff_ip: Option<Ipv4Addr>,
+    /// The game's connections to game servers, fed by the sniffer every second.
+    tracker: Tracker,
+    /// What was true when each connection first showed as the current match.
+    match_notes: HashMap<Ipv4Addr, MatchNote>,
     flyout_hidden_at: Option<Instant>,
     jobs: Jobs,
     /// Bumped on every change to the system, so older readings are dropped.
@@ -104,6 +109,18 @@ pub struct App {
     timers: Vec<Timer>,
     /// Makes this the one running copy; let go when a new version starts in its place.
     instance: Option<instance::Primary>,
+}
+
+/// A match as it started: its region and whether it was yours, plus latency samples.
+struct MatchNote {
+    region: Option<String>,
+    check: Check,
+    latency_sum: u64,
+    latency_samples: u32,
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Starts the window (or hands over to a running copy) and runs until Quit.
@@ -139,7 +156,8 @@ pub fn run(autostart: bool) -> Result<(), String> {
 
     let settings = load_settings();
     let sys_lang = sys_locale::get_locale().as_deref().and_then(Lang::from_locale);
-    let state = State::new(settings, sys_lang, appearance::read());
+    let mut state = State::new(settings, sys_lang, appearance::read());
+    state.history = History::load(&paths.match_history());
 
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
     let flyout = if cfg!(windows) { TrayFlyout::new().ok() } else { None };
@@ -161,6 +179,8 @@ pub fn run(autostart: bool) -> Result<(), String> {
         ranges: None,
         sniffer: None,
         sniff_ip: None,
+        tracker: Tracker::default(),
+        match_notes: HashMap::new(),
         flyout_hidden_at: None,
         jobs: Jobs::default(),
         change_gen: 0,
@@ -292,6 +312,9 @@ impl App {
         });
         ui.on_confirm_reset_hosts(|| {
             with_app(App::reset_hosts);
+        });
+        ui.on_clear_history(|| {
+            with_app(App::clear_history);
         });
         ui.on_open_url(|url| open_url(&url));
         ui.on_toggle_strict(|| {
@@ -556,21 +579,110 @@ impl App {
         }
     }
 
+    fn region_of(&self, ip: Ipv4Addr) -> Option<String> {
+        self.ranges.as_ref().and_then(|r| r.region_for(ip)).map(str::to_owned)
+    }
+
     fn sniff_tick(&mut self) {
-        let server = self.sniffer.as_ref().and_then(|s| s.current(Duration::from_secs(8)));
-        let current = server.map(|server| CurrentMatch {
-            server,
-            region: self.ranges.as_ref().and_then(|r| r.region_for(*server.ip())).map(str::to_owned),
+        let now = unix_now();
+        let traffic = self.sniffer.as_ref().map(Sniffer::take).unwrap_or_default();
+        let ended = self.tracker.tick(now, &traffic);
+        let current = self.tracker.current(now).map(|c| CurrentMatch {
+            server: c.server,
+            region: self.region_of(*c.server.ip()),
+            started: c.started,
         });
-        if current == self.state.current {
-            return;
+        let mut changed = false;
+        for c in ended {
+            changed |= self.connection_ended(c);
         }
-        let before = self.state.match_region();
-        log::info!("match: {:?}", current);
-        self.state.current = current;
-        if self.state.match_region() != before {
-            self.state.queue = None;
-            self.fetch_queue();
+        if current != self.state.current {
+            let before = self.state.match_region();
+            log::info!("match: {:?}", current);
+            self.state.current = current;
+            if self.state.match_region() != before {
+                self.state.queue = None;
+                self.fetch_queue();
+            }
+            changed = true;
+        }
+        if let Some(m) = &self.state.current {
+            // The region check is taken when the match first shows, from what was in effect
+            // then; applying other regions mid-match doesn't change where the game put you.
+            let ip = *m.server.ip();
+            if !self.match_notes.contains_key(&ip) {
+                let region = self.state.match_region();
+                let check = self.state.check(region.as_deref());
+                self.match_notes.insert(ip, MatchNote { region, check, latency_sum: 0, latency_samples: 0 });
+            }
+            if let Some(note) = self.match_notes.get_mut(&ip)
+                && let Some(ms) = note.region.as_ref().and_then(|r| self.state.latency.get(r))
+            {
+                note.latency_sum += u64::from(*ms);
+                note.latency_samples += 1;
+            }
+        }
+        if changed {
+            self.render();
+        } else if self.state.current.is_some() {
+            // The duration counts up.
+            view::matches(&self.ui, &self.state, &chrono::Local::now());
+        }
+    }
+
+    /// Logs how a connection went and adds it to the history if it was a match. True if added.
+    fn connection_ended(&mut self, c: Connection) -> bool {
+        let note = self.match_notes.remove(c.server.ip());
+        let verdict = if c.is_match() {
+            "match"
+        } else if c.connected() {
+            "left before the match"
+        } else {
+            "no answer"
+        };
+        log::info!(
+            "game server {}: {verdict}, {} s, {} packets sent, {} received; packets/s sent/received every 10 s: {}",
+            c.server,
+            c.secs(),
+            c.sent,
+            c.received,
+            c.profile()
+        );
+        if !c.is_match() {
+            return false;
+        }
+        let (region, check, ping) = match note {
+            Some(n) => {
+                let ping = (n.latency_samples > 0)
+                    .then(|| u32::try_from(n.latency_sum / u64::from(n.latency_samples)).unwrap_or(u32::MAX));
+                (n.region, n.check, ping)
+            }
+            None => {
+                let region = self.region_of(*c.server.ip());
+                let check = self.state.check(region.as_deref());
+                (region, check, None)
+            }
+        };
+        self.state.history.add(Record {
+            start: c.started,
+            secs: u32::try_from(c.secs()).unwrap_or(u32::MAX),
+            server: *c.server.ip(),
+            region,
+            ping,
+            check,
+        });
+        if let Err(e) = self.state.history.save(&paths().match_history()) {
+            log::warn!("couldn't save the match history: {e}");
+        }
+        true
+    }
+
+    fn clear_history(&mut self) {
+        self.state.history = History::default();
+        match std::fs::remove_file(paths().match_history()) {
+            Ok(()) => log::info!("match history cleared"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => log::warn!("couldn't delete the match history: {e}"),
         }
         self.render();
     }
@@ -1204,6 +1316,10 @@ impl App {
 
     /// Closes the app, installing nothing.
     fn exit(&mut self) {
+        // A match still going when the app closes (Windows shutting down, say) is kept.
+        for c in self.tracker.finish() {
+            self.connection_ended(c);
+        }
         self.save();
         self.timers.clear();
         self.sniffer = None;

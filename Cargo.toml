@@ -26,6 +26,7 @@ sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 socket2 = { version = "0.6", features = ["all"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
 slint = { version = "=1.19.1", default-features = false }
 slint-build = "=1.19.1"

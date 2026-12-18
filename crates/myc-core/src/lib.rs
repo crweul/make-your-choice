@@ -13,6 +13,7 @@ pub mod format;
 pub mod game;
 pub mod hosts;
 pub mod i18n;
+pub mod matches;
 pub mod net;
 pub mod plan;
 pub mod probe;

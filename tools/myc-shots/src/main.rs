@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use chrono::{DateTime, FixedOffset, TimeZone};
 use myc_app::model::{BuildInfo, CurrentMatch, FolderState, Msg, State, UpdatePhase};
 use myc_app::updater::{Failure, Staged};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
@@ -21,6 +22,7 @@ use myc_core::dbq::Queue;
 use myc_core::game::Trailer;
 use myc_core::hosts;
 use myc_core::i18n::Lang;
+use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
 use myc_core::settings::{Settings, Theme as ThemeMode};
@@ -31,6 +33,44 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
 
 const SCALE: f32 = 2.0;
+
+/// The previews' clock: Friday, Dec 18, 2026, 8:26 PM in UTC+1.
+fn shot_now() -> DateTime<FixedOffset> {
+    FixedOffset::east_opt(3600).and_then(|tz| tz.with_ymd_and_hms(2026, 12, 18, 20, 26, 0).single()).expect("time")
+}
+
+fn shot_unix(day: u32, hour: u32, minute: u32) -> u64 {
+    let t = shot_now().timezone().with_ymd_and_hms(2026, 12, day, hour, minute, 0).single().expect("time");
+    u64::try_from(t.timestamp()).expect("after 1970")
+}
+
+/// A few evenings of matches, like the mockup's.
+fn sample_history() -> History {
+    let mut h = History::default();
+    let rec = |(d, hh, mm), mins: u32, ip: [u8; 4], region: Option<&str>, ping: Option<u32>, check| Record {
+        start: shot_unix(d, hh, mm),
+        secs: mins * 60,
+        server: Ipv4Addr::from(ip),
+        region: region.map(str::to_owned),
+        ping,
+        check,
+    };
+    for r in [
+        rec((18, 19, 51), 17, [3, 120, 18, 4], Some("eu-central-1"), Some(29), Check::Yours),
+        rec((18, 19, 22), 22, [3, 120, 18, 9], Some("eu-central-1"), Some(31), Check::Yours),
+        rec((18, 18, 58), 9, [18, 130, 2, 7], Some("eu-west-2"), Some(14), Check::Yours),
+        rec((17, 23, 40), 14, [3, 80, 1, 1], Some("us-east-1"), Some(88), Check::NotYours),
+        rec((17, 23, 2), 31, [3, 120, 18, 4], Some("eu-central-1"), Some(30), Check::Yours),
+        rec((17, 22, 31), 12, [52, 16, 0, 3], Some("eu-west-1"), Some(24), Check::LockOff),
+        rec((16, 21, 15), 18, [54, 115, 203, 219], None, None, Check::Unknown),
+        rec((16, 20, 47), 26, [3, 120, 18, 4], Some("eu-central-1"), Some(32), Check::Yours),
+        rec((15, 22, 10), 19, [3, 120, 18, 4], Some("eu-central-1"), Some(30), Check::Yours),
+        rec((15, 21, 44), 21, [18, 130, 2, 7], Some("eu-west-2"), Some(15), Check::Yours),
+    ] {
+        h.add(r);
+    }
+    h
+}
 
 struct Headless {
     windows: RefCell<Vec<Rc<MinimalSoftwareWindow>>>,
@@ -141,7 +181,9 @@ fn sample_state(lang: Option<Lang>, dark: bool) -> State {
     s.current = Some(CurrentMatch {
         server: SocketAddrV4::new(Ipv4Addr::new(3, 120, 18, 4), 7779),
         region: Some("eu-central-1".into()),
+        started: shot_unix(18, 20, 14),
     });
+    s.history = sample_history();
     s.queue = Some(("eu-central-1".into(), Queue { killer_secs: 624, survivor_secs: 12 }));
     s.install = Some(PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Dead by Daylight"));
     s.folder = FolderState::Auto;
@@ -192,6 +234,7 @@ fn fill(ui: &AppWindow, s: &State) {
     ui.set_groups(view::groups(s));
     let build = BuildInfo { git: "abc1234", date: "2026-12-18", platform: "Windows 11 (x64)".into() };
     view::window(ui, s, &build);
+    view::matches(ui, s, &shot_now());
 }
 
 fn main() {
@@ -226,6 +269,7 @@ fn main() {
         edited.current = Some(CurrentMatch {
             server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
             region: Some("us-east-1".into()),
+            started: shot_unix(18, 20, 14),
         });
         edited.servers_note = None;
         fill(&ui, &edited);
@@ -269,6 +313,54 @@ fn main() {
             ui.set_view(3);
             snapshot(&window, &out.join(format!("update-failed-about-{}-{mode}.png", lang.code())));
         }
+        // Matches: in a match, outside your regions, between matches, selection off, first start.
+        ui.set_view(4);
+        let matches = {
+            let in_match = sample_state(None, dark);
+            let mut outside = sample_state(None, dark);
+            outside.current = Some(CurrentMatch {
+                server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
+                region: Some("us-east-1".into()),
+                started: shot_unix(18, 20, 23),
+            });
+            let mut between = sample_state(None, dark);
+            between.current = None;
+            between.history.add(Record {
+                start: shot_unix(18, 20, 14),
+                secs: 24 * 60,
+                server: Ipv4Addr::new(3, 120, 18, 4),
+                region: Some("eu-central-1".into()),
+                ping: Some(31),
+                check: Check::Yours,
+            });
+            let mut off = sample_state(None, dark);
+            off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
+            off.settings.last_apply = None;
+            off.current = Some(CurrentMatch {
+                server: SocketAddrV4::new(Ipv4Addr::new(52, 16, 0, 3), 7781),
+                region: Some("eu-west-1".into()),
+                started: shot_unix(18, 20, 20),
+            });
+            let mut empty = sample_state(None, dark);
+            empty.current = None;
+            empty.history = History::default();
+            [
+                ("in-match", in_match),
+                ("outside", outside),
+                ("between", between),
+                ("selection-off", off),
+                ("empty", empty),
+            ]
+        };
+        for (name, s) in &matches {
+            fill(&ui, s);
+            snapshot(&window, &out.join(format!("matches-{name}-{mode}.png")));
+        }
+        fill(&ui, &sample_state(None, dark));
+        ui.set_clear_dialog_open(true);
+        snapshot(&window, &out.join(format!("matches-clear-dialog-{mode}.png")));
+        ui.set_clear_dialog_open(false);
+
         fill(&ui, &sample_state(None, dark));
         ui.set_view(1);
         ui.set_reset_dialog_open(true);
@@ -291,13 +383,15 @@ fn main() {
         }
 
         // Long-text check in other languages.
-        for lang in [Lang::De, Lang::Fr, Lang::Ru] {
+        for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru] {
             let s = sample_state(Some(lang), dark);
             fill(&ui, &s);
             for (i, name) in names.iter().enumerate() {
                 ui.set_view(i as i32);
                 snapshot(&window, &out.join(format!("{name}-{}-{mode}.png", lang.code())));
             }
+            ui.set_view(4);
+            snapshot(&window, &out.join(format!("matches-{}-{mode}.png", lang.code())));
             // The longest header pill: disabled and not in a match.
             let mut off = sample_state(Some(lang), dark);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
@@ -308,8 +402,11 @@ fn main() {
             snapshot(&window, &out.join(format!("servers-off-{}-{mode}.png", lang.code())));
             // A match on an address Amazon doesn't tie to a region.
             let mut global = sample_state(Some(lang), dark);
-            global.current =
-                Some(CurrentMatch { server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786), region: None });
+            global.current = Some(CurrentMatch {
+                server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786),
+                region: None,
+                started: shot_unix(18, 20, 14),
+            });
             fill(&ui, &global);
             ui.set_popover_open(true);
             snapshot(&window, &out.join(format!("unknown-region-{}-{mode}.png", lang.code())));

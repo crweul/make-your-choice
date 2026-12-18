@@ -6,11 +6,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddrV4;
 use std::path::PathBuf;
 
+use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use myc_core::credits::{self, Person as GhPerson};
 use myc_core::dbq::Queue;
 use myc_core::format;
 use myc_core::game::Trailer;
 use myc_core::i18n::{Lang, Texts};
+use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{self, Firewall, Health, Observed, Status};
 use myc_core::regions::{Catalog, Group};
 use myc_core::settings::{Accent, Settings, Theme as ThemeMode};
@@ -19,7 +21,9 @@ use myc_platform::appearance::Appearance;
 use slint::SharedString;
 
 use crate::updater::{Failure, Staged};
-use crate::{KeyValue, MatchKind, Note, Person, RegionRow, StatusInfo, StatusKind, UpdateInfo};
+use crate::{
+    KeyValue, MatchDay, MatchKind, MatchNow, MatchRow, Note, Person, RegionRow, StatusInfo, StatusKind, UpdateInfo,
+};
 
 /// A message shown in the window, kept as a text key so it follows language changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +83,8 @@ pub struct CurrentMatch {
     pub server: SocketAddrV4,
     /// The AWS region of the server, when its address is in the AWS ranges.
     pub region: Option<String>,
+    /// Unix seconds when the game joined the match's lobby.
+    pub started: u64,
 }
 
 pub struct State {
@@ -114,6 +120,8 @@ pub struct State {
     pub update_note: Option<Msg>,
     pub credits: BTreeMap<u64, GhPerson>,
     pub avatars: HashMap<u64, slint::Image>,
+    /// Matches played earlier, newest first.
+    pub history: History,
 }
 
 impl State {
@@ -147,6 +155,7 @@ impl State {
             update_note: None,
             credits: BTreeMap::new(),
             avatars: HashMap::new(),
+            history: History::default(),
         }
     }
 
@@ -239,6 +248,102 @@ impl State {
             (Health::Active, Some(allowed)) if allowed.len() == 1 => allowed.iter().next().cloned(),
             _ => None,
         }
+    }
+
+    /// Whether a match on `region` is in your regions, judged by what is in effect now.
+    pub fn check(&self, region: Option<&str>) -> Check {
+        let status = self.status();
+        match (&status.allowed, region) {
+            (None, _) => Check::LockOff,
+            (Some(_), None) => Check::Unknown,
+            (Some(allowed), Some(code)) if allowed.contains(code) => Check::Yours,
+            (Some(_), Some(_)) => Check::NotYours,
+        }
+    }
+
+    /// The current match at the top of Matches.
+    pub fn match_now<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> MatchNow {
+        let Some(m) = &self.current else { return MatchNow::default() };
+        let tx = self.tx();
+        let region = self.match_region();
+        let check = self.check(region.as_deref());
+        let latency = region.as_deref().and_then(|c| self.latency.get(c)).copied();
+        let started = local(now, m.started).map(|t| format::clock(t.hour(), t.minute(), tx)).unwrap_or_default();
+        let secs = u64::try_from(now.timestamp()).unwrap_or(0).saturating_sub(m.started);
+        MatchNow {
+            active: true,
+            city: self.city_or_unknown(region.as_deref()).into(),
+            code: region.clone().unwrap_or_else(|| m.server.ip().to_string()).into(),
+            check: check_index(check),
+            check_text: tx
+                .get(match check {
+                    Check::Yours => "in_yours",
+                    Check::NotYours => "not_yours_short",
+                    Check::LockOff => "sel_is_off",
+                    Check::Unknown => "unknown_region",
+                })
+                .into(),
+            started: tx.fill("started", &[("t", &started)]).into(),
+            latency: latency.map(|ms| format::latency(ms, tx)).unwrap_or_else(|| "–".into()).into(),
+            lat_level: latency.map(format::latency_level).unwrap_or(3),
+            duration: format::duration(u32::try_from(secs).unwrap_or(u32::MAX), tx).into(),
+        }
+    }
+
+    /// The match history, one entry per day, newest first.
+    pub fn match_days<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> Vec<MatchDay> {
+        let tx = self.tx();
+        let today = now.date_naive();
+        let mut days: Vec<(chrono::NaiveDate, Vec<MatchRow>)> = Vec::new();
+        for r in &self.history.matches {
+            let Some(t) = local(now, r.start) else { continue };
+            let row = self.match_row(r, t.hour(), t.minute());
+            match days.last_mut() {
+                Some((day, rows)) if *day == t.date_naive() => rows.push(row),
+                _ => days.push((t.date_naive(), vec![row])),
+            }
+        }
+        days.into_iter()
+            .map(|(day, rows)| {
+                let ymd = (day.year(), day.month(), day.day());
+                let ago = (today - day).num_days();
+                let title = format::day(ymd, day.weekday().num_days_from_monday(), ago, today.year(), tx);
+                MatchDay { title: title.into(), rows: slint::ModelRc::new(slint::VecModel::from(rows)) }
+            })
+            .collect()
+    }
+
+    fn match_row(&self, r: &Record, hour: u32, minute: u32) -> MatchRow {
+        let tx = self.tx();
+        let (note, label) = match r.check {
+            Check::Yours => ("", "in_yours"),
+            Check::NotYours => ("not_yours_short", "not_yours_short"),
+            Check::LockOff => ("sel_was_off", "sel_was_off"),
+            Check::Unknown => ("", "unknown_region"),
+        };
+        MatchRow {
+            time: format::clock(hour, minute, tx).into(),
+            city: self.city_or_unknown(r.region.as_deref()).into(),
+            code: r.region.clone().unwrap_or_else(|| r.server.to_string()).into(),
+            note: if note.is_empty() { "".into() } else { tx.get(note).into() },
+            check: check_index(r.check),
+            check_text: tx.get(label).into(),
+            latency: r.ping.map(|ms| format::latency(ms, tx)).unwrap_or_else(|| "–".into()).into(),
+            lat_level: r.ping.map(format::latency_level).unwrap_or(3),
+            duration: format::duration(r.secs, tx).into(),
+        }
+    }
+
+    /// "47 of the last 50 in your regions"; empty when no match was judged by your regions.
+    pub fn match_summary(&self) -> String {
+        match self.history.summary() {
+            (_, 0) => String::new(),
+            (yours, all) => self.tx().fill("history_sum", &[("n", &yours.to_string()), ("m", &all.to_string())]),
+        }
+    }
+
+    fn city_or_unknown(&self, region: Option<&str>) -> String {
+        region.map(|c| self.city(c)).unwrap_or_else(|| self.tx().get("unknown_region").to_owned())
     }
 
     pub fn status_info(&self) -> StatusInfo {
@@ -534,6 +639,21 @@ impl State {
     }
 }
 
+/// Unix seconds as a time in `now`'s time zone.
+fn local<Tz: TimeZone>(now: &DateTime<Tz>, unix: u64) -> Option<DateTime<Tz>> {
+    now.timezone().timestamp_opt(i64::try_from(unix).ok()?, 0).earliest()
+}
+
+/// The UI's number for a region check: 0 yours, 1 not yours, 2 selection off, 3 unknown.
+fn check_index(check: Check) -> i32 {
+    match check {
+        Check::Yours => 0,
+        Check::NotYours => 1,
+        Check::LockOff => 2,
+        Check::Unknown => 3,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BuildInfo {
     pub git: &'static str,
@@ -614,7 +734,11 @@ mod tests {
 
     #[test]
     fn a_server_without_a_region_never_shows_its_address() {
-        let global = CurrentMatch { server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786), region: None };
+        let global = CurrentMatch {
+            server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786),
+            region: None,
+            started: 0,
+        };
         // Locked to one region: the game can't be anywhere else.
         let mut s = state_with(&["eu-central-1"], Some((&["eu-central-1"], true)));
         s.current = Some(global.clone());
@@ -635,6 +759,7 @@ mod tests {
         s.current = Some(CurrentMatch {
             server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 0, 1), 7777),
             region: Some("us-east-1".into()),
+            started: 0,
         });
         s.latency.insert("us-east-1".into(), 97);
         let info = s.status_info();
@@ -651,6 +776,7 @@ mod tests {
         s.current = Some(CurrentMatch {
             server: SocketAddrV4::new(Ipv4Addr::new(3, 120, 0, 1), 7777),
             region: Some("eu-central-1".into()),
+            started: 0,
         });
         s.queue = Some(("eu-central-1".into(), Queue { killer_secs: 624, survivor_secs: 12 }));
         let groups = s.groups();
@@ -725,5 +851,82 @@ mod tests {
         assert_eq!(s.update_info().state, 5);
         assert_eq!(s.tray_update_label(), "Update to 3.1");
         assert_eq!(with_update(UpdatePhase::Idle).update_info().state, 0);
+    }
+
+    #[test]
+    fn region_checks() {
+        let s = state_with(&["eu-central-1"], Some((&["eu-central-1"], true)));
+        assert_eq!(s.check(Some("eu-central-1")), Check::Yours);
+        assert_eq!(s.check(Some("us-east-1")), Check::NotYours);
+        assert_eq!(s.check(None), Check::Unknown);
+        let off = state_with(&["eu-central-1"], None);
+        assert_eq!(off.check(Some("us-east-1")), Check::LockOff);
+        assert_eq!(off.check(None), Check::LockOff);
+    }
+
+    #[test]
+    fn matches_view_groups_history_by_day() {
+        use chrono::Utc;
+        use slint::Model;
+        let now = Utc.with_ymd_and_hms(2026, 12, 18, 20, 30, 0).single().expect("time");
+        let at = |d, h, m| Utc.with_ymd_and_hms(2026, 12, d, h, m, 0).single().expect("time").timestamp() as u64;
+        let mut s = state_with(&["eu-central-1"], Some((&["eu-central-1"], true)));
+        let rec = |start, region: Option<&str>, check| Record {
+            start,
+            secs: 1020,
+            server: Ipv4Addr::new(54, 115, 203, 219),
+            region: region.map(str::to_owned),
+            ping: region.map(|_| 31),
+            check,
+        };
+        s.history.add(rec(at(18, 19, 51), Some("eu-central-1"), Check::Yours));
+        s.history.add(rec(at(18, 18, 58), Some("eu-central-1"), Check::Yours));
+        s.history.add(rec(at(17, 23, 40), Some("us-east-1"), Check::NotYours));
+        s.history.add(rec(at(16, 21, 15), None, Check::Unknown));
+        s.history.add(rec(at(16, 20, 47), Some("eu-west-1"), Check::LockOff));
+
+        let days = s.match_days(&now);
+        let titles: Vec<String> = days.iter().map(|d| d.title.to_string()).collect();
+        assert_eq!(titles, ["Today", "Yesterday", "Wed, Dec 16"]);
+        let rows = |i: usize| days[i].rows.iter().collect::<Vec<MatchRow>>();
+        assert_eq!(rows(0).len(), 2);
+        assert_eq!(rows(0)[0].time, "7:51 PM");
+        assert_eq!(rows(0)[0].city, "Frankfurt am Main");
+        assert_eq!(rows(0)[0].latency, "31 ms");
+        assert_eq!(rows(0)[0].duration, "17 min");
+        assert_eq!(rows(1)[0].note, "Not one of your regions");
+        assert_eq!(rows(1)[0].check, 1);
+        let unknown = &rows(2)[0];
+        assert_eq!(
+            (unknown.city.as_str(), unknown.code.as_str(), unknown.latency.as_str()),
+            ("Unknown region", "54.115.203.219", "–")
+        );
+        assert_eq!(rows(2)[1].note, "Region selection was off");
+        assert_eq!(s.match_summary(), "2 of the last 3 in your regions");
+
+        s.history = History::default();
+        assert!(s.match_days(&now).is_empty());
+        assert_eq!(s.match_summary(), "");
+    }
+
+    #[test]
+    fn the_current_match_card() {
+        use chrono::Utc;
+        let now = Utc.with_ymd_and_hms(2026, 12, 18, 20, 26, 0).single().expect("time");
+        let mut s = state_with(&["eu-central-1"], Some((&["eu-central-1"], true)));
+        assert!(!s.match_now(&now).active);
+        s.current = Some(CurrentMatch {
+            server: SocketAddrV4::new(Ipv4Addr::new(3, 120, 0, 1), 7777),
+            region: Some("eu-central-1".into()),
+            started: (now.timestamp() - 12 * 60) as u64,
+        });
+        s.latency.insert("eu-central-1".into(), 31);
+        let m = s.match_now(&now);
+        assert!(m.active);
+        assert_eq!((m.city.as_str(), m.code.as_str()), ("Frankfurt am Main", "eu-central-1"));
+        assert_eq!((m.check, m.check_text.as_str()), (0, "In your regions"));
+        assert_eq!(m.started, "Started 8:14 PM");
+        assert_eq!((m.latency.as_str(), m.lat_level), ("31 ms", 0));
+        assert_eq!(m.duration, "12 min");
     }
 }

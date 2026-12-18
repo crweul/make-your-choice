@@ -2711,6 +2711,7 @@ dependencies = [
 name = "myc-app"
 version = "3.0.0"
 dependencies = [
+ "chrono",
  "embed-resource",
  "image",
  "log",
@@ -2762,6 +2763,7 @@ dependencies = [
 name = "myc-shots"
 version = "3.0.0"
 dependencies = [
+ "chrono",
  "image",
  "myc-app",
  "myc-core",
