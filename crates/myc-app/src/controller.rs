@@ -166,6 +166,7 @@ pub fn run(autostart: bool) -> Result<(), String> {
         splash: state.settings.splash.clone(),
         splash_written: state.settings.splash_written.clone(),
         skip_trailer: state.settings.skip_trailer,
+        takeover: state.settings.takeover,
     };
     let game_files = GameFiles::start(&paths.splash_library(), &paths.splash_presets(), choices, |report| {
         post(move |a| a.game_files_report(report))
@@ -1045,9 +1046,12 @@ impl App {
     /// splash screens to pick from, and a note when something happened.
     fn game_files_report(&mut self, r: Report) {
         let s = &mut self.state.settings;
-        let choices = (r.choices.splash, r.choices.splash_written, r.choices.skip_trailer);
-        if (&s.splash, &s.splash_written, &s.skip_trailer) != (&choices.0, &choices.1, &choices.2) {
-            (s.splash, s.splash_written, s.skip_trailer) = choices;
+        let c = r.choices;
+        if (&s.splash, &s.splash_written, s.skip_trailer, s.takeover)
+            != (&c.splash, &c.splash_written, c.skip_trailer, c.takeover)
+        {
+            (s.splash, s.splash_written, s.skip_trailer, s.takeover) =
+                (c.splash, c.splash_written, c.skip_trailer, c.takeover);
             self.save();
         }
         self.state.trailer = r.trailer;

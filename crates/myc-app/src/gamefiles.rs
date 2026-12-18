@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use myc_core::game::{self, SplashFile, Trailer};
+use myc_core::game::{self, Legacy, SplashFile, Trailer};
 use myc_core::settings::GAME_SPLASH;
 use myc_core::splashes::{Library, Presets, Source};
 
@@ -24,7 +24,12 @@ pub struct Choices {
     pub splash: Option<String>,
     pub splash_written: Option<String>,
     pub skip_trailer: Option<bool>,
+    /// See `Settings::takeover`.
+    pub takeover: u32,
 }
+
+/// The takeover of choices made with an older version of the app that this one does.
+const TAKEOVER: u32 = 2;
 
 /// Where an image in the library comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,25 +269,13 @@ impl Worker {
     /// after a game update.
     fn check(&mut self) -> Option<Event> {
         let root = self.root.clone()?;
-        let c = &mut self.choices;
-        if c.skip_trailer.is_none() {
-            c.skip_trailer = Some(game::trailer_state(&root) == Trailer::Skipped);
-        }
-        if c.splash.is_none() {
-            // Chosen with an older version: the image in place becomes one of yours.
-            let current = game::splash_is_custom(&root).then(|| std::fs::read(game::splash_path(&root)).ok()).flatten();
-            c.splash = Some(GAME_SPLASH.into());
-            if let Some(bytes) = current
-                && let Ok((id, _)) = self.lib.add(&bytes, Source::Yours, now())
-            {
-                c.splash_written = Some(id.clone());
-                c.splash = Some(id);
+        self.take_over(&root);
+        let ours = self.choices.splash_written.clone();
+        if let Some(art) = game::game_splash(&root, ours.as_deref()) {
+            let date = game::game_splash_date(&root, ours.as_deref()).unwrap_or_else(now);
+            if let Ok((id, true)) = self.lib.add(&art, Source::Game, date) {
+                log::info!("game files: kept a copy of the game's splash screen ({id})");
             }
-        }
-        if let Some(art) = game::game_splash(&root, self.choices.splash_written.as_deref())
-            && let Ok((id, true)) = self.lib.add(&art, Source::Game, now())
-        {
-            log::info!("game files: kept a copy of the game's splash screen ({id})");
         }
 
         let trailer_reset = self.choices.skip_trailer == Some(true) && game::trailer_state(&root) == Trailer::Plays;
@@ -319,6 +312,51 @@ impl Worker {
         }
         log::info!("game files: a game update reset them; put back splash={} trailer={}", put_back.0, put_back.1);
         (put_back.0 || put_back.1).then_some(Event::PutBack { splash: put_back.0, trailer: put_back.1 })
+    }
+
+    /// Takes over the choices made with an older version of the app, once.
+    fn take_over(&mut self, root: &Path) {
+        let c = &mut self.choices;
+        if c.skip_trailer.is_none() {
+            c.skip_trailer = Some(game::trailer_was_skipped(root));
+        }
+        if c.takeover < TAKEOVER
+            && let Some(id) = c.splash.clone()
+            && c.splash_written.as_ref() == Some(&id)
+            && self.lib.get(&id).is_some_and(|e| e.source == Source::Yours)
+            && std::fs::read(game::splash_path(root)).is_ok_and(|b| game::image_id(&b) == id)
+            && game::written_with_game(root, &game::splash_path(root))
+        {
+            // The first takeover took a game update's splash screen for yours. Look again.
+            log::info!("game files: {id} is the game's splash screen, not yours");
+            if let Err(e) = self.lib.remove(&id) {
+                log::warn!("game files: remove {id}: {e}");
+            }
+            (c.splash, c.splash_written) = (None, None);
+        }
+        if c.splash.is_none() {
+            c.splash = Some(GAME_SPLASH.into());
+            match game::legacy_splash(root) {
+                Legacy::None => {}
+                // The image in place becomes one of yours.
+                Legacy::Custom(bytes) => {
+                    if let Ok((id, _)) = self.lib.add(&bytes, Source::Yours, now()) {
+                        (c.splash, c.splash_written) = (Some(id.clone()), Some(id));
+                    }
+                }
+                // A game update replaced it: the update's art is the game's own, and the older
+                // art in the backup is kept with the official ones.
+                Legacy::Replaced(before) => {
+                    let date = game::game_splash_date(root, None).unwrap_or_else(now);
+                    let _ = self.lib.add(&before, Source::Game, date);
+                    if let Err(e) = game::drop_splash_backup(root) {
+                        log::warn!("game files: remove the old splash backup: {e}");
+                    }
+                }
+            }
+            log::info!("game files: took over splash={:?} trailer={:?}", c.splash, c.skip_trailer);
+        }
+        c.takeover = TAKEOVER;
     }
 
     fn pick(&mut self, id: &str) -> Option<Event> {
@@ -394,6 +432,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::sync::{Arc, Mutex};
+    use std::time::UNIX_EPOCH;
 
     fn png(color: u8) -> Vec<u8> {
         let mut out = Vec::new();
@@ -482,7 +521,9 @@ mod tests {
         fake_install(&root);
         game::set_trailer_skipped(&root, true).expect("skip");
         fs::rename(game::splash_path(&root), game::splash_path(&root).with_extension("png.bak")).expect("bak");
+        // An older version copied the image with its own date.
         fs::write(game::splash_path(&root), png(4)).expect("custom");
+        dated(&game::splash_path(&root), UPDATE - 400 * DAY);
 
         let (mut w, _) = worker(&dir, Choices::default());
         assert_eq!(w.check(), None);
@@ -493,6 +534,93 @@ mod tests {
         assert_eq!(w.choices.splash_written, Some(id));
         // The original is still the game's own art.
         assert_eq!(game::game_splash(&root, w.choices.splash_written.as_deref()), Some(png(1)));
+        assert_eq!(w.choices.takeover, TAKEOVER);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    const UPDATE: u64 = 1_796_000_000;
+    const DAY: u64 = 86_400;
+
+    fn dated(path: &Path, secs: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).expect("open");
+        file.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(secs)).expect("date");
+    }
+
+    /// An older version set a custom splash (the game's art from 120 days before in the backup),
+    /// then a game update wrote its new art along with three other files.
+    fn updated_over_an_old_choice(root: &Path) {
+        fake_install(root);
+        let bak = game::splash_path(root).with_extension("png.bak");
+        fs::rename(game::splash_path(root), &bak).expect("bak");
+        dated(&bak, UPDATE - 120 * DAY);
+        for name in ["a.pak", "b.pak", "c.ucas"] {
+            let file = root.join("DeadByDaylight").join(name);
+            fs::write(&file, b"data").expect("pak");
+            dated(&file, UPDATE);
+        }
+        fs::write(game::splash_path(root), png(5)).expect("update");
+        dated(&game::splash_path(root), UPDATE + 1);
+    }
+
+    fn kinds_and_dates(reports: &Arc<Mutex<Vec<Report>>>) -> Vec<(Kind, u64)> {
+        let tiles = reports.lock().expect("lock").last().and_then(|r| r.tiles.clone()).expect("tiles");
+        tiles.iter().map(|t| (t.kind, t.added)).collect()
+    }
+
+    #[test]
+    fn a_game_update_since_an_older_versions_choice_is_the_games_own() {
+        let dir = std::env::temp_dir().join(format!("myc-gamefiles-replaced-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("game");
+        updated_over_an_old_choice(&root);
+
+        let (mut w, reports) = worker(&dir, Choices::default());
+        assert_eq!(w.check(), None);
+        assert_eq!(w.choices.splash.as_deref(), Some(GAME_SPLASH));
+        assert_eq!(w.choices.splash_written, None);
+        assert!(!game::splash_is_custom(&root), "the stale backup is gone");
+        assert_eq!(fs::read(game::splash_path(&root)).expect("splash"), png(5));
+        w.send(None, true);
+        // Default: the update's art; Official: the older art, dated when the game installed it.
+        assert_eq!(kinds_and_dates(&reports), [(Kind::GameNow, 0), (Kind::GameEarlier, UPDATE - 120 * DAY)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_first_takeovers_mistake_is_undone() {
+        let dir = std::env::temp_dir().join(format!("myc-gamefiles-repair-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("game");
+        updated_over_an_old_choice(&root);
+        // What the first takeover did: the update's art as one of yours, the old art as the game's.
+        let mut lib = Library::load(&dir.join("library"));
+        let (mistaken, _) = lib.add(&png(5), Source::Yours, UPDATE + 24 * DAY).expect("add");
+        lib.add(&png(1), Source::Game, UPDATE + 24 * DAY).expect("add");
+        let choices = Choices {
+            splash: Some(mistaken.clone()),
+            splash_written: Some(mistaken.clone()),
+            skip_trailer: Some(false),
+            takeover: 0,
+        };
+
+        let (mut w, reports) = worker(&dir, choices);
+        assert_eq!(w.check(), None);
+        assert_eq!(w.choices.splash.as_deref(), Some(GAME_SPLASH));
+        assert_eq!(w.lib.get(&mistaken).map(|e| e.source), Some(Source::Game), "the game's art, not yours");
+        assert!(!game::splash_is_custom(&root));
+        assert_eq!(w.choices.takeover, TAKEOVER);
+        w.send(None, true);
+        // The older art's date moves back to when the game installed it.
+        assert_eq!(kinds_and_dates(&reports), [(Kind::GameNow, 0), (Kind::GameEarlier, UPDATE - 120 * DAY)]);
+
+        // A choice made in this version stays, whatever the dates say.
+        let (mut w, _) = worker(
+            &dir,
+            Choices { splash: Some(mistaken.clone()), splash_written: Some(mistaken), skip_trailer: None, takeover: 2 },
+        );
+        w.lib.add(&png(5), Source::Yours, 3).expect("add");
+        assert_eq!(w.check(), None);
+        assert_ne!(w.choices.splash.as_deref(), Some(GAME_SPLASH));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -69,15 +69,20 @@ impl Library {
         fs::read(self.path(id))
     }
 
-    /// Adds an image unless it's already there. Returns its id and whether it was new.
-    pub fn add(&mut self, png: &[u8], source: Source, now: u64) -> io::Result<(String, bool)> {
+    /// Adds an image unless it's already there. Returns its id and whether it was new. For an
+    /// image that's there, an earlier `added` replaces the one kept.
+    pub fn add(&mut self, png: &[u8], source: Source, added: u64) -> io::Result<(String, bool)> {
         let id = image_id(png);
-        if self.get(&id).is_some() {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
+            if added < e.added {
+                e.added = added;
+                self.save()?;
+            }
             return Ok((id, false));
         }
         fs::create_dir_all(&self.dir)?;
         fs::write(self.path(&id), png)?;
-        self.entries.push(Entry { id: id.clone(), source, added: now });
+        self.entries.push(Entry { id: id.clone(), source, added });
         self.save()?;
         Ok((id, true))
     }

@@ -54,6 +54,9 @@ pub struct Settings {
     /// Skip the launch trailer. `None` until the app has seen the game folder. Put back
     /// whenever a game update brings the trailer back.
     pub skip_trailer: Option<bool>,
+    /// The version of the takeover of choices made with an older app that has run. Version 1
+    /// mistook a game update's splash screen for yours; 2 looks at when the file was written.
+    pub takeover: u32,
 }
 
 /// `Settings::splash` for the game's own splash screen.
@@ -75,6 +78,7 @@ impl Default for Settings {
             splash: None,
             splash_written: None,
             skip_trailer: None,
+            takeover: 0,
         }
     }
 }
@@ -90,6 +94,7 @@ impl Settings {
             splash: old.splash,
             splash_written: old.splash_written,
             skip_trailer: old.skip_trailer,
+            takeover: old.takeover,
             ..Settings::default()
         };
     }
