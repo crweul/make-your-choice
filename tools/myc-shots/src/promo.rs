@@ -158,13 +158,14 @@ slint::slint! {
                 background: @radial-gradient(circle, #7a60a140 0%, #7a60a117 40%, #7a60a100 70%);
             }
 
-            // The name, what it does, what it has, and where to get it, from the window's top edge
-            // to its bottom edge. The title moves up by its line's space above the capitals.
+            // The name, what it does, what it has, and where to get it, as far from the top and
+            // bottom edges as from the left one. The title moves up by its line's space above the
+            // capitals.
             VerticalLayout {
                 x: 52px;
-                y: app-card.y - 16px;
+                y: 34px;
                 width: app-card.x - self.x - 20px;
-                height: app-card.height + 16px;
+                height: parent.height - self.y - 52px;
                 alignment: space-between;
                 VerticalLayout {
                     spacing: 18px;
