@@ -106,7 +106,7 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     matches(ui, s, &chrono::Local::now());
 }
 
-/// The splash screen row on Misc and the library.
+/// The Splash screens view.
 pub fn splash(ui: &AppWindow, s: &State) {
     let v = s.splash_view();
     if !same(&ui.get_splash_tiles(), &v.tiles) {
@@ -116,7 +116,6 @@ pub fn splash(ui: &AppWindow, s: &State) {
         ui.set_splash_counts(ModelRc::new(VecModel::from(v.counts.to_vec())));
     }
     ui.set_splash_tab(v.tab);
-    ui.set_splash_preview(v.preview);
 }
 
 /// The Matches view, with times shown in `now`'s time zone.

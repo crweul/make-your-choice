@@ -5,13 +5,10 @@ import { Note } from "../structs.slint";
 import { Icon, Button, ButtonKind, Card, Switch, SettingRow, SectionTitle, ScrollArea } from "../widgets.slint";
 
 export component MiscView inherits ScrollArea {
-    // A preview of the splash screen in place.
-    in property <image> splash-preview;
     in property <bool> trailer-skipped;
     in property <bool> has-folder;
     in property <Note> game-note;
     in property <Note> hosts-note;
-    callback open-library();
     callback toggle-trailer();
     callback open-hosts-folder();
     callback reset-hosts();
@@ -33,36 +30,6 @@ export component MiscView inherits ScrollArea {
             Card {
                 VerticalLayout {
                     SettingRow {
-                        title: T.tx.splash-t;
-                        desc: T.tx.splash-d;
-                        if root.splash-preview.width > 0: Rectangle {
-                            width: 64px;
-                            height: 36px;
-                            border-radius: Theme.r-small;
-                            background: Theme.sf2;
-                            clip: true;
-                            Image {
-                                width: parent.width;
-                                height: parent.height;
-                                source: root.splash-preview;
-                                image-fit: cover;
-                            }
-                            Rectangle {
-                                border-radius: Theme.r-small;
-                                border-width: 1px;
-                                border-color: Theme.bd;
-                            }
-                        }
-                        Button {
-                            height: 32px;
-                            pad: 12px;
-                            text: T.tx.choose;
-                            enabled: root.has-folder;
-                            clicked => { root.open-library(); }
-                        }
-                    }
-                    SettingRow {
-                        line: true;
                         title: T.tx.trailer-t;
                         desc: T.tx.trailer-d;
                         Switch {

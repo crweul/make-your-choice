@@ -35,8 +35,6 @@ pub struct SplashView {
     pub counts: [i32; 3],
     /// The tab of the splash screen in place.
     pub tab: i32,
-    /// A preview of the splash screen in place.
-    pub preview: slint::Image,
 }
 
 /// A message shown in the window, kept as a text key so it follows language changes.
@@ -189,7 +187,6 @@ impl State {
             let selected = t.id == chosen;
             if selected {
                 view.tab = tab as i32;
-                view.preview = image.clone();
             }
             view.tiles.push(SplashTile {
                 id: t.id.as_str().into(),

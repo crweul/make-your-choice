@@ -304,13 +304,11 @@ fn fill(ui: &AppWindow, s: &State) {
     view::splash(ui, s);
 }
 
-/// The splash screen library on `tab`.
+/// The Splash screens view on `tab`.
 fn library(ui: &AppWindow, window: &MinimalSoftwareWindow, tab: i32, out: &Path) {
-    ui.set_view(1);
+    ui.set_view(5);
     ui.set_library_tab(tab);
-    ui.set_library_open(true);
     snapshot(window, out);
-    ui.set_library_open(false);
 }
 
 fn main() {
@@ -446,14 +444,12 @@ fn main() {
             library(&ui, &window, tab as i32, &out.join(format!("library-{name}-{mode}.png")));
         }
         // Hovering one of yours shows the X to remove it.
-        ui.set_view(1);
+        ui.set_view(5);
         ui.set_library_tab(2);
-        ui.set_library_open(true);
         settle();
-        window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(400.0, 245.0) });
+        window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(470.0, 200.0) });
         snapshot(&window, &out.join(format!("library-custom-hover-{mode}.png")));
         window.dispatch_event(WindowEvent::PointerExited);
-        ui.set_library_open(false);
         let mut fresh = sample_state(None, dark);
         sample_splashes(&mut fresh, false);
         fresh.settings.splash = Some(GAME_SPLASH.into());
