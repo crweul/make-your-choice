@@ -494,7 +494,6 @@ impl State {
         let tx = self.tx();
         let catalog = Catalog::get();
         let selected = self.selected();
-        let status = self.status();
         let connected = self.match_region();
         Group::ALL
             .iter()
@@ -523,7 +522,6 @@ impl State {
                             city: r.name.get(self.lang()).into(),
                             latency: ms.map(|ms| format::latency(ms, tx)).unwrap_or_else(|| "–".into()).into(),
                             lat_level: ms.map(format::latency_level).unwrap_or(3),
-                            dimmed: status.allowed.as_ref().is_some_and(|a| !a.contains(&r.code)),
                             status: status_text.into(),
                             status_kind,
                             checked: selected.contains(&r.code),
@@ -867,7 +865,6 @@ mod tests {
         assert_eq!(fra.status, "Connected");
         assert_eq!(fra.queue, "Killer 10 min · Survivor 12 s");
         let lon = europe.2.iter().find(|r| r.code == "eu-west-2").expect("london");
-        assert!(lon.dimmed);
         assert_eq!(lon.status, "Offline");
         assert_eq!(lon.lat_level, 3);
     }
