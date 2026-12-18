@@ -2,4 +2,7 @@
 /.idea/
 /dist/
 /.claude/
+# Notes for Claude Code stay on the maintainer's machine, in any folder and any case.
+[Cc][Ll][Aa][Uu][Dd][Ee].md
+[Cc][Ll][Aa][Uu][Dd][Ee].local.md
 /target/
