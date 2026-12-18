@@ -11,7 +11,7 @@ Thanks for wanting to help. I maintain Make Your Choice on my own and review eve
 2. **Open an issue first.** Every PR links an issue (`Closes #123`). For anything bigger than a small bug fix, wait until I've agreed to the idea in the issue before you write code.
 3. **Keep it small.** Aim for under 400 changed lines. Lockfiles and images don't count. A check fails larger PRs unless we agreed on the size in the issue first.
 4. **Leave maintainer-only files alone.** I change these myself:
-    - version numbers (`VERSINF.yml`) and releases
+    - the version number (in `Cargo.toml`) and releases
     - `README.md`, screenshots, branding, credits and donation links
     - everything in `.github/` (workflows, templates, code owners)
     - `LICENSE`

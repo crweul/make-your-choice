@@ -74,11 +74,12 @@ jobs:
             const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
             // Files only the maintainer changes (CONTRIBUTING.md, rule 4).
             const PROTECTED = [
-              /^VERSINF\.yml$/,
               /^README\.md$/,
               /^LICENSE$/,
               /^\.github\//,
-              /^shared\//,
+              // Branding: the app icon, the logo, the font and the Ko-fi and GitHub marks.
+              /^assets\/(icon\.ico|logo\.png|fonts\/)/,
+              /^assets\/icons\/(kofi|github)\.svg$/,
             ];
 
             const pr = context.payload.pull_request;
