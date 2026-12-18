@@ -1,6 +1,5 @@
-// The Splash screens view: the game's own splash screen (Default), the official ones from earlier
-// game versions (Official), and your images (Custom), as a grid of previews. Picking one puts it
-// in place.
+// The Splash art view: the official splash art, the game's own first (Official), and your images
+// (Custom), as a grid of previews. Picking one puts it in place.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
@@ -72,6 +71,23 @@ component Thumb inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.pick(); }
     }
+    // The game's own now.
+    if tile.current: Rectangle {
+        x: 6px;
+        y: 6px;
+        width: badge.preferred-width + 14px;
+        height: 20px;
+        border-radius: Theme.r-small;
+        background: #000000b3;
+        border-width: 1px;
+        border-color: #ffffff24;
+        badge := Text {
+            text: T.tx.lib-current;
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #ffffff;
+        }
+    }
     if tile.selected: Rectangle {
         x: Grid.w - 26px;
         y: Grid.h - 26px;
@@ -94,7 +110,7 @@ component Thumb inherits Rectangle {
         width: 22px;
         height: 22px;
         border-radius: 11px;
-        visible: root.tile.tab == 2 && root.hover;
+        visible: root.tile.tab == 1 && root.hover;
         background: xta.has-hover ? Theme.dng : #000000a6;
         accessible-role: button;
         accessible-label: T.tx.lib-remove;
@@ -118,6 +134,54 @@ component Thumb inherits Rectangle {
         color: root.tile.selected ? Theme.tx : Theme.mu;
         font-weight: root.tile.selected ? 600 : 400;
         overflow: elide;
+    }
+}
+
+// What the official splash art download is doing, and a bar: how far it got, or a sweep while
+// that isn't known yet.
+component FetchProgress inherits Rectangle {
+    in property <string> text;
+    // 0 to 1, or below 0 while it isn't known yet.
+    in property <float> progress;
+    in property <bool> running;
+    in property <TextHorizontalAlignment> align: right;
+    preferred-height: lay.preferred-height;
+    accessible-role: progress-indicator;
+    accessible-label: root.text;
+    lay := VerticalLayout {
+        alignment: center;
+        spacing: 7px;
+        Text {
+            text: root.text;
+            font-size: 11.5px;
+            color: Theme.mu;
+            horizontal-alignment: root.align;
+            overflow: elide;
+        }
+        track := Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.bd;
+            clip: true;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: track.width * clamp(root.progress, 0, 1);
+                height: track.height;
+                border-radius: 2px;
+                background: Theme.ac;
+                visible: root.progress >= 0;
+                animate width { duration: 250ms; easing: ease-out; }
+            }
+            if root.running && root.progress < 0: Rectangle {
+                width: track.width * 0.3;
+                x: Math.mod(animation-tick() / 1300ms, 1) * (track.width + self.width) - self.width;
+                y: 0;
+                height: track.height;
+                border-radius: 2px;
+                background: Theme.ac;
+            }
+        }
     }
 }
 
@@ -175,14 +239,21 @@ component AddTile inherits Rectangle {
 export component SplashScreensView inherits ScrollArea {
     in property <[SplashTile]> tiles;
     // Tiles on each tab; Custom counts the add tile.
-    in property <[int]> counts: [0, 0, 1];
+    in property <[int]> counts: [0, 1];
+    // Official splash art is being checked for or downloads: what's happening, and how far (0
+    // to 1, or below 0 while that isn't known yet).
+    in property <bool> busy;
+    in property <string> status;
+    in property <float> progress;
     in-out property <int> tab;
     in property <Note> note;
     callback pick(string);
     callback remove(string);
     callback add();
 
-    private property <bool> captioned: root.tab != 2;
+    private property <bool> captioned: root.tab == 0;
+    // With nothing on the tab yet, the progress shows where the images will be.
+    private property <bool> busy-center: root.busy && root.counts[root.tab] == 0;
     private property <length> row-h: Grid.h + (self.captioned ? Grid.caption : 0);
     private property <int> rows: Math.ceil(root.counts[root.tab] / 3);
 
@@ -198,15 +269,25 @@ export component SplashScreensView inherits ScrollArea {
         alignment: start;
 
         HorizontalLayout {
-            alignment: start;
-            SegmentGroup {
-                Segment { text: T.tx.lib-default; selected: root.tab == 0; picked => { root.tab = 0; } }
-                Segment { text: T.tx.lib-official; selected: root.tab == 1; picked => { root.tab = 1; } }
-                Segment { text: T.tx.lib-custom; selected: root.tab == 2; picked => { root.tab = 2; } }
+            spacing: 16px;
+            HorizontalLayout {
+                alignment: start;
+                SegmentGroup {
+                    Segment { text: T.tx.lib-official; selected: root.tab == 0; picked => { root.tab = 0; } }
+                    Segment { text: T.tx.lib-custom; selected: root.tab == 1; picked => { root.tab = 1; } }
+                }
+            }
+            FetchProgress {
+                width: 230px;
+                text: root.status;
+                progress: root.progress;
+                running: root.busy && !root.busy-center;
+                opacity: self.running ? 1 : 0;
+                animate opacity { duration: 180ms; }
             }
         }
         Text {
-            text: root.tab == 0 ? T.tx.lib-default-d : root.tab == 1 ? T.tx.lib-official-d : T.tx.lib-custom-d;
+            text: root.tab == 0 ? T.tx.lib-official-d : T.tx.lib-custom-d;
             font-size: 12px;
             color: Theme.mu;
             wrap: word-wrap;
@@ -222,15 +303,26 @@ export component SplashScreensView inherits ScrollArea {
                 pick => { root.pick(t.id); }
                 remove => { root.remove(t.id); }
             }
-            if root.tab == 2: AddTile {
+            if root.tab == 1: AddTile {
                 x: 0;
                 y: Grid.margin;
                 clicked => { root.add(); }
             }
         }
-        if root.counts[root.tab] == 0: Text {
+        if root.busy-center: HorizontalLayout {
             height: 2 * Grid.h;
-            text: root.tab == 0 ? T.tx.need-folder : T.tx.lib-official-empty;
+            alignment: center;
+            FetchProgress {
+                width: 260px;
+                text: root.status;
+                progress: root.progress;
+                running: true;
+                align: center;
+            }
+        }
+        if root.counts[root.tab] == 0 && !root.busy: Text {
+            height: 2 * Grid.h;
+            text: T.tx.lib-official-empty;
             font-size: 12.5px;
             color: Theme.fa;
             wrap: word-wrap;

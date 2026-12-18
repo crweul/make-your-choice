@@ -33,9 +33,10 @@ const TAKEOVER: u32 = 2;
 /// Where an image in the library comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The game's splash screen now (the Default tab): picking it puts the game's own back.
+    /// The game's splash screen now, first on Official and labeled Current Version: picking it
+    /// puts the game's own back.
     GameNow,
-    /// From the dbd-splash repository on GitHub (Official).
+    /// From the dbd-splash repository on GitHub (Official), unless it's the game's own now.
     Preset,
     /// Added by you (Custom).
     Yours,
@@ -46,8 +47,11 @@ pub struct Tile {
     /// What [`Choices::splash`] holds when this is picked.
     pub id: String,
     pub kind: Kind,
-    /// A preset's chapter. Empty when the repository doesn't name it.
+    /// A preset's chapter, and the game's own once the repository has it. Empty when the
+    /// repository doesn't name it (yet).
     pub name: String,
+    /// The game's own: the official copy of the same image, which isn't shown.
+    pub same_as: Option<String>,
     pub thumb: Option<Pixels>,
 }
 
@@ -221,12 +225,16 @@ impl Worker {
         let ours = self.choices.splash_written.clone();
         let game_now = self.root.as_deref().and_then(|r| game::game_splash(r, ours.as_deref()));
         let game_now_id = game_now.as_deref().map(game::image_id);
+        // Once the repository has the game's own art too, it shows once: as the game's own,
+        // named after the chapter.
+        let copy = self.presets.list.iter().find(|p| game_now_id.as_deref() == Some(p.id.as_str()));
         let mut tiles = Vec::new();
         if let Some(bytes) = &game_now {
             tiles.push(Tile {
                 id: GAME_SPLASH.into(),
                 kind: Kind::GameNow,
-                name: String::new(),
+                name: copy.map(|p| p.chapter.clone()).unwrap_or_default(),
+                same_as: copy.map(|p| p.id.clone()),
                 thumb: thumb(&mut self.thumbs, game_now_id.as_deref().unwrap_or_default(), || bytes.clone()),
             });
         }
@@ -237,11 +245,17 @@ impl Worker {
             let Some(thumb) = thumb(&mut self.thumbs, &p.id, || self.presets.bytes(&p.id).unwrap_or_default()) else {
                 continue;
             };
-            tiles.push(Tile { id: p.id.clone(), kind: Kind::Preset, name: p.chapter.clone(), thumb: Some(thumb) });
+            tiles.push(Tile {
+                id: p.id.clone(),
+                kind: Kind::Preset,
+                name: p.chapter.clone(),
+                same_as: None,
+                thumb: Some(thumb),
+            });
         }
         for e in &yours {
             let thumb = thumb(&mut self.thumbs, &e.id, || self.lib.bytes(&e.id).unwrap_or_default());
-            tiles.push(Tile { id: e.id.clone(), kind: Kind::Yours, name: String::new(), thumb });
+            tiles.push(Tile { id: e.id.clone(), kind: Kind::Yours, name: String::new(), same_as: None, thumb });
         }
         tiles
     }
@@ -534,6 +548,48 @@ mod tests {
     fn kinds(reports: &Arc<Mutex<Vec<Report>>>) -> Vec<Kind> {
         let tiles = reports.lock().expect("lock").last().and_then(|r| r.tiles.clone()).expect("tiles");
         tiles.iter().map(|t| t.kind).collect()
+    }
+
+    #[test]
+    fn the_games_art_shows_once_whether_or_not_the_repository_has_it() {
+        let dir = std::env::temp_dir().join(format!("myc-gamefiles-once-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fake_install(&dir.join("game"));
+        let presets = dir.join("presets");
+        fs::create_dir_all(&presets).expect("dirs");
+        let preset = |name: &str, chapter: &str, bytes: &[u8]| {
+            fs::write(presets.join(format!("{name}.png")), bytes).expect("preset");
+            myc_core::splashes::Preset {
+                name: name.into(),
+                chapter: chapter.into(),
+                id: game::image_id(bytes),
+                sha: name.into(),
+                file: format!("{name}.png"),
+            }
+        };
+        let shown = |reports: &Arc<Mutex<Vec<Report>>>| -> Vec<(Kind, String)> {
+            let r = reports.lock().expect("lock");
+            let tiles = r.last().and_then(|r| r.tiles.clone()).expect("tiles");
+            tiles.into_iter().map(|t| (t.kind, t.name)).collect()
+        };
+        let (mut w, reports) = worker(&dir, Choices::default());
+
+        // A new game version whose art isn't in the repository yet: it shows once, unnamed.
+        w.presets.list = vec![preset("old", "Older", &png(5))];
+        w.send(None, true);
+        assert_eq!(shown(&reports), [(Kind::GameNow, String::new()), (Kind::Preset, "Older".into())]);
+
+        // Days later it's added: still once, now named after its chapter.
+        let newest = preset("new", "Newest", &png(1));
+        let newest_id = newest.id.clone();
+        w.presets.list.insert(0, newest);
+        w.send(None, true);
+        assert_eq!(shown(&reports), [(Kind::GameNow, "Newest".into()), (Kind::Preset, "Older".into())]);
+        let r = reports.lock().expect("lock");
+        let first = r.last().and_then(|r| r.tiles.as_ref()).and_then(|t| t.first().cloned()).expect("tile");
+        assert_eq!(first.same_as, Some(newest_id));
+        drop(r);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

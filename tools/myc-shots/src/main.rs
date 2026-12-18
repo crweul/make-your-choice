@@ -16,7 +16,7 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, TimeZone};
 use myc_app::avatars::Pixels;
 use myc_app::gamefiles::{Kind, Tile};
-use myc_app::model::{BuildInfo, CurrentMatch, FolderState, Msg, State, UpdatePhase};
+use myc_app::model::{BuildInfo, CurrentMatch, FolderState, Msg, PresetFetch, State, UpdatePhase};
 use myc_app::updater::{Failure, Staged};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
 use myc_core::credits::Person as GhPerson;
@@ -246,18 +246,20 @@ fn sample_splash(n: u32) -> Pixels {
     Pixels { width: 320, height: 180, rgba: img.into_raw() }
 }
 
-/// The splash screen library with something on every tab: the game's own, five official ones
-/// (named after their chapter, two sharing one), three of yours.
+/// The splash screen library with something on every tab: the game's own (named once the
+/// repository has it too), five official ones (named after their chapter, two sharing one), three
+/// of yours.
 fn sample_splashes(s: &mut State, official: bool) {
     let tile = |id: &str, kind: Kind, name: &str, n: u32| Tile {
         id: id.into(),
         kind,
         name: name.into(),
+        same_as: None,
         thumb: Some(sample_splash(n)),
     };
-    let mut tiles = vec![tile(GAME_SPLASH, Kind::GameNow, "", 0)];
+    let mut tiles = vec![tile(GAME_SPLASH, Kind::GameNow, if official { "Terrifier" } else { "" }, 0)];
     if official {
-        let names = ["Chorus of Sin", "All-Kill: Comeback", "Resident Evil: Project W", "Commitment", "Commitment"];
+        let names = ["Academia", "All-Kill: Comeback", "Resident Evil: Project W", "Commitment", "Commitment"];
         for (i, name) in names.iter().enumerate() {
             tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 1 + i as u32));
         }
@@ -434,24 +436,42 @@ fn main() {
         ui.set_reset_dialog_open(true);
         snapshot(&window, &out.join(format!("reset-dialog-{mode}.png")));
         ui.set_reset_dialog_open(false);
-        for (tab, name) in ["default", "official", "custom"].iter().enumerate() {
+        for (tab, name) in ["official", "custom"].iter().enumerate() {
             library(&ui, &window, tab as i32, &out.join(format!("library-{name}-{mode}.png")));
         }
         // Hovering one of yours shows the X to remove it.
         ui.set_view(5);
-        ui.set_library_tab(2);
+        ui.set_library_tab(1);
         settle();
         window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(470.0, 200.0) });
         snapshot(&window, &out.join(format!("library-custom-hover-{mode}.png")));
         window.dispatch_event(WindowEvent::PointerExited);
+        // The game's art isn't in the repository yet, and new official art downloads.
         let mut fresh = sample_state(None, dark);
         sample_splashes(&mut fresh, false);
         fresh.settings.splash = Some(GAME_SPLASH.into());
         fill(&ui, &fresh);
-        library(&ui, &window, 1, &out.join(format!("library-official-empty-{mode}.png")));
-        library(&ui, &window, 0, &out.join(format!("library-default-picked-{mode}.png")));
+        library(&ui, &window, 0, &out.join(format!("library-official-fresh-{mode}.png")));
         ui.set_view(1);
         snapshot(&window, &out.join(format!("misc-default-{mode}.png")));
+        let mut busy = sample_state(None, dark);
+        sample_splashes(&mut busy, true);
+        busy.presets_fetch = PresetFetch::Checking;
+        fill(&ui, &busy);
+        library(&ui, &window, 0, &out.join(format!("library-official-checking-{mode}.png")));
+        busy.presets_fetch = PresetFetch::Downloading { done: 2, total: 5 };
+        fill(&ui, &busy);
+        library(&ui, &window, 0, &out.join(format!("library-official-downloading-{mode}.png")));
+        // No game folder and nothing downloaded yet.
+        let mut empty = sample_state(None, dark);
+        sample_splashes(&mut empty, false);
+        empty.splash_tiles.retain(|(t, _)| t.kind == Kind::Yours);
+        empty.presets_fetch = PresetFetch::Downloading { done: 12, total: 69 };
+        fill(&ui, &empty);
+        library(&ui, &window, 0, &out.join(format!("library-official-first-download-{mode}.png")));
+        empty.presets_fetch = PresetFetch::Idle;
+        fill(&ui, &empty);
+        library(&ui, &window, 0, &out.join(format!("library-official-empty-{mode}.png")));
         fill(&ui, &sample_state(None, dark));
         ui.set_view(3);
         ui.set_licenses_open(true);
@@ -479,9 +499,14 @@ fn main() {
             }
             ui.set_view(4);
             snapshot(&window, &out.join(format!("matches-{}-{mode}.png", lang.code())));
-            for (tab, name) in ["default", "official", "custom"].iter().enumerate() {
+            for (tab, name) in ["official", "custom"].iter().enumerate() {
                 library(&ui, &window, tab as i32, &out.join(format!("library-{name}-{}-{mode}.png", lang.code())));
             }
+            let mut busy = sample_state(Some(lang), dark);
+            sample_splashes(&mut busy, true);
+            busy.presets_fetch = PresetFetch::Downloading { done: 12, total: 69 };
+            fill(&ui, &busy);
+            library(&ui, &window, 0, &out.join(format!("library-official-downloading-{}-{mode}.png", lang.code())));
             // The longest header pill: disabled and not in a match.
             let mut off = sample_state(Some(lang), dark);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });

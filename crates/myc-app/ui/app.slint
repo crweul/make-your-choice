@@ -329,7 +329,12 @@ export component AppWindow inherits Window {
 
     // Splash screens
     in property <[SplashTile]> splash-tiles;
-    in property <[int]> splash-counts: [0, 0, 1];
+    in property <[int]> splash-counts: [0, 1];
+    // Official splash art is being checked for or downloads: what's happening, and how far (0
+    // to 1, or below 0 while that isn't known yet).
+    in property <bool> presets-busy;
+    in property <string> presets-status;
+    in property <float> presets-progress;
     // The tab of the splash screen in place, where the view opens.
     in property <int> splash-tab;
     in-out property <int> library-tab;
@@ -626,6 +631,9 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     tiles: root.splash-tiles;
                     counts: root.splash-counts;
+                    busy: root.presets-busy;
+                    status: root.presets-status;
+                    progress: root.presets-progress;
                     tab <=> root.library-tab;
                     note: root.game-note;
                     pick(id) => { root.pick-splash(id); }

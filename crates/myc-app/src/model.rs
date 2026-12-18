@@ -31,10 +31,24 @@ use crate::{
 #[derive(Debug, Clone, Default)]
 pub struct SplashView {
     pub tiles: Vec<SplashTile>,
-    /// Tiles on Default, Official and Custom (which counts the add tile).
-    pub counts: [i32; 3],
+    /// Tiles on Official and Custom (which counts the add tile).
+    pub counts: [i32; 2],
     /// The tab of the splash screen in place.
     pub tab: i32,
+    /// While official splash art is checked for or downloads: what's happening, and how far
+    /// (0 to 1, or below 0 while that isn't known yet).
+    pub fetch: Option<(String, f32)>,
+}
+
+/// How the official splash art download is going.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PresetFetch {
+    #[default]
+    Idle,
+    /// Looking for new splash art in the repository.
+    Checking,
+    /// `done` of `total` new images are in.
+    Downloading { done: usize, total: usize },
 }
 
 /// A message shown in the window, kept as a text key so it follows language changes.
@@ -135,6 +149,8 @@ pub struct State {
     pub history: History,
     /// The splash screens to pick from, with their previews.
     pub splash_tiles: Vec<(Tile, slint::Image)>,
+    /// How the official splash art download is going.
+    pub presets_fetch: PresetFetch,
 }
 
 impl State {
@@ -169,6 +185,7 @@ impl State {
             avatars: HashMap::new(),
             history: History::default(),
             splash_tiles: Vec::new(),
+            presets_fetch: PresetFetch::Idle,
         }
     }
 
@@ -176,15 +193,15 @@ impl State {
     pub fn splash_view(&self) -> SplashView {
         let tx = self.tx();
         let chosen = self.settings.splash.as_deref().unwrap_or(GAME_SPLASH);
-        let mut view = SplashView { counts: [0, 0, 1], ..SplashView::default() };
+        let mut view = SplashView { counts: [0, 1], ..SplashView::default() };
         for (t, image) in &self.splash_tiles {
-            let (tab, caption) = match t.kind {
-                Kind::GameNow => (0, tx.get("splash_current").to_owned()),
-                Kind::Preset => (1, t.name.clone()),
-                Kind::Yours => (2, String::new()),
+            let tab = match t.kind {
+                Kind::GameNow | Kind::Preset => 0,
+                Kind::Yours => 1,
             };
             let slot = &mut view.counts[tab];
-            let selected = t.id == chosen;
+            // The game's own also stands for its official copy, which isn't shown.
+            let selected = t.id == chosen || t.same_as.as_deref() == Some(chosen);
             if selected {
                 view.tab = tab as i32;
             }
@@ -193,11 +210,20 @@ impl State {
                 tab: tab as i32,
                 pos: *slot,
                 image: image.clone(),
-                caption: caption.into(),
+                caption: t.name.as_str().into(),
+                current: t.kind == Kind::GameNow,
                 selected,
             });
             *slot += 1;
         }
+        view.fetch = match self.presets_fetch {
+            PresetFetch::Idle => None,
+            PresetFetch::Checking => Some((tx.get("lib_checking").to_owned(), -1.0)),
+            PresetFetch::Downloading { done, total } => Some((
+                tx.fill("lib_downloading", &[("n", &done.to_string()), ("m", &total.to_string())]),
+                done as f32 / total.max(1) as f32,
+            )),
+        };
         view
     }
 

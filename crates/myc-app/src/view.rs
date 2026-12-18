@@ -116,6 +116,12 @@ pub fn splash(ui: &AppWindow, s: &State) {
         ui.set_splash_counts(ModelRc::new(VecModel::from(v.counts.to_vec())));
     }
     ui.set_splash_tab(v.tab);
+    ui.set_presets_busy(v.fetch.is_some());
+    // The last text stays while the progress fades out.
+    if let Some((text, progress)) = v.fetch {
+        ui.set_presets_status(text.into());
+        ui.set_presets_progress(progress);
+    }
 }
 
 /// The Matches view, with times shown in `now`'s time zone.

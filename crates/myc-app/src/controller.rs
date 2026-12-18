@@ -29,7 +29,7 @@ use myc_platform::{appearance, autostart, gamefind, hostsfile, instance, netinfo
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::gamefiles::{Choices, Event, GameFiles, Report};
-use crate::model::{BuildInfo, CurrentMatch, FolderState, Msg, State, UpdatePhase};
+use crate::model::{BuildInfo, CurrentMatch, FolderState, Msg, PresetFetch, State, UpdatePhase};
 use crate::updater::{Failure, Installed, Staged, When};
 use crate::{AppTray, AppWindow, RegionGroup, RegionRow, T, Theme, TrayFlyout, avatars, splash, updater, view};
 
@@ -1009,18 +1009,32 @@ impl App {
         if std::mem::replace(&mut self.jobs.presets, true) {
             return;
         }
+        self.state.presets_fetch = PresetFetch::Checking;
+        self.render();
         let dir = paths().splash_presets();
         spawn("splash-presets", move || {
             let mut presets = myc_core::splashes::Presets::load(&dir);
-            let changed = presets.refresh().unwrap_or_else(|e| {
+            // The library shows how far it got, and the images as they arrive.
+            let progress = |p: myc_core::splashes::Progress| {
+                post(move |a| {
+                    a.state.presets_fetch = PresetFetch::Downloading { done: p.done, total: p.total };
+                    if p.saved {
+                        a.game_files.presets_changed();
+                    }
+                    a.render();
+                });
+            };
+            let changed = presets.refresh(progress).unwrap_or_else(|e| {
                 log::info!("splash presets: {e}");
                 false
             });
             post(move |a| {
                 a.jobs.presets = false;
+                a.state.presets_fetch = PresetFetch::Idle;
                 if changed {
                     a.game_files.presets_changed();
                 }
+                a.render();
             });
         });
     }

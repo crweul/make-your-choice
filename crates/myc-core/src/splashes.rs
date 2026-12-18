@@ -1,10 +1,13 @@
-//! The splash screens to pick from on Misc, besides the game's own: the images you added
+//! The splash screens to pick from in the library, besides the game's own: the images you added
 //! ([`Library`]), and the official ones from earlier game versions, downloaded from the creator's
 //! dbd-splash repository on GitHub ([`Presets`]). Kept on this PC, in the app's data folder.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -122,6 +125,21 @@ pub const PRESETS_REPO: &str = "dbd-splash";
 
 /// The file in [`PRESETS_REPO`] that names each image after its chapter. See [`parse_chapters`].
 const CHAPTERS: &str = "chapters.yml";
+
+/// How a [`Presets::refresh`] is going, once it found images to download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// Images in (or failed) so far, of `total`.
+    pub done: usize,
+    pub total: usize,
+    /// The list on disk now has the images downloaded so far.
+    pub saved: bool,
+}
+
+/// How many images download at once.
+const PARALLEL: usize = 6;
+/// How often the list is saved while images download.
+const SAVE_EVERY: Duration = Duration::from_secs(1);
 
 /// Largest image downloaded.
 const MAX_IMAGE: u64 = 20 * 1024 * 1024;
@@ -366,9 +384,10 @@ impl Presets {
         fs::read(self.path(self.get(id)?)).ok()
     }
 
-    /// Brings the presets in line with the repository: downloads new and changed images and
-    /// drops the ones taken out. Returns whether anything changed.
-    pub fn refresh(&mut self) -> Result<bool> {
+    /// Brings the presets in line with the repository: downloads only the images that are new or
+    /// changed, and deletes the ones taken out. Returns whether anything changed. `progress` is
+    /// called as images arrive; see [`Progress`].
+    pub fn refresh(&mut self, progress: impl FnMut(Progress)) -> Result<bool> {
         let owner = credits::fetch(credits::CREATOR_ID)?.login;
         let listing = net::get_text_with(
             &format!("https://api.github.com/repos/{owner}/{PRESETS_REPO}/contents/"),
@@ -381,37 +400,76 @@ impl Presets {
             None => Vec::new(),
         };
         let remote = in_chapter_order(images, &chapters);
-        self.update(&remote, |url| net::download(url, MAX_IMAGE, &mut |_, _| {}))
+        self.update(&remote, |url| net::download(url, MAX_IMAGE, &mut |_, _| {}), progress)
     }
 
-    fn update(&mut self, remote: &[RemoteFile], fetch: impl Fn(&str) -> Result<Vec<u8>>) -> Result<bool> {
+    fn update(
+        &mut self,
+        remote: &[RemoteFile],
+        fetch: impl Fn(&str) -> Result<Vec<u8>> + Sync,
+        mut progress: impl FnMut(Progress),
+    ) -> Result<bool> {
         fs::create_dir_all(&self.dir)?;
-        let mut list = Vec::new();
         let renamed = |p: &Preset, r: &RemoteFile| Preset { chapter: r.chapter.clone(), ..p.clone() };
-        for r in remote {
-            if let Some(p) = self.list.iter().find(|p| p.sha == r.sha && p.name == r.name) {
-                list.push(renamed(p, r));
-                continue;
-            }
-            let bytes = match fetch(&r.url) {
-                Ok(b) => b,
-                Err(e) => {
-                    log::info!("splash preset {}: {e}", r.name);
-                    // Keep an older copy of the same image, if any.
-                    list.extend(self.list.iter().find(|p| p.name == r.name).map(|p| renamed(p, r)));
-                    continue;
-                }
-            };
-            let file = format!("{}.{}", r.sha, r.ext);
-            fs::write(self.dir.join(&file), &bytes)?;
-            list.push(Preset {
-                name: r.name.clone(),
-                chapter: r.chapter.clone(),
-                id: image_id(&bytes),
-                sha: r.sha.clone(),
-                file,
-            });
+        // Each image in the repository's order: the copy here when it's current, else none
+        // until it's downloaded.
+        let mut slots: Vec<Option<Preset>> = remote
+            .iter()
+            .map(|r| self.list.iter().find(|p| p.sha == r.sha && p.name == r.name).map(|p| renamed(p, r)))
+            .collect();
+        // An older copy of a changed image stays until the new one is here, and when it fails.
+        let older: Vec<Option<Preset>> =
+            remote.iter().map(|r| self.list.iter().find(|p| p.name == r.name).map(|p| renamed(p, r))).collect();
+        let current = |slots: &[Option<Preset>]| -> Vec<Preset> {
+            slots.iter().zip(&older).filter_map(|(s, o)| s.clone().or_else(|| o.clone())).collect()
+        };
+        let missing: Vec<usize> = (0..remote.len()).filter(|&i| slots[i].is_none()).collect();
+        let total = missing.len();
+        if total > 0 {
+            progress(Progress { done: 0, total, saved: false });
         }
+
+        let next = AtomicUsize::new(0);
+        let (tx, rx) = mpsc::channel();
+        std::thread::scope(|scope| -> Result<()> {
+            for _ in 0..PARALLEL.min(missing.len()) {
+                let (tx, next, missing, fetch) = (tx.clone(), &next, &missing, &fetch);
+                scope.spawn(move || {
+                    while let Some(&i) = missing.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        if tx.send((i, fetch(&remote[i].url))).is_err() {
+                            break; // stopped below
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            let mut saved: Option<Instant> = None;
+            for (done, (i, fetched)) in (1..).zip(rx) {
+                let r = &remote[i];
+                match fetched {
+                    Ok(bytes) => {
+                        let file = format!("{}.{}", r.sha, r.ext);
+                        fs::write(self.dir.join(&file), &bytes)?;
+                        let id = image_id(&bytes);
+                        slots[i] = Some(Preset { name: r.name.clone(), chapter: r.chapter.clone(), id, sha: r.sha.clone(), file });
+                    }
+                    Err(e) => log::info!("splash preset {}: {e}", r.name),
+                }
+                // Saved now and then, so the library shows images as they arrive.
+                let mut now_saved = false;
+                if saved.is_none_or(|t| t.elapsed() >= SAVE_EVERY) {
+                    match self.save(&current(&slots)) {
+                        Ok(()) => now_saved = true,
+                        Err(e) => log::warn!("splash presets: {e}"),
+                    }
+                    saved = Some(Instant::now());
+                }
+                progress(Progress { done, total, saved: now_saved });
+            }
+            Ok(())
+        })?;
+
+        let list = current(&slots);
         for old in &self.list {
             if !list.iter().any(|p| p.file == old.file) {
                 let _ = fs::remove_file(self.path(old));
@@ -420,13 +478,34 @@ impl Presets {
         let changed = list != self.list;
         self.list = list;
         if changed {
-            let json = serde_json::to_string_pretty(&PresetIndex { presets: self.list.clone() })
-                .map_err(|e| Error::parse("splash screen list", e))?;
-            let tmp = self.dir.join("index.json.tmp");
-            fs::write(&tmp, json)?;
-            fs::rename(tmp, self.dir.join("index.json"))?;
+            self.save(&self.list)?;
         }
+        self.remove_unlisted();
         Ok(changed)
+    }
+
+    /// Deletes images that aren't in the list: taken out of the repository, replaced by a newer
+    /// copy, or left behind when the app closed during a download.
+    fn remove_unlisted(&self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let ours = name.split_once('.').is_some_and(|(sha, _)| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
+            if ours && !self.list.iter().any(|p| p.file == name) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    fn save(&self, list: &[Preset]) -> Result<()> {
+        let json = serde_json::to_string_pretty(&PresetIndex { presets: list.to_vec() })
+            .map_err(|e| Error::parse("splash screen list", e))?;
+        let tmp = self.dir.join("index.json.tmp");
+        fs::write(&tmp, json)?;
+        fs::rename(tmp, self.dir.join("index.json"))?;
+        Ok(())
     }
 }
 
@@ -523,26 +602,27 @@ mod tests {
             url: format!("https://raw.githubusercontent.com/o/r/main/{name}.png"),
             chapter: String::new(),
         };
-        let fetched = std::cell::Cell::new(0);
+        let count = AtomicUsize::new(0);
         let fetch = |url: &str| {
-            fetched.set(fetched.get() + 1);
+            count.fetch_add(1, Ordering::Relaxed);
             Ok(url.as_bytes().to_vec())
         };
+        let fetched = || count.load(Ordering::Relaxed);
         let mut p = Presets::load(&dir);
-        assert!(p.update(&[file("111", "a1"), file("222", "b1")], fetch).expect("first"));
-        assert_eq!(fetched.get(), 2);
-        assert!(!p.update(&[file("111", "a1"), file("222", "b1")], fetch).expect("same"));
-        assert_eq!(fetched.get(), 2, "nothing downloaded again");
+        assert!(p.update(&[file("111", "a1"), file("222", "b1")], fetch, |_| {}).expect("first"));
+        assert_eq!(fetched(), 2);
+        assert!(!p.update(&[file("111", "a1"), file("222", "b1")], fetch, |_| {}).expect("same"));
+        assert_eq!(fetched(), 2, "nothing downloaded again");
 
         // A new name in chapters.yml is taken without downloading the image again.
         let named = RemoteFile { chapter: "Alien".into(), ..file("222", "b1") };
-        assert!(p.update(&[file("111", "a1"), named], fetch).expect("named"));
-        assert_eq!(fetched.get(), 2);
+        assert!(p.update(&[file("111", "a1"), named], fetch, |_| {}).expect("named"));
+        assert_eq!(fetched(), 2);
         assert_eq!(p.list[1].chapter, "Alien");
         assert_eq!(Presets::load(&dir).list[1].chapter, "Alien", "the name was saved");
 
         // 222 changed, 111 was taken out.
-        assert!(p.update(&[file("222", "b2")], fetch).expect("changed"));
+        assert!(p.update(&[file("222", "b2")], fetch, |_| {}).expect("changed"));
         assert_eq!(p.list.iter().map(|x| x.sha.as_str()).collect::<Vec<_>>(), ["b2"]);
         assert!(!dir.join("a1.png").exists() && !dir.join("b1.png").exists());
 
@@ -550,6 +630,76 @@ mod tests {
         assert_eq!(p.list.len(), 1);
         let id = p.list[0].id.clone();
         assert_eq!(p.bytes(&id).as_deref(), Some(&b"https://raw.githubusercontent.com/o/r/main/222.png"[..]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_new_images_download_several_at_once_and_show_as_they_arrive() {
+        let dir = std::env::temp_dir().join(format!("myc-presets-many-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let sha = |n: usize, v: usize| format!("{n:02}{v:038x}");
+        let file = |n: usize, v: usize| RemoteFile {
+            name: format!("{n}"),
+            ext: "png".into(),
+            sha: sha(n, v),
+            url: format!("{n}"),
+            chapter: format!("Chapter {n}"),
+        };
+        let count = AtomicUsize::new(0);
+        // Later images arrive first.
+        let fetch = |url: &str| {
+            count.fetch_add(1, Ordering::Relaxed);
+            let n: u64 = url.parse().expect("n");
+            std::thread::sleep(Duration::from_millis(70u64.saturating_sub(3 * n)));
+            Ok(format!("image {n}").into_bytes())
+        };
+        let fetched = || count.load(Ordering::Relaxed);
+        let mut remote: Vec<_> = (0..20).map(|n| file(n, 1)).collect();
+        let mut steps = Vec::new();
+        let mut shown = Vec::new();
+        let mut p = Presets::load(&dir);
+        let changed = p.update(&remote, fetch, |s| {
+            steps.push((s.done, s.total));
+            if s.saved {
+                shown.push(Presets::load(&dir).list.len());
+            }
+        });
+        assert!(changed.expect("update"));
+        assert_eq!(steps, (0..=20).map(|d| (d, 20)).collect::<Vec<_>>());
+        assert!(!shown.is_empty() && shown[0] < 20, "the list was saved before the last image: {shown:?}");
+        let names: Vec<_> = p.list.iter().map(|x| x.name.clone()).collect();
+        assert_eq!(names, (0..20).map(|n| n.to_string()).collect::<Vec<_>>(), "in the repository's order");
+        assert_eq!(Presets::load(&dir).list, p.list);
+        assert_eq!(fetched(), 20);
+
+        // Two added and one taken out: only the two download, and the one is deleted.
+        remote.remove(5);
+        remote.extend([file(20, 1), file(21, 1)]);
+        let mut steps = Vec::new();
+        assert!(p.update(&remote, fetch, |s| steps.push((s.done, s.total))).expect("update"));
+        assert_eq!(fetched(), 22);
+        assert_eq!(steps, [(0, 2), (1, 2), (2, 2)]);
+        assert_eq!(p.list.len(), 21);
+        assert!(!dir.join(format!("{}.png", sha(5, 1))).exists());
+
+        // Nothing new: nothing downloads and progress isn't called.
+        let mut steps = 0;
+        assert!(!p.update(&remote, fetch, |_| steps += 1).expect("update"));
+        assert_eq!((fetched(), steps), (22, 0));
+
+        // 3 changed but doesn't download: the older copy stays, with its new name.
+        remote[3] = RemoteFile { chapter: "Renamed".into(), ..file(3, 2) };
+        let fail = |url: &str| if url == "3" { Err(Error::parse("test", "offline")) } else { fetch(url) };
+        assert!(p.update(&remote, fail, |_| {}).expect("update"));
+        assert_eq!((p.list[3].sha.clone(), p.list[3].chapter.as_str()), (sha(3, 1), "Renamed"));
+        assert!(dir.join(format!("{}.png", sha(3, 1))).is_file());
+
+        // An image left behind when the app closed during a download is deleted.
+        let stray = dir.join(format!("{}.png", sha(99, 1)));
+        fs::write(&stray, b"stray").expect("stray");
+        p.update(&remote, fetch, |_| {}).expect("update");
+        assert!(!stray.exists());
+        assert!(dir.join("index.json").is_file());
         let _ = fs::remove_dir_all(dir);
     }
 
