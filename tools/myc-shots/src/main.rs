@@ -4,7 +4,11 @@
 //! code the app uses to fill the window. Nothing touches the system: no hosts file, no firewall,
 //! no network.
 //!
-//! `cargo run -p myc-shots -- <output folder>`
+//! `cargo run -p myc-shots -- <output folder> [promo background]`
+//!
+//! Also draws the README's promo art (`promo.png`) and download buttons; see [`promo`].
+
+mod promo;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -16,7 +20,7 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, TimeZone};
 use myc_app::avatars::Pixels;
 use myc_app::gamefiles::{Kind, Tile};
-use myc_app::model::{BuildInfo, CurrentMatch, FolderState, Msg, PresetFetch, State, UpdatePhase};
+use myc_app::model::{BuildInfo, CurrentMatch, FolderState, PresetFetch, State, UpdatePhase};
 use myc_app::updater::{Failure, Staged};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
 use myc_core::credits::Person as GhPerson;
@@ -190,7 +194,6 @@ fn sample_state(lang: Option<Lang>, dark: bool) -> State {
     s.install = Some(PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Dead by Daylight"));
     s.folder = FolderState::Auto;
     s.trailer = Trailer::Plays;
-    s.servers_note = Some(Msg::new("restart_hint", 1));
     let mut credits = BTreeMap::new();
     credits.insert(
         myc_core::credits::CREATOR_ID,
@@ -545,4 +548,7 @@ fn main() {
         snapshot(&fw, &out.join(format!("tray-update-{mode}.png")));
         let _ = flyout.hide();
     }
+
+    promo::render(&out, std::env::args().nth(2).map(PathBuf::from).as_deref());
+    promo::buttons(&out);
 }
