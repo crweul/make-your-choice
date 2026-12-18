@@ -294,9 +294,7 @@ fn strip_comment(line: &str) -> &str {
             Some(q) if c == q => quote = None,
             Some(_) => {}
             // A quote opens a value only at its start (not the one in "Freddy's").
-            None if (c == '"' || c == '\'') && (prev.is_whitespace() || prev == '[' || prev == ',') => {
-                quote = Some(c)
-            }
+            None if (c == '"' || c == '\'') && (prev.is_whitespace() || prev == '[' || prev == ',') => quote = Some(c),
             None if c == '#' && prev.is_whitespace() => return &line[..i],
             None => {}
         }
@@ -451,7 +449,13 @@ impl Presets {
                         let file = format!("{}.{}", r.sha, r.ext);
                         fs::write(self.dir.join(&file), &bytes)?;
                         let id = image_id(&bytes);
-                        slots[i] = Some(Preset { name: r.name.clone(), chapter: r.chapter.clone(), id, sha: r.sha.clone(), file });
+                        slots[i] = Some(Preset {
+                            name: r.name.clone(),
+                            chapter: r.chapter.clone(),
+                            id,
+                            sha: r.sha.clone(),
+                            file,
+                        });
                     }
                     Err(e) => log::info!("splash preset {}: {e}", r.name),
                 }
@@ -492,7 +496,9 @@ impl Presets {
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let ours = name.split_once('.').is_some_and(|(sha, _)| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
+            let ours = name
+                .split_once('.')
+                .is_some_and(|(sha, _)| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
             if ours && !self.list.iter().any(|p| p.file == name) {
                 let _ = fs::remove_file(entry.path());
             }
