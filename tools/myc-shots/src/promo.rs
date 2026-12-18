@@ -158,9 +158,9 @@ slint::slint! {
                 background: @radial-gradient(circle, #7a60a140 0%, #7a60a117 40%, #7a60a100 70%);
             }
 
-            // The name, what it does, what it has, and where to get it, as far from the top and
-            // bottom edges as from the left one. The title moves up by its line's space above the
-            // capitals.
+            // The name, what it does and what it has at the top, and where to get it at the bottom,
+            // as far from those edges as from the left one. The title moves up by its line's space
+            // above the capitals.
             VerticalLayout {
                 x: 52px;
                 y: 34px;
@@ -168,45 +168,48 @@ slint::slint! {
                 height: parent.height - self.y - 52px;
                 alignment: space-between;
                 VerticalLayout {
-                    spacing: 18px;
+                    spacing: 28px;
                     VerticalLayout {
-                        spacing: -14px;
-                        Text {
-                            text: "Make Your";
-                            font-size: 70px;
-                            font-weight: 800;
-                            letter-spacing: -1.6px;
-                            color: #ffffff;
+                        spacing: 18px;
+                        VerticalLayout {
+                            spacing: -14px;
+                            Text {
+                                text: "Make Your";
+                                font-size: 70px;
+                                font-weight: 800;
+                                letter-spacing: -1.6px;
+                                color: #ffffff;
+                            }
+                            Text {
+                                text: "Choice";
+                                font-size: 70px;
+                                font-weight: 800;
+                                letter-spacing: -1.6px;
+                                color: #ffffff;
+                            }
                         }
                         Text {
-                            text: "Choice";
-                            font-size: 70px;
-                            font-weight: 800;
-                            letter-spacing: -1.6px;
-                            color: #ffffff;
+                            text: "Pick the Dead by Daylight server regions you want to play on.";
+                            font-size: 21px;
+                            font-weight: 450;
+                            color: #ffffffbd;
+                            wrap: word-wrap;
                         }
                     }
-                    Text {
-                        text: "Pick the Dead by Daylight server regions you want to play on.";
-                        font-size: 21px;
-                        font-weight: 450;
-                        color: #ffffffbd;
-                        wrap: word-wrap;
-                    }
-                }
-                VerticalLayout {
-                    spacing: 10px;
-                    HorizontalLayout {
-                        alignment: start;
+                    VerticalLayout {
                         spacing: 10px;
-                        Chip { icon: @image-url("../../assets/icons/globe.svg"); text: "Region selection"; }
-                        Chip { icon: @image-url("../../assets/icons/hourglass.svg"); text: "Queue times"; }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 10px;
-                        Chip { icon: @image-url("../../assets/icons/history.svg"); text: "Match history"; }
-                        Chip { icon: @image-url("../../assets/icons/image.svg"); text: "Splash art"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            Chip { icon: @image-url("../../assets/icons/globe.svg"); text: "Region selection"; }
+                            Chip { icon: @image-url("../../assets/icons/hourglass.svg"); text: "Queue times"; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            Chip { icon: @image-url("../../assets/icons/history.svg"); text: "Match history"; }
+                            Chip { icon: @image-url("../../assets/icons/image.svg"); text: "Splash art"; }
+                        }
                     }
                 }
                 HorizontalLayout {
