@@ -104,7 +104,7 @@ slint::slint! {
                     width: 16px;
                     height: 16px;
                     source: root.icon;
-                    colorize: #d9cdee;
+                    colorize: #ffffffe0;
                 }
             }
             Text {
@@ -168,9 +168,9 @@ slint::slint! {
                 height: parent.height - self.y - 52px;
                 alignment: space-between;
                 VerticalLayout {
-                    spacing: 28px;
+                    spacing: 14px;
                     VerticalLayout {
-                        spacing: 18px;
+                        spacing: 9px;
                         VerticalLayout {
                             spacing: -14px;
                             Text {
