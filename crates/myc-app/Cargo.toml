@@ -1,6 +1,6 @@
 [package]
 name = "myc-app"
-description = "Make Your Choice: pick the Dead by Daylight server regions you play on."
+description = "Make Your Choice: pick the Dead by Daylight server regions you want to play on."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -61,8 +61,9 @@ maintainer = "Kaii <109703063+crweul@users.noreply.github.com>"
 copyright = "Kaii"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
-Pick the Dead by Daylight server regions you play on. Make Your Choice steers matchmaking \
-through the hosts file and can block the other regions with nftables. It updates itself."""
+Pick the Dead by Daylight server regions you want to play on. Make Your Choice steers \
+matchmaking through the hosts file and can block the other regions with nftables. It updates \
+itself."""
 section = "games"
 priority = "optional"
 depends = "$auto, pkexec | policykit-1"

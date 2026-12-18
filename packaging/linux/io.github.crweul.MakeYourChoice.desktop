@@ -2,11 +2,11 @@
 Type=Application
 Name=Make Your Choice
 GenericName=Server region selector
-Comment=Pick the Dead by Daylight server regions you play on
-Comment[de]=Wähle die Dead-by-Daylight-Serverregionen, auf denen du spielst
-Comment[fr]=Choisissez les régions de serveurs de Dead by Daylight où vous jouez
-Comment[es]=Elige las regiones de servidores de Dead by Daylight en las que juegas
-Comment[ru]=Выберите регионы серверов Dead by Daylight, на которых вы играете
+Comment=Pick the Dead by Daylight server regions you want to play on
+Comment[de]=Wähle die Dead-by-Daylight-Serverregionen, auf denen du spielen willst
+Comment[fr]=Choisissez les régions de serveurs de Dead by Daylight sur lesquelles vous voulez jouer
+Comment[es]=Elige las regiones de servidores de Dead by Daylight en las que quieres jugar
+Comment[ru]=Выбирайте регионы серверов Dead by Daylight, на которых хотите играть
 Exec=make-your-choice
 Icon=make-your-choice
 Terminal=false
