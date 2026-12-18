@@ -168,9 +168,9 @@ slint::slint! {
                 height: parent.height - self.y - 52px;
                 alignment: space-between;
                 VerticalLayout {
-                    spacing: 14px;
+                    spacing: 28px;
                     VerticalLayout {
-                        spacing: 9px;
+                        spacing: -5px;
                         VerticalLayout {
                             spacing: -14px;
                             Text {
