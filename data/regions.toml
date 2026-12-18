@@ -1,0 +1,136 @@
+# Region catalog for Make Your Choice.
+# `hosts` are the names the game resolves: the GameLift service endpoint and its UDP ping beacon.
+# Hong Kong has no GameLift service endpoint; the game reaches it through EC2.
+# City names are per language. Frankfurt is always Frankfurt am Main (or the local form).
+
+[[region]]
+code = "eu-west-2"
+group = "europe"
+hosts = ["gamelift.eu-west-2.amazonaws.com", "gamelift-ping.eu-west-2.api.aws"]
+name = { en = "London", de = "London", fr = "Londres", es = "Londres", ru = "Лондон" }
+
+[[region]]
+code = "eu-west-1"
+group = "europe"
+hosts = ["gamelift.eu-west-1.amazonaws.com", "gamelift-ping.eu-west-1.api.aws"]
+name = { en = "Ireland", de = "Irland", fr = "Irlande", es = "Irlanda", ru = "Ирландия" }
+
+[[region]]
+code = "eu-central-1"
+group = "europe"
+hosts = ["gamelift.eu-central-1.amazonaws.com", "gamelift-ping.eu-central-1.api.aws"]
+name = { en = "Frankfurt am Main", de = "Frankfurt am Main", fr = "Francfort-sur-le-Main", es = "Fráncfort del Meno", ru = "Франкфурт-на-Майне" }
+
+[[region]]
+code = "us-east-1"
+group = "americas"
+hosts = ["gamelift.us-east-1.amazonaws.com", "gamelift-ping.us-east-1.api.aws"]
+name = { en = "N. Virginia", de = "Nord-Virginia", fr = "Virginie du Nord", es = "Virginia del Norte", ru = "Северная Виргиния" }
+
+[[region]]
+code = "us-east-2"
+group = "americas"
+hosts = ["gamelift.us-east-2.amazonaws.com", "gamelift-ping.us-east-2.api.aws"]
+name = { en = "Ohio", de = "Ohio", fr = "Ohio", es = "Ohio", ru = "Огайо" }
+
+[[region]]
+code = "us-west-1"
+group = "americas"
+hosts = ["gamelift.us-west-1.amazonaws.com", "gamelift-ping.us-west-1.api.aws"]
+name = { en = "N. California", de = "Nordkalifornien", fr = "Californie du Nord", es = "California del Norte", ru = "Северная Калифорния" }
+
+[[region]]
+code = "us-west-2"
+group = "americas"
+hosts = ["gamelift.us-west-2.amazonaws.com", "gamelift-ping.us-west-2.api.aws"]
+name = { en = "Oregon", de = "Oregon", fr = "Oregon", es = "Oregón", ru = "Орегон" }
+
+[[region]]
+code = "ca-central-1"
+group = "americas"
+hosts = ["gamelift.ca-central-1.amazonaws.com", "gamelift-ping.ca-central-1.api.aws"]
+name = { en = "Canada (Central)", de = "Kanada (Mitte)", fr = "Canada (Centre)", es = "Canadá (Centro)", ru = "Канада (Центр)" }
+
+[[region]]
+code = "sa-east-1"
+group = "americas"
+hosts = ["gamelift.sa-east-1.amazonaws.com", "gamelift-ping.sa-east-1.api.aws"]
+name = { en = "São Paulo", de = "São Paulo", fr = "São Paulo", es = "São Paulo", ru = "Сан-Паулу" }
+
+[[region]]
+code = "ap-northeast-1"
+group = "asia"
+hosts = ["gamelift.ap-northeast-1.amazonaws.com", "gamelift-ping.ap-northeast-1.api.aws"]
+name = { en = "Tokyo", de = "Tokio", fr = "Tokyo", es = "Tokio", ru = "Токио" }
+
+[[region]]
+code = "ap-northeast-2"
+group = "asia"
+hosts = ["gamelift.ap-northeast-2.amazonaws.com", "gamelift-ping.ap-northeast-2.api.aws"]
+name = { en = "Seoul", de = "Seoul", fr = "Séoul", es = "Seúl", ru = "Сеул" }
+
+[[region]]
+code = "ap-south-1"
+group = "asia"
+hosts = ["gamelift.ap-south-1.amazonaws.com", "gamelift-ping.ap-south-1.api.aws"]
+name = { en = "Mumbai", de = "Mumbai", fr = "Mumbai", es = "Mumbai", ru = "Мумбаи" }
+
+[[region]]
+code = "ap-southeast-1"
+group = "asia"
+hosts = ["gamelift.ap-southeast-1.amazonaws.com", "gamelift-ping.ap-southeast-1.api.aws"]
+name = { en = "Singapore", de = "Singapur", fr = "Singapour", es = "Singapur", ru = "Сингапур" }
+
+[[region]]
+code = "ap-east-1"
+group = "asia"
+hosts = ["ec2.ap-east-1.amazonaws.com", "gamelift-ping.ap-east-1.api.aws"]
+name = { en = "Hong Kong", de = "Hongkong", fr = "Hong Kong", es = "Hong Kong", ru = "Гонконг" }
+
+[[region]]
+code = "ap-southeast-2"
+group = "oceania"
+hosts = ["gamelift.ap-southeast-2.amazonaws.com", "gamelift-ping.ap-southeast-2.api.aws"]
+name = { en = "Sydney", de = "Sydney", fr = "Sydney", es = "Sídney", ru = "Сидней" }
+
+# Regions Dead by Daylight doesn't offer. They are always blocked, for stability, and never shown.
+
+[[always_blocked]]
+code = "af-south-1"
+hosts = ["gamelift.af-south-1.amazonaws.com", "gamelift-ping.af-south-1.api.aws"]
+
+[[always_blocked]]
+code = "ap-northeast-3"
+hosts = ["gamelift.ap-northeast-3.amazonaws.com", "gamelift-ping.ap-northeast-3.api.aws"]
+
+[[always_blocked]]
+code = "eu-north-1"
+hosts = ["gamelift.eu-north-1.amazonaws.com", "gamelift-ping.eu-north-1.api.aws"]
+
+[[always_blocked]]
+code = "eu-west-3"
+hosts = ["gamelift.eu-west-3.amazonaws.com", "gamelift-ping.eu-west-3.api.aws"]
+
+[[always_blocked]]
+code = "eu-south-1"
+hosts = ["gamelift.eu-south-1.amazonaws.com", "gamelift-ping.eu-south-1.api.aws"]
+
+[[always_blocked]]
+code = "me-south-1"
+hosts = ["gamelift.me-south-1.amazonaws.com", "gamelift-ping.me-south-1.api.aws"]
+
+[[always_blocked]]
+code = "ap-southeast-5"
+hosts = ["gamelift.ap-southeast-5.amazonaws.com", "gamelift-ping.ap-southeast-5.api.aws"]
+
+[[always_blocked]]
+code = "ap-southeast-7"
+hosts = ["gamelift.ap-southeast-7.amazonaws.com", "gamelift-ping.ap-southeast-7.api.aws"]
+
+[[always_blocked]]
+code = "cn-north-1"
+hosts = ["gamelift.cn-north-1.amazonaws.com.cn", "gamelift-ping.cn-north-1.api.aws"]
+
+[[always_blocked]]
+code = "cn-northwest-1"
+hosts = ["gamelift.cn-northwest-1.amazonaws.com.cn", "gamelift-ping.cn-northwest-1.api.aws"]

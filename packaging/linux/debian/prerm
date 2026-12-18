@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# Take the region lock off (hosts entries and nftables rules) when the package is removed, so the
+# game is never left blocked. Upgrades keep it.
+if [ "$1" = "remove" ]; then
+    /usr/bin/make-your-choice helper disable >/dev/null 2>&1 || true
+fi
+#DEBHELPER#
+exit 0

@@ -1,0 +1,510 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { T } from "tx.slint";
+import { Person, KeyValue, Note, UpdateInfo } from "../structs.slint";
+import { Icon, Spinner, Button, ButtonKind, Panel, SectionTitle, ScrollArea, SettingRow, BrandButton } from "../widgets.slint";
+
+component Skeleton inherits Rectangle {
+    border-radius: self.height / 2;
+    background: Theme.bd;
+}
+
+component ThanksChip inherits Rectangle {
+    in property <Person> person;
+    callback open();
+    height: 32px;
+    preferred-width: lay.preferred-width;
+    border-radius: Theme.r-btn;
+    background: ta.has-hover && person.ready ? Theme.bd : Theme.sf2;
+    accessible-role: button;
+    accessible-label: person.name;
+    accessible-action-default => { root.open(); }
+    lay := HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 12px;
+        spacing: 8px;
+        Rectangle {
+            y: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: Theme.bd;
+            clip: true;
+            if !root.person.has-avatar: Text {
+                text: root.person.initial;
+                color: Theme.mu;
+                font-size: 11px;
+                font-weight: 650;
+            }
+            if root.person.has-avatar: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.person.avatar;
+                image-fit: cover;
+            }
+        }
+        if root.person.ready: Text {
+            text: root.person.name;
+            font-weight: 500;
+            color: Theme.tx;
+            vertical-alignment: center;
+        }
+        if !root.person.ready: Skeleton {
+            y: 11px;
+            width: 88px;
+            height: 10px;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.person.ready;
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+}
+
+export component AboutView inherits ScrollArea {
+    in property <string> version;
+    in property <bool> checking;
+    in property <bool> up-to-date;
+    in property <Note> update-note;
+    in property <UpdateInfo> upd;
+    in property <Person> creator;
+    in property <[Person]> thanks;
+    in property <[KeyValue]> build-rows;
+    callback check-updates();
+    callback restart-update();
+    callback retry-update();
+    callback release-notes();
+    callback open-url(string);
+    callback show-licenses();
+
+    content-height: body.preferred-height;
+
+    body := VerticalLayout {
+        width: parent.width;
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 2px;
+        padding-bottom: 22px;
+        spacing: 14px;
+        alignment: start;
+
+        Panel {
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 16px;
+                Image {
+                    source: Icons.logo;
+                    width: 60px;
+                    height: 60px;
+                }
+                VerticalLayout {
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: "Make Your Choice";
+                            font-size: 18px;
+                            font-weight: 650;
+                            color: Theme.tx;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 19px;
+                            border-radius: Theme.r-small;
+                            background: root.upd.state == 4 ? Theme.bas : Theme.sf2;
+                            preferred-width: badge.preferred-width;
+                            badge := HorizontalLayout {
+                                padding-left: root.upd.state == 4 ? 6px : 8px;
+                                padding-right: 8px;
+                                spacing: 4px;
+                                if root.upd.state == 4: Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    source: Icons.circle-alert;
+                                    size: 12px;
+                                    colorize: Theme.ba;
+                                }
+                                Text {
+                                    text: "v" + root.version;
+                                    color: root.upd.state == 4 ? Theme.ba : Theme.mu;
+                                    font-size: 11.5px;
+                                    font-weight: root.upd.state == 4 ? 650 : 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: T.tx.tagline;
+                        font-size: 12.5px;
+                        color: Theme.mu;
+                        wrap: word-wrap;
+                    }
+                    // Nothing to do, or downloading in the background.
+                    if root.upd.state <= 1: HorizontalLayout {
+                        padding-top: 8px;
+                        spacing: 10px;
+                        alignment: start;
+                        Button {
+                            height: 30px;
+                            pad: 12px;
+                            font-size: 12.5px;
+                            text: root.checking ? T.tx.checking : T.tx.check-updates;
+                            busy: root.checking;
+                            enabled: root.upd.state == 0;
+                            clicked => { root.check-updates(); }
+                        }
+                        if root.upd.state == 1: HorizontalLayout {
+                            spacing: 6px;
+                            Spinner {
+                                y: (parent.height - self.height) / 2;
+                                size: 13px;
+                            }
+                            Text {
+                                text: root.upd.title;
+                                font-size: 12px;
+                                color: Theme.mu;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if root.upd.state == 0 && root.up-to-date: HorizontalLayout {
+                            spacing: 5px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.check;
+                                size: 13px;
+                                colorize: Theme.ok;
+                            }
+                            Text {
+                                text: T.tx.up-to-date;
+                                font-size: 12px;
+                                color: Theme.ok;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if root.upd.state == 0 && root.update-note.text != "": Text {
+                            text: root.update-note.text;
+                            font-size: 12px;
+                            color: root.update-note.kind == 3 ? Theme.ba : Theme.mu;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    // Downloaded: installs at the next start, or now.
+                    if root.upd.state == 2 || root.upd.state == 3: VerticalLayout {
+                        padding-top: 6px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Icon {
+                                y: 1px;
+                                source: Icons.circle-check-big;
+                                size: 14px;
+                                colorize: Theme.ok;
+                            }
+                            Text {
+                                text: root.upd.title;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: Theme.ok;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Button {
+                                height: 30px;
+                                kind: ButtonKind.primary;
+                                font-size: 12.5px;
+                                icon: Icons.rotate-cw;
+                                text: root.upd.state == 3 ? T.tx.restarting : T.tx.restart-now;
+                                busy: root.upd.state == 3;
+                                clicked => { root.restart-update(); }
+                            }
+                            if root.upd.state == 2: Button {
+                                height: 30px;
+                                pad: 12px;
+                                font-size: 12.5px;
+                                text: T.tx.whats-new;
+                                icon: Icons.external-link;
+                                icon-after: true;
+                                clicked => { root.release-notes(); }
+                            }
+                        }
+                    }
+
+                    // The download failed, retries included.
+                    if root.upd.state == 4: VerticalLayout {
+                        padding-top: 6px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Icon {
+                                y: 1px;
+                                source: Icons.circle-alert;
+                                size: 14px;
+                                colorize: Theme.ba;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: root.upd.title;
+                                    font-size: 12.5px;
+                                    font-weight: 650;
+                                    color: Theme.ba;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.upd.detail;
+                                    font-size: 12.5px;
+                                    color: Theme.mu;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Button {
+                                height: 30px;
+                                pad: 12px;
+                                font-size: 12.5px;
+                                icon: Icons.rotate-cw;
+                                text: T.tx.try-again;
+                                clicked => { root.retry-update(); }
+                            }
+                            Button {
+                                height: 30px;
+                                pad: 12px;
+                                font-size: 12.5px;
+                                text: T.tx.download-gh;
+                                icon: Icons.external-link;
+                                icon-after: true;
+                                clicked => { root.release-notes(); }
+                            }
+                        }
+                    }
+
+                    // A new version this copy can't install itself.
+                    if root.upd.state == 5: VerticalLayout {
+                        padding-top: 6px;
+                        spacing: 6px;
+                        VerticalLayout {
+                            Text {
+                                text: root.upd.title;
+                                font-size: 12.5px;
+                                font-weight: 650;
+                                color: Theme.tx;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.upd.detail;
+                                font-size: 12.5px;
+                                color: Theme.mu;
+                                wrap: word-wrap;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                height: 30px;
+                                pad: 12px;
+                                font-size: 12.5px;
+                                text: T.tx.get-on-gh;
+                                icon: Icons.external-link;
+                                icon-after: true;
+                                clicked => { root.release-notes(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 14px;
+            Panel {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    SectionTitle {
+                        text: T.tx.creator-title.to-uppercase();
+                        color: Theme.acx;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            width: 60px;
+                            height: 60px;
+                            border-radius: 30px;
+                            background: Theme.acs;
+                            Rectangle {
+                                width: 56px;
+                                height: 56px;
+                                border-radius: 28px;
+                                background: Theme.sf;
+                            }
+                            Rectangle {
+                                width: 50px;
+                                height: 50px;
+                                border-radius: 25px;
+                                background: Theme.ac;
+                                clip: true;
+                                if !root.creator.has-avatar: Text {
+                                    text: root.creator.initial;
+                                    color: Theme.act;
+                                    font-size: 21px;
+                                    font-weight: 650;
+                                }
+                                if root.creator.has-avatar: Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: root.creator.avatar;
+                                    image-fit: cover;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            if root.creator.ready: Text {
+                                text: root.creator.name;
+                                font-size: 17px;
+                                font-weight: 650;
+                                color: Theme.tx;
+                                overflow: elide;
+                            }
+                            if root.creator.ready && root.creator.handle != "": Text {
+                                text: root.creator.handle;
+                                font-size: 12px;
+                                color: Theme.mu;
+                            }
+                            if !root.creator.ready: VerticalLayout {
+                                spacing: 8px;
+                                Skeleton { width: 96px; height: 12px; }
+                                Skeleton { width: 64px; height: 9px; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        vertical-stretch: 1;
+                        spacing: 8px;
+                        Button {
+                            y: parent.height - self.height;
+                            height: 32px;
+                            pad: 12px;
+                            font-size: 12.5px;
+                            icon: Icons.github;
+                            text: T.tx.profile;
+                            clicked => { root.open-url(root.creator.url); }
+                        }
+                        BrandButton {
+                            y: parent.height - self.height;
+                            height: 32px;
+                            text: "Ko-fi";
+                            icon: Icons.kofi;
+                            top: #ff6b68;
+                            bottom: #f0504d;
+                            edge: #d8413e;
+                            ink: #2a0b0b;
+                            clicked => { root.open-url("https://ko-fi.com/kylo"); }
+                        }
+                    }
+                }
+            }
+            Panel {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    alignment: start;
+                    SectionTitle { text: T.tx.build-title.to-uppercase(); }
+                    VerticalLayout {
+                        spacing: 6px;
+                        for row in root.build-rows: HorizontalLayout {
+                            spacing: 14px;
+                            Text {
+                                text: row.k;
+                                font-size: 12.5px;
+                                color: Theme.mu;
+                            }
+                            Text {
+                                text: row.v;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                color: Theme.tx;
+                                horizontal-alignment: right;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                SectionTitle { text: T.tx.thanks-title.to-uppercase(); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for person in root.thanks: ThanksChip {
+                        person: person;
+                        open => { root.open-url(person.url); }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            VerticalLayout {
+                SettingRow {
+                    title: "Discord";
+                    desc: T.tx.discord-d;
+                    Button {
+                        height: 32px;
+                        pad: 12px;
+                        icon: Icons.external-link;
+                        icon-after: true;
+                        text: T.tx.join;
+                        clicked => { root.open-url("https://discord.gg/xEMyAA8gn8"); }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 14px;
+            padding-left: 2px;
+            Button {
+                kind: ButtonKind.quiet;
+                height: 28px;
+                pad: 8px;
+                font-size: 12px;
+                text-color: Theme.acx;
+                text: T.tx.licenses;
+                clicked => { root.show-licenses(); }
+            }
+            Text {
+                text: T.tx.disclaimer;
+                font-size: 12px;
+                color: Theme.fa;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}

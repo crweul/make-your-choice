@@ -20,17 +20,37 @@ Make Your Choice is a server region changer for Dead by Daylight. It allows you 
 # Table of Contents
 - [Make Your Choice](#make-your-choice)
 - [Installation](#installation)
-  - [Supported Windows Versions](#supported-windows-versions)
+  - [Windows](#windows)
+  - [Linux](#linux)
   - [UAC Popup & SmartScreen Alert](#uac-popup--smartscreen-alert)
 - [Screenshots](#screenshots)
+- [Building from source](#building-from-source)
 - [Frequently Asked Questions](#faq)
 
 # Installation
-Download the latest `.exe` file from the [Releases](https://github.com/crweul/make-your-choice/releases/latest) page and run it as administrator.
 
-## Supported Windows Versions
-- Windows 10
-- Windows 11
+## Windows
+Download the latest `Setup.exe` from the [Releases](https://github.com/crweul/make-your-choice/releases/latest) page and run it. It installs Make Your Choice for all users and adds it to the Start menu. Windows 10 and 11 (64-bit) are supported.
+
+After that you never have to download it again: Make Your Choice checks for updates and installs them for you from **About → Update**. Uninstalling it (Settings → Apps) turns the region lock off first, so the game is never left blocked.
+
+## Linux
+There are two downloads on the [Releases](https://github.com/crweul/make-your-choice/releases/latest) page. Both update themselves from **About → Update**, and both run as your normal user: when you apply or disable your regions, your system asks for your password (through polkit), and only that step runs as root.
+
+**Debian, Ubuntu, Linux Mint, Pop!_OS and other apt-based systems:** install the `.deb`. It adds Make Your Choice to your app menu. Removing the package turns the region lock off first.
+
+```sh
+sudo apt install ./MakeYourChoice-*.deb
+```
+
+**Any other distribution (and Steam Deck):** use the `.AppImage`. Make it executable and run it.
+
+```sh
+chmod +x MakeYourChoice-*.AppImage
+./MakeYourChoice-*.AppImage
+```
+
+On Linux, Strict mode uses nftables. Its rules cover UDP ports 7770–7820 for every app (not only the game) and are cleared when you restart your computer, so open Make Your Choice and apply again after a restart. Showing the server of your current match needs the `CAP_NET_RAW` capability; everything else works without it.
 
 ## UAC Popup & SmartScreen Alert
 The application needs to be run with [administrator permissions](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/) to ensure the hosts file can be edited. Since I don't want to pay Microsoft a fee for getting this free application signed, you will be met with a prompt to trust the unknown developer.  
@@ -40,10 +60,30 @@ The application needs to be run with [administrator permissions](https://learn.m
 <img src="https://i.imgur.com/36jV4su.png" alt="Main" height="450"> <img src="https://i.imgur.com/45Gesfc.png" alt="Main" height="450">  
 *Screenshots taken on Windows 11 Pro 25H2*
 
+# Building from source
+You need [Rust](https://rustup.rs) 1.88 or newer. On Windows, also the Visual Studio C++ build tools. On Linux, the development packages for fontconfig, freetype, xkbcommon, Wayland, X11 and D-Bus (see `.github/workflows/ci.yml` for the exact list).
+
+```sh
+cargo build --release
+cargo test --workspace
+```
+
+The app is `target/release/make-your-choice`. To build the Windows installer, install [Inno Setup 7](https://jrsoftware.org/isinfo.php) and run `iscc packaging\windows\make-your-choice.iss` after the release build; it lands in `dist\`. The version comes from `Cargo.toml`, the only place it is set.
+
+The code is split into three crates:
+
+| Crate | What it does |
+| --- | --- |
+| `crates/myc-core` | Regions, the hosts block, firewall plans, latency, the Dead by Queue and GitHub APIs, settings and translations. No system changes, fully tested. |
+| `crates/myc-platform` | Everything that touches the system: the hosts file, Windows Firewall or nftables, autostart, notifications, match detection. |
+| `crates/myc-app` | The window and tray (built with [Slint](https://slint.dev)) and the logic that connects them. |
+
+Translations live in `lang/`, the region list in `data/regions.toml`.
+
 # FAQ
 <details>
   <summary><b>Does Make Your Choice work on Steam Deck?</b></summary>
-  No. The Linux build has been discontinued; Make Your Choice is currently Windows-only.
+  Make Your Choice 3.0 runs on Linux again, as an AppImage. Support for the Steam Deck (in desktop mode) is still being tested.
   <br>
 </details>
 <details>

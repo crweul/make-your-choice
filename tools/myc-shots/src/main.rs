@@ -1,0 +1,336 @@
+//! Renders the Make Your Choice window to PNG files without opening anything on screen.
+//!
+//! Uses Slint's software renderer with an in-memory window and a sample state, through the same
+//! code the app uses to fill the window. Nothing touches the system: no hosts file, no firewall,
+//! no network.
+//!
+//! `cargo run -p myc-shots -- <output folder>`
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use myc_app::model::{BuildInfo, CurrentMatch, FolderState, Msg, State, UpdatePhase};
+use myc_app::updater::{Failure, Staged};
+use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
+use myc_core::credits::Person as GhPerson;
+use myc_core::dbq::Queue;
+use myc_core::game::Trailer;
+use myc_core::hosts;
+use myc_core::i18n::Lang;
+use myc_core::plan::{Firewall, LastApply, Observed, Plan};
+use myc_core::regions::Catalog;
+use myc_core::settings::{Settings, Theme as ThemeMode};
+use myc_core::update::{Release, Version};
+use myc_platform::appearance::Appearance;
+use slint::ComponentHandle;
+use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
+use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
+
+const SCALE: f32 = 2.0;
+
+struct Headless {
+    windows: RefCell<Vec<Rc<MinimalSoftwareWindow>>>,
+    clock: Cell<Duration>,
+}
+
+impl Platform for Headless {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        w.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+        self.windows.borrow_mut().push(w.clone());
+        Ok(w)
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.clock.get()
+    }
+}
+
+thread_local! {
+    static PLATFORM: RefCell<Option<Rc<Headless>>> = const { RefCell::new(None) };
+}
+
+struct Shared(Rc<Headless>);
+
+impl Platform for Shared {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        self.0.create_window_adapter()
+    }
+    fn duration_since_start(&self) -> Duration {
+        self.0.duration_since_start()
+    }
+}
+
+fn platform() -> Rc<Headless> {
+    PLATFORM.with(|p| p.borrow().clone()).expect("platform")
+}
+
+/// Lets animations finish (switch knobs, fades) before a picture is taken.
+fn settle() {
+    let p = platform();
+    for _ in 0..8 {
+        p.clock.set(p.clock.get() + Duration::from_millis(250));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+fn snapshot(window: &MinimalSoftwareWindow, out: &Path) {
+    settle();
+    let size = window.window().size();
+    let (w, h) = (size.width as usize, size.height as usize);
+    let mut buf = vec![PremultipliedRgbaColor::default(); w * h];
+    window.request_redraw();
+    window.draw_if_needed(|r| {
+        r.render(&mut buf, w);
+    });
+    let mut img = image::RgbaImage::new(w as u32, h as u32);
+    for (px, c) in img.pixels_mut().zip(buf.iter()) {
+        let a = c.alpha;
+        let un =
+            |v: u8| if a == 0 { 0 } else { ((u16::from(v) * 255 + u16::from(a) / 2) / u16::from(a)).min(255) as u8 };
+        *px = image::Rgba([un(c.red), un(c.green), un(c.blue), a]);
+    }
+    img.save(out).unwrap_or_else(|e| panic!("save {}: {e}", out.display()));
+    println!("wrote {}", out.display());
+}
+
+fn sample_state(lang: Option<Lang>, dark: bool) -> State {
+    let settings = Settings {
+        selected: vec!["eu-west-2".into(), "eu-central-1".into()],
+        language: lang,
+        theme: if dark { ThemeMode::Dark } else { ThemeMode::Light },
+        last_apply: Some(LastApply { strict: true, game_found: true }),
+        ..Settings::default()
+    };
+    let mut s = State::new(settings, Some(Lang::En), Appearance { dark, accent: None });
+
+    let catalog = Catalog::get();
+    let plan = Plan::new(&s.settings.selected, true, catalog).expect("plan");
+    let text = hosts::write_block("", Some(&plan.hosts_block(catalog)), &catalog.managed_hosts(), "\n");
+    s.observed = Some(Observed {
+        hosts: hosts::read_block(&text),
+        firewall: Firewall::Present { fingerprint: Some(plan.fingerprint()) },
+    });
+
+    let latency = [
+        ("eu-west-2", 24),
+        ("eu-central-1", 31),
+        ("eu-west-1", 38),
+        ("us-east-1", 97),
+        ("us-east-2", 108),
+        ("us-west-1", 162),
+        ("us-west-2", 171),
+        ("ca-central-1", 104),
+        ("sa-east-1", 203),
+        ("ap-south-1", 142),
+        ("ap-northeast-1", 236),
+        ("ap-northeast-2", 251),
+        ("ap-east-1", 198),
+        ("ap-southeast-1", 172),
+        ("ap-southeast-2", 289),
+    ];
+    s.latency = latency.iter().map(|(c, ms)| ((*c).to_owned(), *ms)).collect();
+    let mut online: HashMap<String, bool> = catalog.codes().into_iter().map(|c| (c, true)).collect();
+    online.insert("ap-east-1".into(), false);
+    online.remove("sa-east-1");
+    s.online = Some(online);
+    s.current = Some(CurrentMatch {
+        server: SocketAddrV4::new(Ipv4Addr::new(3, 120, 18, 4), 7779),
+        region: Some("eu-central-1".into()),
+    });
+    s.queue = Some(("eu-central-1".into(), Queue { killer_secs: 624, survivor_secs: 12 }));
+    s.install = Some(PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Dead by Daylight"));
+    s.folder = FolderState::Auto;
+    s.trailer = Trailer::Plays;
+    s.servers_note = Some(Msg::new("restart_hint", 1));
+    let mut credits = BTreeMap::new();
+    credits.insert(
+        myc_core::credits::CREATOR_ID,
+        GhPerson { id: myc_core::credits::CREATOR_ID, login: "crweul".into(), name: Some("Kaii".into()) },
+    );
+    s.credits = credits;
+    // A stand-in profile picture (the previews never touch the network).
+    let picture = image::RgbaImage::from_fn(128, 128, |x, y| {
+        let d = ((x as f32 - 64.0).powi(2) + (y as f32 - 52.0).powi(2)).sqrt();
+        if d < 26.0 || (y > 84 && (x as f32 - 64.0).abs() < 44.0 - (128 - y) as f32 * 0.3) {
+            image::Rgba([236, 228, 245, 255])
+        } else {
+            image::Rgba([(92 + x / 4) as u8, 64, (140 + y / 4) as u8, 255])
+        }
+    });
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(picture.as_raw(), 128, 128);
+    s.avatars.insert(myc_core::credits::CREATOR_ID, slint::Image::from_rgba8(buffer));
+    s
+}
+
+/// A sample state with version 3.1.0 out and the update at `phase`.
+fn with_update(lang: Option<Lang>, dark: bool, phase: UpdatePhase) -> State {
+    let mut s = sample_state(lang, dark);
+    s.update = Some(Release {
+        version: Version::new(3, 1, 0),
+        tag: "v3.1.0".into(),
+        page_url: "https://github.com/crweul/make-your-choice/releases/tag/v3.1.0".into(),
+        prerelease: false,
+        assets: Vec::new(),
+    });
+    s.update_phase = phase;
+    if matches!(phase, UpdatePhase::Ready | UpdatePhase::Restarting) {
+        s.staged = Some(Staged::preview(Version::new(3, 1, 0)));
+    }
+    s
+}
+
+fn fill(ui: &AppWindow, s: &State) {
+    view::theme(ui.global::<Theme>(), s);
+    view::texts(ui.global::<T>(), s);
+    ui.set_text_epoch(ui.get_text_epoch() + 1);
+    view::window_lists(ui, s);
+    ui.set_groups(view::groups(s));
+    let build = BuildInfo { git: "abc1234", date: "2026-12-18", platform: "Windows 11 (x64)".into() };
+    view::window(ui, s, &build);
+}
+
+fn main() {
+    let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "target/shots".into()));
+    std::fs::create_dir_all(&out).expect("output folder");
+    let headless = Rc::new(Headless { windows: RefCell::new(Vec::new()), clock: Cell::new(Duration::ZERO) });
+    PLATFORM.with(|p| *p.borrow_mut() = Some(headless.clone()));
+    slint::platform::set_platform(Box::new(Shared(headless.clone()))).expect("platform");
+
+    let names = ["servers", "misc", "options", "about"];
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let ui = AppWindow::new().expect("window");
+        let window = headless.windows.borrow().last().cloned().expect("adapter");
+        window.set_size(slint::PhysicalSize::new((800.0 * SCALE) as u32, (620.0 * SCALE) as u32));
+        ui.show().expect("show");
+        let s = sample_state(None, dark);
+        fill(&ui, &s);
+        for (i, name) in names.iter().enumerate() {
+            ui.set_view(i as i32);
+            snapshot(&window, &out.join(format!("{name}-{mode}.png")));
+        }
+
+        // The header popover, an edit waiting to be applied, an update, and the reset dialog.
+        ui.set_view(0);
+        ui.set_popover_open(true);
+        snapshot(&window, &out.join(format!("popover-{mode}.png")));
+        ui.set_popover_open(false);
+
+        let mut edited = sample_state(None, dark);
+        edited.settings.selected = vec!["eu-west-2".into()];
+        edited.current = Some(CurrentMatch {
+            server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
+            region: Some("us-east-1".into()),
+        });
+        edited.servers_note = None;
+        fill(&ui, &edited);
+        snapshot(&window, &out.join(format!("servers-edited-{mode}.png")));
+
+        let mut off = sample_state(None, dark);
+        off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
+        off.settings.last_apply = None;
+        off.current = None;
+        off.servers_note = None;
+        fill(&ui, &off);
+        snapshot(&window, &out.join(format!("servers-off-{mode}.png")));
+
+        // Every update state: the banner on Servers, and the About page.
+        let closed = {
+            let mut s = with_update(None, dark, UpdatePhase::Ready);
+            s.banner_closed = Some(Version::new(3, 1, 0));
+            s
+        };
+        let states = [
+            ("ready", with_update(None, dark, UpdatePhase::Ready)),
+            ("restarting", with_update(None, dark, UpdatePhase::Restarting)),
+            ("closed", closed),
+            ("downloading", with_update(None, dark, UpdatePhase::Downloading(0.42))),
+            ("failed", with_update(None, dark, UpdatePhase::Failed(Failure::Network))),
+            ("manual", with_update(None, dark, UpdatePhase::Manual)),
+        ];
+        for (name, s) in &states {
+            fill(&ui, s);
+            ui.set_view(0);
+            snapshot(&window, &out.join(format!("update-{name}-servers-{mode}.png")));
+            ui.set_view(3);
+            snapshot(&window, &out.join(format!("update-{name}-about-{mode}.png")));
+        }
+        // The longest banner and update texts.
+        for lang in [Lang::De, Lang::Ru] {
+            fill(&ui, &with_update(Some(lang), dark, UpdatePhase::Ready));
+            ui.set_view(0);
+            snapshot(&window, &out.join(format!("update-ready-servers-{}-{mode}.png", lang.code())));
+            fill(&ui, &with_update(Some(lang), dark, UpdatePhase::Failed(Failure::Disk)));
+            ui.set_view(3);
+            snapshot(&window, &out.join(format!("update-failed-about-{}-{mode}.png", lang.code())));
+        }
+        fill(&ui, &sample_state(None, dark));
+        ui.set_view(1);
+        ui.set_reset_dialog_open(true);
+        snapshot(&window, &out.join(format!("reset-dialog-{mode}.png")));
+        ui.set_reset_dialog_open(false);
+        ui.set_view(3);
+        ui.set_licenses_open(true);
+        snapshot(&window, &out.join(format!("licenses-{mode}.png")));
+        ui.set_licenses_open(false);
+
+        // Switching language while the window is open must resize the header pill.
+        for lang in [Lang::En, Lang::De] {
+            let mut off = sample_state(Some(lang), dark);
+            off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
+            off.settings.last_apply = None;
+            off.current = None;
+            fill(&ui, &off);
+            ui.set_view(0);
+            snapshot(&window, &out.join(format!("switch-{}-{mode}.png", lang.code())));
+        }
+
+        // Long-text check in other languages.
+        for lang in [Lang::De, Lang::Fr, Lang::Ru] {
+            let s = sample_state(Some(lang), dark);
+            fill(&ui, &s);
+            for (i, name) in names.iter().enumerate() {
+                ui.set_view(i as i32);
+                snapshot(&window, &out.join(format!("{name}-{}-{mode}.png", lang.code())));
+            }
+            // The longest header pill: disabled and not in a match.
+            let mut off = sample_state(Some(lang), dark);
+            off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
+            off.settings.last_apply = None;
+            off.current = None;
+            fill(&ui, &off);
+            ui.set_view(0);
+            snapshot(&window, &out.join(format!("servers-off-{}-{mode}.png", lang.code())));
+            // A match on an address Amazon doesn't tie to a region.
+            let mut global = sample_state(Some(lang), dark);
+            global.current =
+                Some(CurrentMatch { server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786), region: None });
+            fill(&ui, &global);
+            ui.set_popover_open(true);
+            snapshot(&window, &out.join(format!("unknown-region-{}-{mode}.png", lang.code())));
+            ui.set_popover_open(false);
+        }
+        let _ = ui.hide();
+
+        // The tray flyout.
+        let flyout = TrayFlyout::new().expect("flyout");
+        let fw = headless.windows.borrow().last().cloned().expect("adapter");
+        let s = sample_state(None, dark);
+        view::theme(flyout.global::<Theme>(), &s);
+        view::texts(flyout.global::<T>(), &s);
+        view::flyout(&flyout, &s);
+        flyout.show().expect("show");
+        fw.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (206.0 * SCALE) as u32));
+        snapshot(&fw, &out.join(format!("tray-{mode}.png")));
+        let ready = with_update(None, dark, UpdatePhase::Ready);
+        view::flyout(&flyout, &ready);
+        fw.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (246.0 * SCALE) as u32));
+        snapshot(&fw, &out.join(format!("tray-update-{mode}.png")));
+        let _ = flyout.hide();
+    }
+}

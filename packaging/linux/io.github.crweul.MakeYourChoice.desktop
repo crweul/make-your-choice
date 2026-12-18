@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Make Your Choice
+GenericName=Server region selector
+Comment=Pick the Dead by Daylight server regions you play on
+Comment[de]=Wähle die Dead-by-Daylight-Serverregionen, auf denen du spielst
+Comment[fr]=Choisissez les régions de serveurs de Dead by Daylight où vous jouez
+Comment[es]=Elige las regiones de servidores de Dead by Daylight en las que juegas
+Comment[ru]=Выберите регионы серверов Dead by Daylight, на которых вы играете
+Exec=make-your-choice
+Icon=make-your-choice
+Terminal=false
+Categories=Game;Utility;Network;
+Keywords=dbd;dead by daylight;region;server;ping;
+StartupWMClass=make-your-choice

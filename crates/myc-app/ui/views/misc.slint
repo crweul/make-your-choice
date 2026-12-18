@@ -1,0 +1,117 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { T } from "tx.slint";
+import { Note } from "../structs.slint";
+import { Icon, Button, ButtonKind, Card, Switch, SettingRow, SectionTitle, ScrollArea } from "../widgets.slint";
+
+export component MiscView inherits ScrollArea {
+    in property <bool> splash-custom;
+    in property <bool> trailer-skipped;
+    in property <bool> has-folder;
+    in property <Note> game-note;
+    in property <Note> hosts-note;
+    callback choose-splash();
+    callback restore-splash();
+    callback toggle-trailer();
+    callback open-hosts-folder();
+    callback reset-hosts();
+
+    content-height: body.preferred-height;
+
+    body := VerticalLayout {
+        width: parent.width;
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 2px;
+        padding-bottom: 22px;
+        spacing: 18px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: T.tx.sec-game.to-uppercase(); }
+            Card {
+                VerticalLayout {
+                    SettingRow {
+                        title: T.tx.splash-t;
+                        desc: root.splash-custom ? T.tx.splash-on : T.tx.splash-d;
+                        if root.splash-custom: Button {
+                            height: 32px;
+                            pad: 12px;
+                            text: T.tx.splash-restore;
+                            enabled: root.has-folder;
+                            clicked => { root.restore-splash(); }
+                        }
+                        Button {
+                            height: 32px;
+                            pad: 12px;
+                            text: T.tx.choose;
+                            enabled: root.has-folder;
+                            clicked => { root.choose-splash(); }
+                        }
+                    }
+                    SettingRow {
+                        line: true;
+                        title: T.tx.trailer-t;
+                        desc: T.tx.trailer-d;
+                        Switch {
+                            label: T.tx.trailer-t;
+                            checked: root.trailer-skipped;
+                            enabled: root.has-folder;
+                            toggled => { root.toggle-trailer(); }
+                        }
+                    }
+                }
+            }
+            if root.game-note.text != "": Text {
+                text: root.game-note.text;
+                font-size: 12px;
+                color: root.game-note.kind == 1 ? Theme.ok : root.game-note.kind == 3 ? Theme.ba : root.game-note.kind == 2 ? Theme.wa : Theme.mu;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: T.tx.sec-hosts.to-uppercase(); }
+            Card {
+                VerticalLayout {
+                    SettingRow {
+                        title: T.tx.open-hosts-t;
+                        desc: T.tx.open-hosts-d;
+                        Button {
+                            height: 32px;
+                            pad: 12px;
+                            icon: Icons.folder-open;
+                            text: T.tx.open;
+                            clicked => { root.open-hosts-folder(); }
+                        }
+                    }
+                    SettingRow {
+                        line: true;
+                        title: T.tx.reset-t;
+                        desc: T.tx.reset-d;
+                        Button {
+                            height: 32px;
+                            pad: 12px;
+                            text: T.tx.reset;
+                            text-color: Theme.ba;
+                            font-weight: 600;
+                            clicked => { root.reset-hosts(); }
+                        }
+                    }
+                }
+            }
+            if root.hosts-note.text != "": Text {
+                text: root.hosts-note.text;
+                font-size: 12px;
+                color: root.hosts-note.kind == 1 ? Theme.ok : root.hosts-note.kind == 3 ? Theme.ba : Theme.mu;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+        }
+    }
+}

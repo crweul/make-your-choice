@@ -1,0 +1,75 @@
+[package]
+name = "myc-app"
+description = "Make Your Choice: pick the Dead by Daylight server regions you play on."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+build = "build.rs"
+
+[lib]
+name = "myc_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "make-your-choice"
+path = "src/main.rs"
+# The binary asks for administrator rights (Windows manifest), so it gets no test harness;
+# the tests live in the library.
+test = false
+doctest = false
+
+[dependencies]
+myc-core.workspace = true
+myc-platform.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true
+semver.workspace = true
+slint = { workspace = true, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-skia",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+    "system-tray",
+] }
+rfd = "0.18"
+sys-locale = "0.3"
+open = "5"
+
+[build-dependencies]
+slint-build.workspace = true
+toml.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[lints]
+workspace = true
+
+# `cargo deb -p myc-app --no-build` after a release build (the release workflow does this).
+[package.metadata.deb]
+name = "make-your-choice"
+maintainer = "Kaii <109703063+crweul@users.noreply.github.com>"
+copyright = "Kaii"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Pick the Dead by Daylight server regions you play on. Make Your Choice steers matchmaking \
+through the hosts file and can block the other regions with nftables. It updates itself."""
+section = "games"
+priority = "optional"
+depends = "$auto, pkexec | policykit-1"
+recommends = "nftables"
+maintainer-scripts = "../../packaging/linux/debian/"
+assets = [
+    ["target/release/make-your-choice", "usr/bin/", "755"],
+    ["../../packaging/linux/io.github.crweul.MakeYourChoice.desktop", "usr/share/applications/", "644"],
+    ["../../assets/logo.png", "usr/share/icons/hicolor/256x256/apps/make-your-choice.png", "644"],
+    ["../../packaging/linux/io.github.crweul.makeyourchoice.policy", "usr/share/polkit-1/actions/", "644"],
+]

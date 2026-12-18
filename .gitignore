@@ -5,3 +5,4 @@
 /win/*_wpftmp.csproj
 /dist/
 /.claude/
+/target/

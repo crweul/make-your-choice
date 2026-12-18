@@ -1,0 +1,18 @@
+[package]
+name = "myc-shots"
+description = "Renders the Make Your Choice UI to PNG files without opening a window, for design review."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+myc-app.workspace = true
+myc-core.workspace = true
+myc-platform.workspace = true
+semver.workspace = true
+slint = { workspace = true, features = ["std", "compat-1-2", "renderer-software"] }
+image.workspace = true
+
+[lints]
+workspace = true
