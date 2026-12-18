@@ -4,6 +4,9 @@ name: Build for Release
 # attaches each with a .sha256 file. The app's updater only installs a download whose checksum
 # matches: on Windows it runs the installer silently, on Linux it swaps the AppImage or has its
 # privileged helper install the .deb.
+#
+# The file names carry no version, so .../releases/latest/download/<name> (the README's download
+# buttons) always gets the newest release.
 
 on:
   release:
@@ -66,10 +69,9 @@ jobs:
       - name: Package installer
         shell: pwsh
         run: |
-          $version = "${{ needs.version.outputs.version }}"
           iscc /Qp packaging\windows\make-your-choice.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $name = "MakeYourChoice-$version-Windows-x64-Setup.exe"
+          $name = "MakeYourChoice-Windows-x64-Setup.exe"
           $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path "dist/$name.sha256" -Value "$hash  $name" -NoNewline -Encoding ascii
 
@@ -99,7 +101,6 @@ jobs:
 
       - name: Package AppImage
         run: |
-          version="${{ needs.version.outputs.version }}"
           app=AppDir
           mkdir -p $app/usr/bin $app/usr/share/applications $app/usr/share/icons/hicolor/256x256/apps
           cp target/release/make-your-choice $app/usr/bin/
@@ -111,7 +112,7 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           mkdir -p dist
-          name="MakeYourChoice-$version-Linux-x86_64.AppImage"
+          name="MakeYourChoice-Linux-x86_64.AppImage"
           ARCH=x86_64 ./appimagetool $app "dist/$name"
           (cd dist && sha256sum "$name" > "$name.sha256")
 
@@ -121,8 +122,7 @@ jobs:
 
       - name: Package .deb
         run: |
-          version="${{ needs.version.outputs.version }}"
-          name="MakeYourChoice-$version-Linux-amd64.deb"
+          name="MakeYourChoice-Linux-amd64.deb"
           cargo deb -p myc-app --no-build --output "dist/$name"
           (cd dist && sha256sum "$name" > "$name.sha256")
 
