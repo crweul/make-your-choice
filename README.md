@@ -4,7 +4,7 @@
   <a href="https://github.com/crweul/make-your-choice/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/crweul/make-your-choice/ci.yml?style=for-the-badge&logo=githubactions&logoColor=f5f5f5&label=build" alt="Build status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/crweul/make-your-choice?style=for-the-badge&color=4c5563" alt="License: GPL-3.0"></a>
   <a href="https://discord.gg/mH7vgCEFWq"><img src="https://img.shields.io/discord/1173896039401521245?style=for-the-badge&color=5865f2&logo=discord&logoColor=f5f5f5&label=discord" alt="Discord"></a>
-  <a href="https://ko-fi.com/kylo"><img src="https://img.shields.io/badge/support_me_on_ko--fi-F16061?style=for-the-badge&logo=kofi&logoColor=f5f5f5" alt="Support me on Ko-fi"></a>
+  <a href="https://ko-fi.com/kaii"><img src="https://img.shields.io/badge/support_me_on_ko--fi-F16061?style=for-the-badge&logo=kofi&logoColor=f5f5f5" alt="Support me on Ko-fi"></a>
 </p>
 
 <p align="center">
