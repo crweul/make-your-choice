@@ -247,7 +247,7 @@ fn sample_splash(n: u32) -> Pixels {
 }
 
 /// The splash screen library with something on every tab: the game's own, five official ones
-/// (named by manifest ID), three of yours.
+/// (named after their chapter, two sharing one), three of yours.
 fn sample_splashes(s: &mut State, official: bool) {
     let tile = |id: &str, kind: Kind, name: &str, n: u32| Tile {
         id: id.into(),
@@ -257,13 +257,7 @@ fn sample_splashes(s: &mut State, official: bool) {
     };
     let mut tiles = vec![tile(GAME_SPLASH, Kind::GameNow, "", 0)];
     if official {
-        let names = [
-            "2889859645974915191",
-            "7438021561840357916",
-            "1955013897611054342",
-            "5267341990857315520",
-            "8820449531876152340",
-        ];
+        let names = ["Chorus of Sin", "All-Kill: Comeback", "Resident Evil: Project W", "Commitment", "Commitment"];
         for (i, name) in names.iter().enumerate() {
             tiles.push(tile(&format!("p{i}"), Kind::Preset, name, 1 + i as u32));
         }

@@ -46,7 +46,7 @@ pub struct Tile {
     /// What [`Choices::splash`] holds when this is picked.
     pub id: String,
     pub kind: Kind,
-    /// A preset's name.
+    /// A preset's chapter. Empty when the repository doesn't name it.
     pub name: String,
     pub thumb: Option<Pixels>,
 }
@@ -177,7 +177,7 @@ struct Worker {
     choices: Choices,
     thumbs: HashMap<String, Pixels>,
     /// The tiles last sent, to send them again only when they change.
-    shown: Option<Vec<(String, Kind)>>,
+    shown: Option<Vec<(String, Kind, String)>>,
     report: Box<dyn Fn(Report) + Send>,
 }
 
@@ -207,7 +207,7 @@ impl Worker {
     fn send(&mut self, event: Option<Event>, from_check: bool) {
         let trailer = self.root.as_deref().map(game::trailer_state).unwrap_or(Trailer::Missing);
         let tiles = self.tiles();
-        let key: Vec<(String, Kind)> = tiles.iter().map(|t| (t.id.clone(), t.kind)).collect();
+        let key: Vec<(String, Kind, String)> = tiles.iter().map(|t| (t.id.clone(), t.kind, t.name.clone())).collect();
         let tiles = (self.shown.as_ref() != Some(&key)).then(|| {
             self.shown = Some(key);
             tiles
@@ -237,7 +237,7 @@ impl Worker {
             let Some(thumb) = thumb(&mut self.thumbs, &p.id, || self.presets.bytes(&p.id).unwrap_or_default()) else {
                 continue;
             };
-            tiles.push(Tile { id: p.id.clone(), kind: Kind::Preset, name: p.name.clone(), thumb: Some(thumb) });
+            tiles.push(Tile { id: p.id.clone(), kind: Kind::Preset, name: p.chapter.clone(), thumb: Some(thumb) });
         }
         for e in &yours {
             let thumb = thumb(&mut self.thumbs, &e.id, || self.lib.bytes(&e.id).unwrap_or_default());
