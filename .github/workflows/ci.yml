@@ -1,18 +1,21 @@
 name: CI
 
-# Builds and tests the Rust app on Windows and Linux for every push and pull request.
-# Read-only: never publishes anything.
+# Builds and tests the Rust app on Windows and Linux for every push and pull request, and before
+# every release build (build.yml calls it). Read-only: never publishes anything.
 
 on:
   push:
     branches: [main, v3]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
+# Called from build.yml, github.workflow is that workflow's name, so a release build never cancels
+# the CI run of a push to the same branch.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
