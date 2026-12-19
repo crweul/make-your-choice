@@ -8,6 +8,7 @@ Comment[fr]=Choisissez les régions de serveurs de Dead by Daylight sur lesquell
 Comment[es]=Elige las regiones de servidores de Dead by Daylight en las que quieres jugar
 Comment[ru]=Выбирайте регионы серверов Dead by Daylight, на которых хотите играть
 Comment[pl]=Wybierz regiony serwerów Dead by Daylight, na których chcesz grać
+Comment[zh_CN]=选择你想游玩的 Dead by Daylight 服务器区域
 Exec=make-your-choice
 Icon=make-your-choice
 Terminal=false

@@ -15,10 +15,11 @@ pub enum Lang {
     Es,
     Ru,
     Pl,
+    Zh,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 6] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl];
+    pub const ALL: [Lang; 7] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl, Lang::Zh];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -28,6 +29,7 @@ impl Lang {
             Lang::Es => "es",
             Lang::Ru => "ru",
             Lang::Pl => "pl",
+            Lang::Zh => "zh",
         }
     }
 
@@ -36,8 +38,18 @@ impl Lang {
     }
 
     /// The UI language for a system locale such as `de-AT` or `es_MX.UTF-8`, if we have it.
+    /// Chinese is Simplified only: Traditional Chinese locales (`zh-Hant`, Taiwan, Hong Kong,
+    /// Macau) get no match, so they use English rather than the other script.
     pub fn from_locale(locale: &str) -> Option<Lang> {
-        let primary = locale.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
+        let tags = locale.split(['.', '@']).next()?;
+        let mut subtags = tags.split(['-', '_']).map(str::to_ascii_lowercase);
+        let primary = subtags.next()?;
+        if primary == "zh" {
+            let rest: Vec<String> = subtags.collect();
+            let has = |tag: &str| rest.iter().any(|s| s == tag);
+            let traditional = !has("hans") && ["hant", "tw", "hk", "mo"].into_iter().any(has);
+            return (!traditional).then_some(Lang::Zh);
+        }
         Self::ALL.into_iter().find(|l| l.code() == primary)
     }
 
@@ -49,6 +61,7 @@ impl Lang {
             Lang::Es => include_str!("../../../lang/es.toml"),
             Lang::Ru => include_str!("../../../lang/ru.toml"),
             Lang::Pl => include_str!("../../../lang/pl.toml"),
+            Lang::Zh => include_str!("../../../lang/zh.toml"),
         }
     }
 }
@@ -173,6 +186,13 @@ mod tests {
         assert_eq!(Lang::from_locale("it-IT"), None);
         assert_eq!(Lang::from_locale("pl-PL"), Some(Lang::Pl));
         assert_eq!(Lang::from_locale("pl_PL.UTF-8"), Some(Lang::Pl));
+        assert_eq!(Lang::from_locale("zh"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh-CN"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh_SG.UTF-8"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh-Hans-HK"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh-TW"), None);
+        assert_eq!(Lang::from_locale("zh_HK.UTF-8"), None);
+        assert_eq!(Lang::from_locale("zh-Hant"), None);
     }
 
     #[test]
