@@ -15,9 +15,10 @@
 Make Your Choice lets you pick the Dead by Daylight server regions you want to play on. Tick the regions you want, click **Apply & Enable**, and matchmaking only puts you on those. It also shows each region's ping and status, the queue times on the server you're connected to, and a history of the matches you played.
 
 <p align="center">
-  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows: Installer" width="232"></a>
-  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage"><img src="assets/readme/download-appimage.png" alt="Download for Linux: AppImage" width="232"></a>
-  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb"><img src="assets/readme/download-deb.png" alt="Download for Linux: .deb package" width="232"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows: Installer" width="200"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage"><img src="assets/readme/download-appimage.png" alt="Download for Linux: AppImage" width="200"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb"><img src="assets/readme/download-deb.png" alt="Download for Linux: .deb package" width="200"></a>
+  <a href="https://aur.archlinux.org/packages/make-your-choice"><img src="assets/readme/download-aur.png" alt="Download for Arch Linux: AUR package" width="200"></a>
 </p>
 
 <p align="center">
@@ -87,13 +88,29 @@ Make Your Choice changes the hosts file and firewall rules, so Windows asks for 
 
 ### Linux
 
-There are two downloads. Both run as your normal user. When you apply or disable your regions, your system asks for your password (through polkit), and only that step runs as root.
+There are three packages. All of them run as your normal user. When you apply or disable your regions, your system asks for your password (through polkit), and only that step runs as root.
 
 **Debian, Ubuntu, Linux Mint, Pop!_OS and other apt-based systems:** download the [.deb package](https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb) and install it. It adds Make Your Choice to your app menu.
 
 ```sh
 sudo apt install ./MakeYourChoice-Linux-amd64.deb
 ```
+
+**Arch Linux, Manjaro, CachyOS and other Arch-based systems:** install the [make-your-choice](https://aur.archlinux.org/packages/make-your-choice) package from the AUR. It builds Make Your Choice from source and adds it to your app menu. With an AUR helper such as yay:
+
+```sh
+yay -S make-your-choice
+```
+
+Or without one:
+
+```sh
+git clone https://aur.archlinux.org/make-your-choice.git
+cd make-your-choice
+makepkg -si
+```
+
+For Strict mode, install `nftables` as well.
 
 **Any other distribution:** download the [AppImage](https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage), make it executable and run it.
 
@@ -108,7 +125,7 @@ Every download has a `.sha256` file next to it on the [releases page](https://gi
 
 ## Updating
 
-You only download Make Your Choice once. It checks for new versions, downloads them in the background and installs them the next time it starts. A banner tells you when one is ready, and **Restart now** installs it right away. The installer, the .deb package and the AppImage all update themselves.
+You only download Make Your Choice once. It checks for new versions, downloads them in the background and installs them the next time it starts. A banner tells you when one is ready, and **Restart now** installs it right away. The installer, the .deb package and the AppImage all update themselves. The AUR package updates with the rest of your system, through your AUR helper or `makepkg`.
 
 Coming from version 2? Version 3 takes over from it and keeps your regions and settings.
 
@@ -116,6 +133,7 @@ Coming from version 2? Version 3 takes over from it and keeps your regions and s
 
 - **Windows:** uninstall Make Your Choice in Settings → Apps. It turns the region lock off first, so the game is never left blocked.
 - **.deb package:** run `sudo apt remove make-your-choice`. It turns the region lock off first, so the game is never left blocked.
+- **AUR package:** run `sudo pacman -R make-your-choice`. It turns the region lock off first, so the game is never left blocked.
 - **AppImage:** click **Disable** in the app, then delete the file.
 
 ## FAQ

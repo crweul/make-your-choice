@@ -6,7 +6,7 @@ name: Build for Release
 # privileged helper install the .deb.
 #
 # The file names carry no version, so .../releases/latest/download/<name> (the README's download
-# buttons) always gets the newest release.
+# buttons) always gets the newest release. Then the AUR package is updated to the new version.
 #
 # CI's checks and tests run first: when one fails, nothing is built or attached. Run it by hand
 # (Actions, Build for Release, Run workflow) to build the same files without a release; they're
@@ -16,6 +16,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      aur:
+        description: Publish the AUR package too (only for a version that is already released)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -151,3 +156,33 @@ jobs:
         with:
           name: linux
           path: dist/*
+
+  # Updates the AUR package, which builds from source, once the release has built. build.sh builds
+  # and installs it in a clean Arch Linux container first, so a package that doesn't build never
+  # reaches the AUR. Betas aren't published there. A run by hand builds it and keeps the files as an
+  # artifact, and publishes them only when "Publish the AUR package too" is ticked: that puts a
+  # version that is already released on the AUR. Publishing needs the AUR_SSH_KEY secret.
+  aur:
+    needs: [version, windows, linux]
+    if: ${{ !contains(needs.version.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and install the package
+        run: bash packaging/linux/aur/build.sh "${{ needs.version.outputs.version }}"
+
+      - name: Publish to the AUR
+        if: github.event_name == 'release' || inputs.aur
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: bash packaging/linux/aur/publish.sh "${{ needs.version.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'release'
+        with:
+          name: aur
+          path: dist/aur/
+          include-hidden-files: true
