@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://github.com/crweul/make-your-choice/releases"><img src="https://img.shields.io/github/downloads/crweul/make-your-choice/total?style=for-the-badge&color=7a60a1&logo=github&logoColor=f5f5f5&label=downloads" alt="Downloads"></a>
   <a href="https://github.com/crweul/make-your-choice/releases/latest"><img src="https://img.shields.io/github/v/release/crweul/make-your-choice?style=for-the-badge&color=7a60a1&label=latest" alt="Latest release"></a>
-  <a href="https://github.com/crweul/make-your-choice/stargazers"><img src="https://img.shields.io/github/stars/crweul/make-your-choice?style=for-the-badge&color=7a60a1&label=stars" alt="Stars"></a>
+  <a href="https://github.com/crweul/make-your-choice/stargazers"><img src="https://img.shields.io/github/stars/crweul/make-your-choice?style=for-the-badge&color=e3b341&label=stars" alt="Stars"></a>
   <a href="https://github.com/crweul/make-your-choice/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/crweul/make-your-choice/ci.yml?style=for-the-badge&logo=githubactions&logoColor=f5f5f5&label=build" alt="Build status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/crweul/make-your-choice?style=for-the-badge&color=4c5563" alt="License: GPL-3.0"></a>
   <a href="https://discord.gg/mH7vgCEFWq"><img src="https://img.shields.io/discord/1173896039401521245?style=for-the-badge&color=5865f2&logo=discord&logoColor=f5f5f5&label=discord" alt="Discord"></a>
