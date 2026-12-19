@@ -2,7 +2,8 @@
 //!
 //! The capture itself is platform code. This module decides which packets are game traffic: UDP
 //! to or from a public address on the game-server ports, with the direction taken from our own
-//! addresses, so a LAN device can never show up as the server.
+//! addresses, so a LAN device can never show up as the server. On Linux, [`game_port_filter`] has
+//! the kernel drop other traffic before the capture sees it.
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::ops::RangeInclusive;
@@ -61,6 +62,50 @@ pub fn game_server(p: &UdpPacket, local: &[Ipv4Addr]) -> Option<(SocketAddrV4, D
     (is_public(remote) && GAME_PORTS.contains(&remote_port)).then(|| (SocketAddrV4::new(remote, remote_port), dir))
 }
 
+/// One instruction of a classic BPF socket filter, as Linux's `struct sock_filter` holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilterOp {
+    pub code: u16,
+    pub jt: u8,
+    pub jf: u8,
+    pub k: u32,
+}
+
+// Classic BPF opcodes (linux/filter.h).
+const LDB_ABS: u16 = 0x30; // A = the byte at k
+const LDH_ABS: u16 = 0x28; // A = the big-endian u16 at k
+const LDXB_MSH: u16 = 0xb1; // X = 4 * (the byte at k & 0xf): the IP header length
+const LDH_IND: u16 = 0x48; // A = the big-endian u16 at X + k
+const JEQ: u16 = 0x15;
+const JGT: u16 = 0x25;
+const JGE: u16 = 0x35;
+const JSET: u16 = 0x45;
+const RET: u16 = 0x06;
+
+/// A Linux socket filter for the capture. The kernel passes on only UDP packets with a game port
+/// at either end, and no later fragments, and drops the rest before the capture wakes for them.
+/// It reads the packet from its IP header, as a raw socket gets it. Everything [`game_server`]
+/// counts gets through.
+pub fn game_port_filter() -> [FilterOp; 13] {
+    let (low, high) = (u32::from(*GAME_PORTS.start()), u32::from(*GAME_PORTS.end()));
+    let op = |code, jt, jf, k| FilterOp { code, jt, jf, k };
+    [
+        op(LDB_ABS, 0, 0, 9),    // 0: the protocol
+        op(JEQ, 0, 10, 17),      // 1: not UDP: drop
+        op(LDH_ABS, 0, 0, 6),    // 2: the flags and fragment offset
+        op(JSET, 8, 0, 0x1fff),  // 3: a later fragment: drop
+        op(LDXB_MSH, 0, 0, 0),   // 4: X = the IP header length
+        op(LDH_IND, 0, 0, 0),    // 5: the source port
+        op(JGE, 0, 1, low),      // 6: below the game ports: check the destination
+        op(JGT, 0, 3, high),     // 7: a game port: keep
+        op(LDH_IND, 0, 0, 2),    // 8: the destination port
+        op(JGE, 0, 2, low),      // 9: below the game ports: drop
+        op(JGT, 1, 0, high),     // 10: above the game ports: drop
+        op(RET, 0, 0, u32::MAX), // 11: keep the whole packet
+        op(RET, 0, 0, 0),        // 12: drop it
+    ]
+}
+
 /// True for globally routable unicast addresses.
 pub fn is_public(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
@@ -112,6 +157,92 @@ mod tests {
         tcp[9] = 6;
         assert_eq!(parse_ipv4_udp(&tcp), None);
         assert_eq!(parse_ipv4_udp(&[0x60, 0, 0]), None);
+    }
+
+    /// Runs the socket filter the way the kernel does: the bytes kept, 0 for a dropped packet. A
+    /// load past the end drops it.
+    fn run_filter(pkt: &[u8]) -> u32 {
+        let program = game_port_filter();
+        let byte = |i: u32| pkt.get(usize::try_from(i).ok()?).copied();
+        let half = |i: u32| Some(u16::from_be_bytes([byte(i)?, byte(i.checked_add(1)?)?]));
+        let (mut a, mut x, mut pc) = (0u32, 0u32, 0usize);
+        loop {
+            let FilterOp { code, jt, jf, k } = *program.get(pc).expect("the program ends in a return");
+            pc += 1;
+            let jump = |taken: bool| usize::from(if taken { jt } else { jf });
+            match code {
+                LDB_ABS => match byte(k) {
+                    Some(v) => a = u32::from(v),
+                    None => return 0,
+                },
+                LDH_ABS => match half(k) {
+                    Some(v) => a = u32::from(v),
+                    None => return 0,
+                },
+                LDXB_MSH => match byte(k) {
+                    Some(v) => x = 4 * u32::from(v & 0xf),
+                    None => return 0,
+                },
+                LDH_IND => match x.checked_add(k).and_then(half) {
+                    Some(v) => a = u32::from(v),
+                    None => return 0,
+                },
+                JEQ => pc += jump(a == k),
+                JGT => pc += jump(a > k),
+                JGE => pc += jump(a >= k),
+                JSET => pc += jump(a & k != 0),
+                RET => return k,
+                _ => panic!("opcode {code:#x} isn't handled here"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_socket_filter_keeps_game_traffic_only() {
+        let (server, me) = ([3, 120, 1, 2], [192, 168, 1, 20]);
+        assert_ne!(run_filter(&packet(server, me, 7779, 50000)), 0);
+        assert_ne!(run_filter(&packet(me, server, 50000, 7820)), 0);
+        assert_eq!(run_filter(&packet(server, me, 443, 50000)), 0, "a video stream");
+        assert_eq!(run_filter(&packet(server, me, 7770, 50000)), 0, "a ping beacon");
+        assert_eq!(run_filter(&packet(me, server, 50000, 7821)), 0);
+
+        let mut tcp = packet(server, me, 7779, 50000);
+        tcp[9] = 6;
+        assert_eq!(run_filter(&tcp), 0);
+        let mut first_fragment = packet(server, me, 7779, 50000);
+        first_fragment[6] = 0x20; // more fragments follow, offset 0
+        assert_ne!(run_filter(&first_fragment), 0);
+        let mut later_fragment = packet(server, me, 7779, 50000);
+        later_fragment[7] = 1;
+        assert_eq!(run_filter(&later_fragment), 0);
+        assert_eq!(run_filter(&packet(server, me, 7779, 50000)[..21]), 0, "cut short");
+    }
+
+    #[test]
+    fn the_socket_filter_reads_past_ip_options() {
+        let mut p = packet([3, 120, 1, 2], [192, 168, 1, 20], 7779, 50000);
+        p[0] = 0x46; // 24-byte header: 4 bytes of options before the UDP header
+        p.splice(20..20, [1, 1, 1, 1]);
+        assert_eq!(parse_ipv4_udp(&p).map(|u| u.src_port), Some(7779));
+        assert_ne!(run_filter(&p), 0);
+    }
+
+    #[test]
+    fn the_socket_filter_keeps_everything_the_capture_counts() {
+        let me = [Ipv4Addr::new(192, 168, 1, 20)];
+        let ports = [53, 443, 7770, 7776, 7777, 7790, 7820, 7821, 50000];
+        let ends = [([3, 120, 1, 2], [192, 168, 1, 20]), ([192, 168, 1, 20], [3, 120, 1, 2])];
+        for (src, dst) in ends {
+            for sp in ports {
+                for dp in ports {
+                    let p = packet(src, dst, sp, dp);
+                    let kept = run_filter(&p) != 0;
+                    let counted = parse_ipv4_udp(&p).and_then(|u| game_server(&u, &me)).is_some();
+                    assert!(kept || !counted, "dropped game traffic {sp} -> {dp}");
+                    assert_eq!(kept, GAME_PORTS.contains(&sp) || GAME_PORTS.contains(&dp), "{sp} -> {dp}");
+                }
+            }
+        }
     }
 
     #[test]
