@@ -157,6 +157,7 @@ pub fn run(autostart: bool) -> Result<(), String> {
     }
 
     select_backend()?;
+    crate::fonts::register();
 
     let settings = load_settings();
     let sys_lang = sys_locale::get_locale().as_deref().and_then(Lang::from_locale);

@@ -340,6 +340,7 @@ fn main() {
     let headless = Rc::new(Headless { windows: RefCell::new(Vec::new()), clock: Cell::new(Duration::ZERO) });
     PLATFORM.with(|p| *p.borrow_mut() = Some(headless.clone()));
     slint::platform::set_platform(Box::new(Shared(headless.clone()))).expect("platform");
+    myc_app::fonts::register();
 
     let names = ["servers", "misc", "options"];
     for dark in [false, true] {
@@ -482,7 +483,7 @@ fn main() {
         }
 
         // Long-text check in other languages.
-        for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru] {
+        for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Zh] {
             let s = sample_state(Some(lang), dark);
             fill(&ui, &s);
             for (i, name) in names.iter().enumerate() {
