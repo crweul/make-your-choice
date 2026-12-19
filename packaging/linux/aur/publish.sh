@@ -19,7 +19,8 @@ pacman -S --noconfirm --needed git openssh
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-printf '%s\n' "$AUR_SSH_KEY" >"$tmp/key"
+# A key saved from Windows can carry CRLF line ends, which ssh rejects.
+printf '%s\n' "$AUR_SSH_KEY" | tr -d '\r' >"$tmp/key"
 chmod 600 "$tmp/key"
 
 # The AUR's host key, checked against the fingerprint the AUR publishes on aur.archlinux.org.
