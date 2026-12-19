@@ -111,6 +111,7 @@ mod tests {
         assert_eq!(date(2026, 12, 17, Texts::of(Lang::En)), "Dec 17, 2026");
         assert_eq!(date(2026, 12, 17, Texts::of(Lang::De)), "17. Dez. 2026");
         assert_eq!(date(2026, 12, 17, Texts::of(Lang::Ru)), "17 дек. 2026 г.");
+        assert_eq!(date(2026, 12, 17, Texts::of(Lang::Zh)), "2026年12月17日");
         assert_eq!(parse_ymd("2026-12-17"), Some((2026, 12, 17)));
         assert_eq!(parse_ymd("2026-13-01"), None);
     }
@@ -123,6 +124,7 @@ mod tests {
         assert_eq!(clock(20, 14, Texts::of(Lang::De)), "20:14");
         assert_eq!(clock(8, 5, Texts::of(Lang::Ru)), "08:05");
         assert_eq!(clock(20, 14, Texts::of(Lang::Es)), "8:14 p.m.");
+        assert_eq!(clock(8, 5, Texts::of(Lang::Zh)), "08:05");
     }
 
     #[test]
@@ -135,6 +137,7 @@ mod tests {
         assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::De)), "Di., 15. Dez.");
         assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::Fr)), "mar. 15 déc.");
         assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::Ru)), "вт, 15 дек.");
+        assert_eq!(day((2026, 12, 15), 1, 3, 2026, Texts::of(Lang::Zh)), "12月15日 周二");
     }
 
     #[test]

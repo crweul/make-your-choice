@@ -14,10 +14,11 @@ pub enum Lang {
     Fr,
     Es,
     Ru,
+    Zh,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 5] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::Ru];
+    pub const ALL: [Lang; 6] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Zh];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -26,6 +27,7 @@ impl Lang {
             Lang::Fr => "fr",
             Lang::Es => "es",
             Lang::Ru => "ru",
+            Lang::Zh => "zh",
         }
     }
 
@@ -34,8 +36,18 @@ impl Lang {
     }
 
     /// The UI language for a system locale such as `de-AT` or `es_MX.UTF-8`, if we have it.
+    /// Chinese is Simplified only: Traditional Chinese locales (`zh-Hant`, Taiwan, Hong Kong,
+    /// Macau) get no match, so they use English rather than the other script.
     pub fn from_locale(locale: &str) -> Option<Lang> {
-        let primary = locale.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
+        let tags = locale.split(['.', '@']).next()?;
+        let mut subtags = tags.split(['-', '_']).map(str::to_ascii_lowercase);
+        let primary = subtags.next()?;
+        if primary == "zh" {
+            let rest: Vec<String> = subtags.collect();
+            let has = |tag: &str| rest.iter().any(|s| s == tag);
+            let traditional = !has("hans") && ["hant", "tw", "hk", "mo"].into_iter().any(has);
+            return (!traditional).then_some(Lang::Zh);
+        }
         Self::ALL.into_iter().find(|l| l.code() == primary)
     }
 
@@ -46,6 +58,7 @@ impl Lang {
             Lang::Fr => include_str!("../../../lang/fr.toml"),
             Lang::Es => include_str!("../../../lang/es.toml"),
             Lang::Ru => include_str!("../../../lang/ru.toml"),
+            Lang::Zh => include_str!("../../../lang/zh.toml"),
         }
     }
 }
@@ -60,7 +73,7 @@ pub struct Texts {
 impl Texts {
     /// The texts for `lang`, parsed once and kept for the life of the process.
     pub fn of(lang: Lang) -> &'static Texts {
-        static CELLS: [OnceLock<Texts>; 5] = [const { OnceLock::new() }; 5];
+        static CELLS: [OnceLock<Texts>; Lang::ALL.len()] = [const { OnceLock::new() }; Lang::ALL.len()];
         CELLS[lang.index()].get_or_init(|| Texts::parse(lang))
     }
 
@@ -168,6 +181,13 @@ mod tests {
         assert_eq!(Lang::from_locale("es_MX.UTF-8"), Some(Lang::Es));
         assert_eq!(Lang::from_locale("en"), Some(Lang::En));
         assert_eq!(Lang::from_locale("it-IT"), None);
+        assert_eq!(Lang::from_locale("zh"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh-CN"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh_SG.UTF-8"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh-Hans-HK"), Some(Lang::Zh));
+        assert_eq!(Lang::from_locale("zh-TW"), None);
+        assert_eq!(Lang::from_locale("zh_HK.UTF-8"), None);
+        assert_eq!(Lang::from_locale("zh-Hant"), None);
     }
 
     #[test]

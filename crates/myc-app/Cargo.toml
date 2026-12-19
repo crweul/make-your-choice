@@ -39,6 +39,7 @@ slint = { workspace = true, features = [
     "accessibility",
     "unstable-winit-030",
     "system-tray",
+    "unstable-fontique-012",
 ] }
 rfd = "0.18"
 sys-locale = "0.3"
