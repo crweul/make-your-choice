@@ -1,7 +1,8 @@
 //! Watching for game-server traffic to tell which server a match is on.
 //!
 //! Windows: a raw socket in promiscuous-receive mode (the app runs elevated). Linux: a raw UDP
-//! socket, which needs CAP_NET_RAW; without it the feature reports itself unavailable.
+//! socket, which needs CAP_NET_RAW; without it the feature reports itself unavailable. On Linux a
+//! socket filter has the kernel pass on only packets with a game port.
 //! Only headers are read; nothing is sent, and the game's traffic isn't touched.
 
 use std::collections::HashMap;
@@ -115,5 +116,15 @@ fn open(bind: Ipv4Addr) -> io::Result<Socket> {
 #[cfg(not(windows))]
 fn open(_bind: Ipv4Addr) -> io::Result<Socket> {
     // Receives a copy of every incoming UDP packet, IP header included.
-    Socket::new(Domain::IPV4, Type::RAW, Some(Protocol::UDP))
+    let socket = Socket::new(Domain::IPV4, Type::RAW, Some(Protocol::UDP))?;
+    #[cfg(target_os = "linux")]
+    {
+        // The kernel then wakes the capture only for packets with a game port. Without the filter
+        // the capture still works, and reads every UDP packet.
+        let filter = sniff::game_port_filter().map(|op| socket2::SockFilter::new(op.code, op.jt, op.jf, op.k));
+        if let Err(e) = socket.attach_filter(&filter) {
+            log::warn!("packet filter not attached, reading every UDP packet: {e}");
+        }
+    }
+    Ok(socket)
 }
