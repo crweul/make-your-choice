@@ -38,6 +38,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 - [FAQ](#faq)
 - [Building from source](#building-from-source)
 - [Contributing](#contributing)
+- [Star history](#star-history)
 - [License and credits](#license-and-credits)
 
 ## Features
@@ -212,6 +213,17 @@ Translations live in `lang/`, the region list in `data/regions.toml`. `cargo run
 ## Contributing
 
 Bug reports and ideas are welcome in the [issues](https://github.com/crweul/make-your-choice/issues). Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem privately, see [SECURITY.md](SECURITY.md).
+
+## Star history
+
+If Make Your Choice helps you, give it a star. It helps other players find it.
+
+<a href="https://github.com/crweul/make-your-choice/stargazers">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://crweul.github.io/make-your-choice/stars-dark.svg">
+    <img src="https://crweul.github.io/make-your-choice/stars-light.svg" alt="Make Your Choice's stars over time" width="800">
+  </picture>
+</a>
 
 ## License and credits
 

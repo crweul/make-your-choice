@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/myc-core", "crates/myc-platform", "crates/myc-app", "tools/myc-shots"]
+members = ["crates/myc-core", "crates/myc-platform", "crates/myc-app", "tools/myc-shots", "tools/star-graph"]
 default-members = ["crates/myc-core", "crates/myc-platform", "crates/myc-app"]
 
 [workspace.package]
