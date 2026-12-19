@@ -7,10 +7,15 @@ name: Build for Release
 #
 # The file names carry no version, so .../releases/latest/download/<name> (the README's download
 # buttons) always gets the newest release.
+#
+# CI's checks and tests run first: when one fails, nothing is built or attached. Run it by hand
+# (Actions, Build for Release, Run workflow) to build the same files without a release; they're
+# kept with the run as artifacts.
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,9 +24,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   # The version lives in Cargo.toml only; a release tag that doesn't match it is a mistake. People
   # see two numbers unless there is a third (3.0.0 is v3.0, 3.0.1 stays v3.0.1), and so do the tag
-  # and the file names.
+  # and the file names. A run by hand has no tag to check.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -33,14 +41,14 @@ jobs:
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           shown=$(echo "$version" | sed -E 's/^([0-9]+\.[0-9]+)\.0($|-)/\1\2/')
           tag="${{ github.event.release.tag_name }}"
-          if [ "${tag#v}" != "$shown" ] && [ "${tag#v}" != "$version" ]; then
+          if [ "${{ github.event_name }}" = release ] && [ "${tag#v}" != "$shown" ] && [ "${tag#v}" != "$version" ]; then
             echo "::error::Release tag $tag doesn't match the version in Cargo.toml ($version). Tag it v$shown."
             exit 1
           fi
           echo "version=$shown" >> "$GITHUB_OUTPUT"
 
   windows:
-    needs: version
+    needs: [test, version]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -76,11 +84,18 @@ jobs:
           Set-Content -Path "dist/$name.sha256" -Value "$hash  $name" -NoNewline -Encoding ascii
 
       - uses: softprops/action-gh-release@v2
+        if: github.event_name == 'release'
         with:
           files: dist/*
 
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'release'
+        with:
+          name: windows
+          path: dist/*
+
   linux:
-    needs: version
+    needs: [test, version]
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -127,5 +142,12 @@ jobs:
           (cd dist && sha256sum "$name" > "$name.sha256")
 
       - uses: softprops/action-gh-release@v2
+        if: github.event_name == 'release'
         with:
           files: dist/*
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'release'
+        with:
+          name: linux
+          path: dist/*
