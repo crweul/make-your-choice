@@ -309,7 +309,7 @@ export component AppWindow inherits Window {
     width: 800px;
     height: 620px;
     background: Theme.bg;
-    default-font-family: "Zürich Sans";
+    default-font-family: Theme.font;
     default-font-size: 13px;
 
     // Navigation and header
@@ -357,6 +357,8 @@ export component AppWindow inherits Window {
     in property <[string]> lang-options;
     in property <int> lang-index;
     in property <string> lang-hint;
+    in property <bool> letterforms-shown;
+    in property <bool> alt-letterforms;
     in property <bool> start-login;
     in property <bool> to-tray: true;
     in property <bool> notify: true;
@@ -399,6 +401,7 @@ export component AppWindow inherits Window {
     callback set-theme(int);
     callback set-accent(int);
     callback set-lang(int);
+    callback toggle-letterforms();
     callback toggle-start();
     callback toggle-tray();
     callback toggle-notify();
@@ -412,8 +415,8 @@ export component AppWindow inherits Window {
 
     // Views: 0 Servers, 1 Misc, 2 Options, 3 About, 4 Matches, 5 Splash screens.
     private property <[string]> titles: [T.tx.servers, T.tx.misc, T.tx.options, T.tx.about, T.tx.matches, T.tx.lib-title];
-    // Bumped when the language changes. The Skia renderer can keep a text's old width after
-    // its text changes, so the header pill is rebuilt (and measured afresh) for every language.
+    // Bumped when the language or the letterforms change. The Skia renderer can keep a text's old
+    // width after its text changes, so the header pill is rebuilt (and measured afresh) each time.
     in property <int> text-epoch;
 
     if Theme.window-border: Rectangle {
@@ -652,6 +655,8 @@ export component AppWindow inherits Window {
                     lang-options: root.lang-options;
                     lang-index: root.lang-index;
                     lang-hint: root.lang-hint;
+                    letterforms-shown: root.letterforms-shown;
+                    alt-letterforms: root.alt-letterforms;
                     start-login: root.start-login;
                     to-tray: root.to-tray;
                     notify: root.notify;
@@ -662,6 +667,7 @@ export component AppWindow inherits Window {
                     set-theme(i) => { root.set-theme(i); }
                     set-accent(i) => { root.set-accent(i); }
                     set-lang(i) => { root.set-lang(i); }
+                    toggle-letterforms => { root.toggle-letterforms(); }
                     toggle-start => { root.toggle-start(); }
                     toggle-tray => { root.toggle-tray(); }
                     toggle-notify => { root.toggle-notify(); }
@@ -953,7 +959,7 @@ export component TrayFlyout inherits Window {
     width: 296px;
     height: lay.preferred-height + 2px;
     background: Theme.sf;
-    default-font-family: "Zürich Sans";
+    default-font-family: Theme.font;
     default-font-size: 13px;
 
     in property <StatusInfo> status;

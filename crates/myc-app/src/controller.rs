@@ -96,7 +96,8 @@ pub struct App {
     build: BuildInfo,
     groups: Rc<VecModel<RegionGroup>>,
     group_rows: Vec<Rc<VecModel<RegionRow>>>,
-    shown_lang: Option<Lang>,
+    /// The language the window shows, and whether with the alternative letterforms.
+    shown_lang: Option<(Lang, bool)>,
     ranges: Option<Arc<Ranges>>,
     /// Makes every change to the game folder (splash screen, trailer).
     game_files: GameFiles,
@@ -364,6 +365,13 @@ impl App {
         ui.on_set_lang(|i| {
             with_app(|a| {
                 a.state.settings.language = usize::try_from(i - 1).ok().and_then(|i| Lang::ALL.get(i).copied());
+                a.save();
+                a.render();
+            });
+        });
+        ui.on_toggle_letterforms(|| {
+            with_app(|a| {
+                a.state.settings.alt_letterforms = !a.state.settings.alt_letterforms;
                 a.save();
                 a.render();
             });
@@ -1453,15 +1461,17 @@ impl App {
     }
 
     fn render_texts(&mut self) {
-        let lang = self.state.lang();
-        if self.shown_lang == Some(lang) {
+        let shown = (self.state.lang(), self.state.alt_letterforms());
+        if self.shown_lang == Some(shown) {
             return;
         }
-        self.shown_lang = Some(lang);
+        self.shown_lang = Some(shown);
         view::texts(self.ui.global::<T>(), &self.state);
+        view::font(self.ui.global::<Theme>(), &self.state);
         self.ui.set_text_epoch(self.ui.get_text_epoch().wrapping_add(1));
         if let Some(f) = &self.flyout {
             view::texts(f.global::<T>(), &self.state);
+            view::font(f.global::<Theme>(), &self.state);
         }
         view::window_lists(&self.ui, &self.state);
     }

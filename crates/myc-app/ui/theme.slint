@@ -53,6 +53,9 @@ export global Theme {
     out property <color> shadow: dark ? #00000059 : #1010141a;
 
     // Type
+    // The windows' font family. Rust switches it to a copy of Zürich Sans with the alternative
+    // letterforms when the Russian UI has them on.
+    in-out property <string> font: "Zürich Sans";
     out property <length> fs: 13px;
     out property <length> fs-small: 12px;
     out property <length> fs-tiny: 11px;

@@ -38,8 +38,10 @@ slint = { workspace = true, features = [
     "renderer-software",
     "accessibility",
     "unstable-winit-030",
+    "unstable-fontique-012",
     "system-tray",
 ] }
+read-fonts = "0.41"
 rfd = "0.18"
 sys-locale = "0.3"
 open = "5"

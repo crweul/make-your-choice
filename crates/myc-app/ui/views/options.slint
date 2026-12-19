@@ -91,6 +91,9 @@ export component OptionsView inherits ScrollArea {
     in property <[string]> lang-options;
     in property <int> lang-index;
     in property <string> lang-hint;
+    // Alternative letterforms: an option of the Russian UI only.
+    in property <bool> letterforms-shown;
+    in property <bool> alt-letterforms;
     in property <bool> start-login;
     in property <bool> to-tray;
     in property <bool> notify;
@@ -101,6 +104,7 @@ export component OptionsView inherits ScrollArea {
     callback set-theme(int);
     callback set-accent(int);
     callback set-lang(int);
+    callback toggle-letterforms();
     callback toggle-start();
     callback toggle-tray();
     callback toggle-notify();
@@ -108,6 +112,9 @@ export component OptionsView inherits ScrollArea {
     callback restore-defaults();
 
     content-height: body.preferred-height;
+
+    // Shown only in Russian, so it is written here and not in lang/.
+    private property <string> letterforms-t: "Альтернативные формы букв";
 
     body := VerticalLayout {
         width: parent.width;
@@ -250,6 +257,15 @@ export component OptionsView inherits ScrollArea {
                             options: root.lang-options;
                             current: root.lang-index;
                             picked(i) => { root.set-lang(i); }
+                        }
+                    }
+                    if root.letterforms-shown: SettingRow {
+                        line: true;
+                        title: root.letterforms-t;
+                        Switch {
+                            label: root.letterforms-t;
+                            checked: root.alt-letterforms;
+                            toggled => { root.toggle-letterforms(); }
                         }
                     }
                 }
