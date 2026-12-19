@@ -1,0 +1,13 @@
+[package]
+name = "star-graph"
+description = "Draws the README's star history from GitHub's stargazers API, as SVG for the light and dark themes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+chrono.workspace = true
+
+[lints]
+workspace = true
