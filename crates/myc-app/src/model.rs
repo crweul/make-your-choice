@@ -246,6 +246,12 @@ impl State {
         Texts::of(self.lang())
     }
 
+    /// Whether the window uses Zürich Sans's alternative letterforms: the option is on and the
+    /// UI is in Russian, the one language that has it.
+    pub fn alt_letterforms(&self) -> bool {
+        self.lang() == Lang::Ru && self.settings.alt_letterforms
+    }
+
     pub fn dark(&self) -> bool {
         match self.settings.theme {
             ThemeMode::System => self.appearance.dark,
@@ -878,6 +884,17 @@ mod tests {
         assert_eq!(s.lang_index(), 2);
         assert_eq!(s.lang_hint(), "");
         assert_eq!(s.status_info().pill_label, Texts::of(Lang::De).get("pill_off"));
+    }
+
+    #[test]
+    fn alternative_letterforms_apply_to_russian_only() {
+        let mut s = state_with(&[], None);
+        s.settings.language = Some(Lang::Ru);
+        assert!(!s.alt_letterforms());
+        s.settings.alt_letterforms = true;
+        assert!(s.alt_letterforms());
+        s.settings.language = Some(Lang::En);
+        assert!(!s.alt_letterforms());
     }
 
     fn with_update(phase: UpdatePhase) -> State {

@@ -2718,6 +2718,7 @@ dependencies = [
  "myc-core",
  "myc-platform",
  "open",
+ "read-fonts 0.41.0",
  "rfd",
  "semver",
  "serde",

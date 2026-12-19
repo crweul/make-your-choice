@@ -318,6 +318,7 @@ fn sample_splashes(s: &mut State, official: bool) {
 fn fill(ui: &AppWindow, s: &State) {
     view::theme(ui.global::<Theme>(), s);
     view::texts(ui.global::<T>(), s);
+    view::font(ui.global::<Theme>(), s);
     ui.set_text_epoch(ui.get_text_epoch() + 1);
     view::window_lists(ui, s);
     ui.set_groups(view::groups(s));
@@ -519,6 +520,15 @@ fn main() {
             snapshot(&window, &out.join(format!("unknown-region-{}-{mode}.png", lang.code())));
             ui.set_popover_open(false);
         }
+
+        // Russian with the alternative letterforms.
+        let mut alt = sample_state(Some(Lang::Ru), dark);
+        alt.settings.alt_letterforms = true;
+        fill(&ui, &alt);
+        for (i, name) in names.iter().enumerate() {
+            ui.set_view(i as i32);
+            snapshot(&window, &out.join(format!("{name}-ru-alt-{mode}.png")));
+        }
         let _ = ui.hide();
 
         // The tray flyout.
@@ -527,6 +537,7 @@ fn main() {
         let s = sample_state(None, dark);
         view::theme(flyout.global::<Theme>(), &s);
         view::texts(flyout.global::<T>(), &s);
+        view::font(flyout.global::<Theme>(), &s);
         view::flyout(&flyout, &s);
         flyout.show().expect("show");
         fw.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (206.0 * SCALE) as u32));

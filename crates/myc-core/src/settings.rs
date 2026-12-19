@@ -39,6 +39,8 @@ pub struct Settings {
     pub accent: Accent,
     /// `None` means Automatic: the system language, falling back to English (US).
     pub language: Option<Lang>,
+    /// Russian only: Zürich Sans's alternative letterforms (its stylistic set ss09).
+    pub alt_letterforms: bool,
     pub start_with_system: bool,
     /// Closing the window keeps the app in the tray (the name is from v2).
     pub minimize_to_tray: bool,
@@ -71,6 +73,7 @@ impl Default for Settings {
             theme: Theme::System,
             accent: Accent::System,
             language: None,
+            alt_letterforms: false,
             start_with_system: false,
             minimize_to_tray: true,
             notify_online: true,
