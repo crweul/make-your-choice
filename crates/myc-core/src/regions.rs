@@ -38,6 +38,7 @@ pub struct Names {
     pub es: String,
     pub ru: String,
     pub pl: String,
+    pub zh: String,
 }
 
 impl Names {
@@ -49,6 +50,7 @@ impl Names {
             Lang::Es => &self.es,
             Lang::Ru => &self.ru,
             Lang::Pl => &self.pl,
+            Lang::Zh => &self.zh,
         }
     }
 }
@@ -188,6 +190,7 @@ mod tests {
         assert_eq!(c.city("eu-central-1", Lang::De), "Frankfurt am Main");
         assert!(c.city("eu-central-1", Lang::Fr).contains("Main"));
         assert_eq!(c.city("eu-central-1", Lang::Pl), "Frankfurt nad Menem");
+        assert_eq!(c.city("eu-central-1", Lang::Zh), "美因河畔法兰克福");
     }
 
     #[test]

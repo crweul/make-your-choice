@@ -7,91 +7,91 @@
 code = "eu-west-2"
 group = "europe"
 hosts = ["gamelift.eu-west-2.amazonaws.com", "gamelift-ping.eu-west-2.api.aws"]
-name = { en = "London", de = "London", fr = "Londres", es = "Londres", ru = "Лондон", pl = "Londyn" }
+name = { en = "London", de = "London", fr = "Londres", es = "Londres", ru = "Лондон", pl = "Londyn", zh = "伦敦" }
 
 [[region]]
 code = "eu-west-1"
 group = "europe"
 hosts = ["gamelift.eu-west-1.amazonaws.com", "gamelift-ping.eu-west-1.api.aws"]
-name = { en = "Ireland", de = "Irland", fr = "Irlande", es = "Irlanda", ru = "Ирландия", pl = "Irlandia" }
+name = { en = "Ireland", de = "Irland", fr = "Irlande", es = "Irlanda", ru = "Ирландия", pl = "Irlandia", zh = "爱尔兰" }
 
 [[region]]
 code = "eu-central-1"
 group = "europe"
 hosts = ["gamelift.eu-central-1.amazonaws.com", "gamelift-ping.eu-central-1.api.aws"]
-name = { en = "Frankfurt am Main", de = "Frankfurt am Main", fr = "Francfort-sur-le-Main", es = "Fráncfort del Meno", ru = "Франкфурт-на-Майне", pl = "Frankfurt nad Menem" }
+name = { en = "Frankfurt am Main", de = "Frankfurt am Main", fr = "Francfort-sur-le-Main", es = "Fráncfort del Meno", ru = "Франкфурт-на-Майне", pl = "Frankfurt nad Menem", zh = "美因河畔法兰克福" }
 
 [[region]]
 code = "us-east-1"
 group = "americas"
 hosts = ["gamelift.us-east-1.amazonaws.com", "gamelift-ping.us-east-1.api.aws"]
-name = { en = "N. Virginia", de = "Nord-Virginia", fr = "Virginie du Nord", es = "Virginia del Norte", ru = "Северная Виргиния", pl = "Północna Wirginia" }
+name = { en = "N. Virginia", de = "Nord-Virginia", fr = "Virginie du Nord", es = "Virginia del Norte", ru = "Северная Виргиния", pl = "Północna Wirginia", zh = "弗吉尼亚北部" }
 
 [[region]]
 code = "us-east-2"
 group = "americas"
 hosts = ["gamelift.us-east-2.amazonaws.com", "gamelift-ping.us-east-2.api.aws"]
-name = { en = "Ohio", de = "Ohio", fr = "Ohio", es = "Ohio", ru = "Огайо", pl = "Ohio" }
+name = { en = "Ohio", de = "Ohio", fr = "Ohio", es = "Ohio", ru = "Огайо", pl = "Ohio", zh = "俄亥俄" }
 
 [[region]]
 code = "us-west-1"
 group = "americas"
 hosts = ["gamelift.us-west-1.amazonaws.com", "gamelift-ping.us-west-1.api.aws"]
-name = { en = "N. California", de = "Nordkalifornien", fr = "Californie du Nord", es = "California del Norte", ru = "Северная Калифорния", pl = "Północna Kalifornia" }
+name = { en = "N. California", de = "Nordkalifornien", fr = "Californie du Nord", es = "California del Norte", ru = "Северная Калифорния", pl = "Północna Kalifornia", zh = "加利福尼亚北部" }
 
 [[region]]
 code = "us-west-2"
 group = "americas"
 hosts = ["gamelift.us-west-2.amazonaws.com", "gamelift-ping.us-west-2.api.aws"]
-name = { en = "Oregon", de = "Oregon", fr = "Oregon", es = "Oregón", ru = "Орегон", pl = "Oregon" }
+name = { en = "Oregon", de = "Oregon", fr = "Oregon", es = "Oregón", ru = "Орегон", pl = "Oregon", zh = "俄勒冈" }
 
 [[region]]
 code = "ca-central-1"
 group = "americas"
 hosts = ["gamelift.ca-central-1.amazonaws.com", "gamelift-ping.ca-central-1.api.aws"]
-name = { en = "Canada (Central)", de = "Kanada (Mitte)", fr = "Canada (Centre)", es = "Canadá (Centro)", ru = "Канада (Центр)", pl = "Kanada (centralna)" }
+name = { en = "Canada (Central)", de = "Kanada (Mitte)", fr = "Canada (Centre)", es = "Canadá (Centro)", ru = "Канада (Центр)", pl = "Kanada (centralna)", zh = "加拿大（中部）" }
 
 [[region]]
 code = "sa-east-1"
 group = "americas"
 hosts = ["gamelift.sa-east-1.amazonaws.com", "gamelift-ping.sa-east-1.api.aws"]
-name = { en = "São Paulo", de = "São Paulo", fr = "São Paulo", es = "São Paulo", ru = "Сан-Паулу", pl = "São Paulo" }
+name = { en = "São Paulo", de = "São Paulo", fr = "São Paulo", es = "São Paulo", ru = "Сан-Паулу", pl = "São Paulo", zh = "圣保罗" }
 
 [[region]]
 code = "ap-northeast-1"
 group = "asia"
 hosts = ["gamelift.ap-northeast-1.amazonaws.com", "gamelift-ping.ap-northeast-1.api.aws"]
-name = { en = "Tokyo", de = "Tokio", fr = "Tokyo", es = "Tokio", ru = "Токио", pl = "Tokio" }
+name = { en = "Tokyo", de = "Tokio", fr = "Tokyo", es = "Tokio", ru = "Токио", pl = "Tokio", zh = "东京" }
 
 [[region]]
 code = "ap-northeast-2"
 group = "asia"
 hosts = ["gamelift.ap-northeast-2.amazonaws.com", "gamelift-ping.ap-northeast-2.api.aws"]
-name = { en = "Seoul", de = "Seoul", fr = "Séoul", es = "Seúl", ru = "Сеул", pl = "Seul" }
+name = { en = "Seoul", de = "Seoul", fr = "Séoul", es = "Seúl", ru = "Сеул", pl = "Seul", zh = "首尔" }
 
 [[region]]
 code = "ap-south-1"
 group = "asia"
 hosts = ["gamelift.ap-south-1.amazonaws.com", "gamelift-ping.ap-south-1.api.aws"]
-name = { en = "Mumbai", de = "Mumbai", fr = "Mumbai", es = "Mumbai", ru = "Мумбаи", pl = "Mumbaj" }
+name = { en = "Mumbai", de = "Mumbai", fr = "Mumbai", es = "Mumbai", ru = "Мумбаи", pl = "Mumbaj", zh = "孟买" }
 
 [[region]]
 code = "ap-southeast-1"
 group = "asia"
 hosts = ["gamelift.ap-southeast-1.amazonaws.com", "gamelift-ping.ap-southeast-1.api.aws"]
-name = { en = "Singapore", de = "Singapur", fr = "Singapour", es = "Singapur", ru = "Сингапур", pl = "Singapur" }
+name = { en = "Singapore", de = "Singapur", fr = "Singapour", es = "Singapur", ru = "Сингапур", pl = "Singapur", zh = "新加坡" }
 
 [[region]]
 code = "ap-east-1"
 group = "asia"
 hosts = ["ec2.ap-east-1.amazonaws.com", "gamelift-ping.ap-east-1.api.aws"]
-name = { en = "Hong Kong", de = "Hongkong", fr = "Hong Kong", es = "Hong Kong", ru = "Гонконг", pl = "Hongkong" }
+name = { en = "Hong Kong", de = "Hongkong", fr = "Hong Kong", es = "Hong Kong", ru = "Гонконг", pl = "Hongkong", zh = "香港" }
 
 [[region]]
 code = "ap-southeast-2"
 group = "oceania"
 hosts = ["gamelift.ap-southeast-2.amazonaws.com", "gamelift-ping.ap-southeast-2.api.aws"]
-name = { en = "Sydney", de = "Sydney", fr = "Sydney", es = "Sídney", ru = "Сидней", pl = "Sydney" }
+name = { en = "Sydney", de = "Sydney", fr = "Sydney", es = "Sídney", ru = "Сидней", pl = "Sydney", zh = "悉尼" }
 
 # Regions Dead by Daylight doesn't offer. They are always blocked, for stability, and never shown.
 
