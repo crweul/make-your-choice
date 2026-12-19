@@ -23,7 +23,7 @@ pub fn latency_level(ms: u32) -> i32 {
     match ms {
         0..55 => 0,
         55..110 => 1,
-        110..165 => 2,
+        110..220 => 2,
         _ => 3,
     }
 }
@@ -153,8 +153,9 @@ mod tests {
         assert_eq!(latency_level(55), 1);
         assert_eq!(latency_level(97), 1);
         assert_eq!(latency_level(110), 2);
-        assert_eq!(latency_level(164), 2);
-        assert_eq!(latency_level(165), 3);
-        assert_eq!(latency_level(196), 3);
+        assert_eq!(latency_level(196), 2);
+        assert_eq!(latency_level(219), 2);
+        assert_eq!(latency_level(220), 3);
+        assert_eq!(latency_level(289), 3);
     }
 }
