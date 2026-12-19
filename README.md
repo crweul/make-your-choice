@@ -20,11 +20,6 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 </p>
 
 <p align="center">
-  <img src="assets/readme/download-flathub.png" alt="Download for Linux: Flathub (coming soon)" width="232"><br>
-  Coming soon!
-</p>
-
-<p align="center">
   Windows 10 and 11 (64-bit) · Linux (x86-64) · <a href="https://github.com/crweul/make-your-choice/releases">All releases</a>
 </p>
 

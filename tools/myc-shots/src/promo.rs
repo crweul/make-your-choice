@@ -12,15 +12,14 @@ slint::slint! {
     #[edition = "1.19"]
     import "../../assets/fonts/ZurichSans-Variable.ttf";
 
-    // A download button in the platform's own color, with its logo: 0 Windows, 1 AppImage, 2 Debian,
-    // 3 Flathub.
+    // A download button in the platform's own color, with its logo: 0 Windows, 1 AppImage, 2 Debian.
     export component DownloadButton inherits Window {
         in property <int> platform;
         in property <string> overline;
         in property <string> label;
-        property <color> top: platform == 0 ? #1f8ae0 : platform == 1 ? #ffd43b : platform == 2 ? #e01e63 : #2c2c31;
-        property <color> bottom: platform == 0 ? #0067b8 : platform == 1 ? #f5b800 : platform == 2 ? #c2084b : #08080a;
-        property <color> edge: platform == 0 ? #005a9e : platform == 1 ? #cf9a00 : platform == 2 ? #a0063d : #57575f;
+        property <color> top: platform == 0 ? #1f8ae0 : platform == 1 ? #ffd43b : #e01e63;
+        property <color> bottom: platform == 0 ? #0067b8 : platform == 1 ? #f5b800 : #c2084b;
+        property <color> edge: platform == 0 ? #005a9e : platform == 1 ? #cf9a00 : #a0063d;
         property <color> ink: platform == 1 ? #1d1803 : #ffffff;
         width: 232px;
         height: 60px;
@@ -59,8 +58,7 @@ slint::slint! {
                         height: 26px;
                         source: root.platform == 0 ? @image-url("../art/windows.svg")
                             : root.platform == 1 ? @image-url("../art/appimage.svg")
-                            : root.platform == 2 ? @image-url("../art/debian.svg")
-                            : @image-url("../art/flathub.svg");
+                            : @image-url("../art/debian.svg");
                         colorize: root.ink;
                     }
                 }
@@ -314,7 +312,6 @@ pub fn buttons(out: &Path) {
         ("download-windows", "DOWNLOAD FOR WINDOWS", "Installer"),
         ("download-appimage", "DOWNLOAD FOR LINUX", "AppImage"),
         ("download-deb", "DOWNLOAD FOR LINUX", ".deb package"),
-        ("download-flathub", "DOWNLOAD FOR LINUX", "Flathub"),
     ]) {
         button.set_platform(platform);
         button.set_overline(overline.into());
