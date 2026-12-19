@@ -1,0 +1,58 @@
+name: Star history
+
+# Draws the README's star history (tools/star-graph) and publishes it on the repository's GitHub
+# Pages site as stars-light.svg and stars-dark.svg. It runs when someone stars the repository,
+# once a week (removing a star sends no event, so that catches those) and when run by hand.
+
+on:
+  watch:
+    types: [started]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer one waits instead of cancelling the one in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Draw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The workflow's token can't list stargazers, but it can read the star history: the
+        # stars of each day, a week at a time. Each star is placed at midday of its day.
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY" --jq .created_at)
+          gh api "repos/$GITHUB_REPOSITORY/stargazers/history" --paginate --jq '.[] | .week as $w | .days
+            | to_entries[] | select(.value > 0) | ($w + .key * 86400 + 43200 | todate) as $t | range(.value) | $t' \
+            > "$RUNNER_TEMP/stars.txt"
+          cargo run --locked -p star-graph -- "$created" "$RUNNER_TEMP/stars.txt" site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    needs: draw
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

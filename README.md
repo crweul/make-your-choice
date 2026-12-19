@@ -1,6 +1,7 @@
 <p align="center">
   <a href="https://github.com/crweul/make-your-choice/releases"><img src="https://img.shields.io/github/downloads/crweul/make-your-choice/total?style=for-the-badge&color=7a60a1&logo=github&logoColor=f5f5f5&label=downloads" alt="Downloads"></a>
   <a href="https://github.com/crweul/make-your-choice/releases/latest"><img src="https://img.shields.io/github/v/release/crweul/make-your-choice?style=for-the-badge&color=7a60a1&label=latest" alt="Latest release"></a>
+  <a href="https://github.com/crweul/make-your-choice/stargazers"><img src="https://img.shields.io/github/stars/crweul/make-your-choice?style=for-the-badge&color=7a60a1&label=stars" alt="Stars"></a>
   <a href="https://github.com/crweul/make-your-choice/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/crweul/make-your-choice/ci.yml?style=for-the-badge&logo=githubactions&logoColor=f5f5f5&label=build" alt="Build status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/crweul/make-your-choice?style=for-the-badge&color=4c5563" alt="License: GPL-3.0"></a>
   <a href="https://discord.gg/mH7vgCEFWq"><img src="https://img.shields.io/discord/1173896039401521245?style=for-the-badge&color=5865f2&logo=discord&logoColor=f5f5f5&label=discord" alt="Discord"></a>
@@ -17,11 +18,6 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
   <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows: Installer" width="232"></a>
   <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage"><img src="assets/readme/download-appimage.png" alt="Download for Linux: AppImage" width="232"></a>
   <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb"><img src="assets/readme/download-deb.png" alt="Download for Linux: .deb package" width="232"></a>
-</p>
-
-<p align="center">
-  <img src="assets/readme/download-flathub.png" alt="Download for Linux: Flathub (coming soon)" width="232"><br>
-  Coming soon!
 </p>
 
 <p align="center">
@@ -42,6 +38,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 - [Uninstalling](#uninstalling)
 - [FAQ](#faq)
 - [Building from source](#building-from-source)
+- [Star history](#star-history)
 - [Contributing](#contributing)
 - [License and credits](#license-and-credits)
 
@@ -213,6 +210,17 @@ The code is split into three crates:
 | `crates/myc-app` | The window and tray (built with [Slint](https://slint.dev)) and the logic that connects them. |
 
 Translations live in `lang/`, the region list in `data/regions.toml`. `cargo run -p myc-shots -- <folder>` draws every view into PNG files without opening a window. The screenshots here are made that way.
+
+## Star history
+
+If Make Your Choice helps you, give it a star. It helps other players find it.
+
+<a href="https://github.com/crweul/make-your-choice/stargazers">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://crweul.github.io/make-your-choice/stars-dark.svg">
+    <img src="https://crweul.github.io/make-your-choice/stars-light.svg" alt="Make Your Choice's stars over time" width="800">
+  </picture>
+</a>
 
 ## Contributing
 
