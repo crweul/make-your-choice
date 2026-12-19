@@ -976,11 +976,16 @@ impl App {
         let cache = paths().ranges_cache();
         spawn("apply", move || {
             let result = engine::apply(&plan, &exes, &cache);
-            post(move |a| a.applied(result));
+            // While the game runs, Windows Firewall refuses every new rule, from any program (its
+            // log shows "Error Code: 2" for each), and accepts them again once the game is closed.
+            let game_running = cfg!(windows)
+                && matches!(result, Err(EngineError::Firewall(_)))
+                && myc_platform::process::game_running();
+            post(move |a| a.applied(result, game_running));
         });
     }
 
-    fn applied(&mut self, result: Result<LastApply, EngineError>) {
+    fn applied(&mut self, result: Result<LastApply, EngineError>, game_running: bool) {
         match result {
             Ok(last) => {
                 log::info!("applied {:?}", self.state.settings.selected);
@@ -988,9 +993,10 @@ impl App {
                 self.state.servers_note = Some(Msg::new("restart_hint", 1));
             }
             Err(e) => {
-                log::warn!("apply failed: {e}");
+                log::warn!("apply failed{}: {e}", if game_running { " while the game runs" } else { "" });
                 let kind = if e == EngineError::Cancelled { 0 } else { 3 };
-                self.state.servers_note = Some(Msg::new(e.text_key(), kind));
+                let key = if game_running { "err_firewall_game" } else { e.text_key() };
+                self.state.servers_note = Some(Msg::new(key, kind));
             }
         }
         self.save();
