@@ -18,6 +18,7 @@ pub mod net;
 pub mod plan;
 pub mod probe;
 pub mod regions;
+pub mod reverse;
 pub mod settings;
 pub mod sniff;
 pub mod splashes;

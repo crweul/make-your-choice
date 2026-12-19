@@ -321,8 +321,9 @@ impl State {
     }
 
     /// The region of the current match. Some game servers use addresses Amazon lists as GLOBAL
-    /// rather than under a region; then the region is only known when the lock is active with a
-    /// single region, because the game can't be anywhere else.
+    /// rather than under a region; then the region comes from the server's reverse DNS name if it
+    /// has one, or else is only known when the lock is active with a single region, because the
+    /// game can't be anywhere else.
     pub fn match_region(&self) -> Option<String> {
         let m = self.current.as_ref()?;
         if let Some(region) = &m.region {
