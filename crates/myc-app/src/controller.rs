@@ -19,6 +19,7 @@ use myc_core::i18n::Lang;
 use myc_core::matches::{Check, Connection, History, Record, Tracker};
 use myc_core::plan::{LastApply, Plan};
 use myc_core::regions::Catalog;
+use myc_core::reverse::ReverseNames;
 use myc_core::settings::{Accent, Settings, Theme as ThemeMode, import_v2};
 use myc_core::update;
 use myc_core::{dns, probe};
@@ -111,6 +112,8 @@ pub struct App {
     /// What was true when each connection first showed as the current match.
     match_notes: HashMap<Ipv4Addr, MatchNote>,
     flyout_hidden_at: Option<Instant>,
+    /// Regions that reverse DNS named, for servers the AWS ranges list only as GLOBAL.
+    reverse_names: ReverseNames,
     jobs: Jobs,
     /// Bumped on every change to the system, so older readings are dropped.
     change_gen: u64,
@@ -202,6 +205,7 @@ pub fn run(autostart: bool) -> Result<(), String> {
         tracker: Tracker::default(),
         match_notes: HashMap::new(),
         flyout_hidden_at: None,
+        reverse_names: ReverseNames::default(),
         jobs: Jobs::default(),
         change_gen: 0,
         timers: Vec::new(),
@@ -642,7 +646,23 @@ impl App {
     }
 
     fn region_of(&self, ip: Ipv4Addr) -> Option<String> {
-        self.ranges.as_ref().and_then(|r| r.region_for(ip)).map(str::to_owned)
+        let listed = self.ranges.as_ref().and_then(|r| r.region_for(ip));
+        listed.or_else(|| self.reverse_names.region(ip)).map(str::to_owned)
+    }
+
+    /// Asks reverse DNS for the region of a game server the AWS ranges list only as GLOBAL.
+    /// Some have a name that tells it: `ec2-15-177-49-211.ap-southeast-1.compute.amazonaws.com`.
+    fn look_up_name(&mut self, ip: Ipv4Addr, now: u64) {
+        if !self.reverse_names.start(ip, now) {
+            return;
+        }
+        spawn("reverse-dns", move || {
+            let servers = netinfo::read().dns_servers;
+            let name = dns::reverse(ip, &servers, Duration::from_millis(1500));
+            let region = name.as_deref().and_then(aws::region_from_reverse_dns);
+            log::info!("game server {ip}: reverse DNS {}", name.as_deref().unwrap_or("has no name"));
+            post(move |a| a.reverse_names.finish(ip, region, unix_now()));
+        });
     }
 
     fn sniff_tick(&mut self) {
@@ -654,6 +674,11 @@ impl App {
             region: self.region_of(*c.server.ip()),
             started: c.started,
         });
+        if let Some(c) = &current
+            && c.region.is_none()
+        {
+            self.look_up_name(*c.server.ip(), now);
+        }
         let mut changed = false;
         for c in ended {
             changed |= self.connection_ended(c);
@@ -676,6 +701,16 @@ impl App {
                 let region = self.state.match_region();
                 let check = self.state.check(region.as_deref());
                 self.match_notes.insert(ip, MatchNote { region, check, latency_sum: 0, latency_samples: 0 });
+            }
+            // Reverse DNS can name the region a moment after the match first shows.
+            if let Some(note) = self.match_notes.get_mut(&ip)
+                && note.region.is_none()
+                && let Some(region) = self.state.match_region()
+            {
+                if note.check == Check::Unknown {
+                    note.check = self.state.check(Some(&region));
+                }
+                note.region = Some(region);
             }
             if let Some(note) = self.match_notes.get_mut(&ip)
                 && let Some(ms) = note.region.as_ref().and_then(|r| self.state.latency.get(r))
