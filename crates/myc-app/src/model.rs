@@ -370,7 +370,7 @@ impl State {
                 .into(),
             started: tx.fill("started", &[("t", &started)]).into(),
             latency: latency.map(|ms| format::latency(ms, tx)).unwrap_or_else(|| "–".into()).into(),
-            lat_level: latency.map(format::latency_level).unwrap_or(3),
+            lat_level: latency.map(format::latency_level).unwrap_or(4),
             duration: format::duration(u32::try_from(secs).unwrap_or(u32::MAX), tx).into(),
         }
     }
@@ -414,7 +414,7 @@ impl State {
             check: check_index(r.check),
             check_text: tx.get(label).into(),
             latency: r.ping.map(|ms| format::latency(ms, tx)).unwrap_or_else(|| "–".into()).into(),
-            lat_level: r.ping.map(format::latency_level).unwrap_or(3),
+            lat_level: r.ping.map(format::latency_level).unwrap_or(4),
             duration: format::duration(r.secs, tx).into(),
         }
     }
@@ -527,7 +527,7 @@ impl State {
                             code: r.code.as_str().into(),
                             city: r.name.get(self.lang()).into(),
                             latency: ms.map(|ms| format::latency(ms, tx)).unwrap_or_else(|| "–".into()).into(),
-                            lat_level: ms.map(format::latency_level).unwrap_or(3),
+                            lat_level: ms.map(format::latency_level).unwrap_or(4),
                             status: status_text.into(),
                             status_kind,
                             checked: selected.contains(&r.code),
@@ -872,7 +872,7 @@ mod tests {
         assert_eq!(fra.queue, "Killer 10 min · Survivor 12 s");
         let lon = europe.2.iter().find(|r| r.code == "eu-west-2").expect("london");
         assert_eq!(lon.status, "Offline");
-        assert_eq!(lon.lat_level, 3);
+        assert_eq!(lon.lat_level, 4);
     }
 
     #[test]

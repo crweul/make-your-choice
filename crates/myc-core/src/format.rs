@@ -18,12 +18,13 @@ pub fn latency(ms: u32, tx: &Texts) -> String {
     format!("{ms} {}", tx.get("ms"))
 }
 
-/// How good a latency is, for its color: 0 good, 1 fair, 2 poor.
+/// How good a latency is, for its color: 0 good, 1 fair, 2 poor, 3 terrible.
 pub fn latency_level(ms: u32) -> i32 {
     match ms {
-        0..80 => 0,
-        80..160 => 1,
-        _ => 2,
+        0..55 => 0,
+        55..110 => 1,
+        110..220 => 2,
+        _ => 3,
     }
 }
 
@@ -154,7 +155,13 @@ mod tests {
     #[test]
     fn latency_levels() {
         assert_eq!(latency_level(31), 0);
+        assert_eq!(latency_level(54), 0);
+        assert_eq!(latency_level(55), 1);
         assert_eq!(latency_level(97), 1);
+        assert_eq!(latency_level(110), 2);
         assert_eq!(latency_level(196), 2);
+        assert_eq!(latency_level(219), 2);
+        assert_eq!(latency_level(220), 3);
+        assert_eq!(latency_level(289), 3);
     }
 }

@@ -39,7 +39,7 @@ export struct RegionRow {
     code: string,
     city: string,
     latency: string,
-    // 0 good, 1 fair, 2 poor, 3 unknown
+    // 0 good, 1 fair, 2 poor, 3 terrible, 4 unknown
     lat-level: int,
     status: string,
     // 0 online, 1 offline, 2 unknown, 3 connected
@@ -89,7 +89,7 @@ export struct MatchNow {
     // "Started 8:14 PM"
     started: string,
     latency: string,
-    // 0 good, 1 fair, 2 poor, 3 unknown
+    // 0 good, 1 fair, 2 poor, 3 terrible, 4 unknown
     lat-level: int,
     duration: string,
 }

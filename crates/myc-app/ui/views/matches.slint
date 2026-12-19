@@ -134,7 +134,8 @@ component CurrentCard inherits Card {
                 value: root.match.latency;
                 color: root.match.lat-level == 0 ? Theme.ok
                     : root.match.lat-level == 1 ? Theme.wa
-                    : root.match.lat-level == 2 ? Theme.ba : Theme.fa;
+                    : root.match.lat-level == 2 ? Theme.ba
+                    : root.match.lat-level == 3 ? Theme.te : Theme.fa;
             }
             Stat {
                 label: T.tx.duration;
@@ -250,7 +251,8 @@ component HistoryLine inherits Rectangle {
             font-weight: 500;
             color: root.item.lat-level == 0 ? Theme.ok
                 : root.item.lat-level == 1 ? Theme.wa
-                : root.item.lat-level == 2 ? Theme.ba : Theme.fa;
+                : root.item.lat-level == 2 ? Theme.ba
+                : root.item.lat-level == 3 ? Theme.te : Theme.fa;
             vertical-alignment: center;
         }
         Text {
