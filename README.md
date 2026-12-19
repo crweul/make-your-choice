@@ -15,11 +15,10 @@
 Make Your Choice lets you pick the Dead by Daylight server regions you want to play on. Tick the regions you want, click **Apply & Enable**, and matchmaking only puts you on those. It also shows each region's ping and status, the queue times on the server you're connected to, and a history of the matches you played.
 
 <p align="center">
-  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows: Installer" width="232"></a>
-  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage"><img src="assets/readme/download-appimage.png" alt="Download for Linux: AppImage" width="232"></a>
-  <br>
-  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb"><img src="assets/readme/download-deb.png" alt="Download for Linux: .deb package" width="232"></a>
-  <a href="https://aur.archlinux.org/packages/make-your-choice"><img src="assets/readme/download-aur.png" alt="Download for Arch Linux: AUR package" width="232"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Windows-x64-Setup.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows: Installer" width="200"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage"><img src="assets/readme/download-appimage.png" alt="Download for Linux: AppImage" width="200"></a>
+  <a href="https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-amd64.deb"><img src="assets/readme/download-deb.png" alt="Download for Linux: .deb package" width="200"></a>
+  <a href="https://aur.archlinux.org/packages/make-your-choice"><img src="assets/readme/download-aur.png" alt="Download for Arch Linux: AUR package" width="200"></a>
 </p>
 
 <p align="center">
