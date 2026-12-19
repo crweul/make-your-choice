@@ -118,6 +118,8 @@ pub struct App {
     /// Bumped on every change to the system, so older readings are dropped.
     change_gen: u64,
     timers: Vec<Timer>,
+    /// Checks for updates again soon, while a new release's download is still being built.
+    update_retry: Timer,
     /// Makes this the one running copy; let go when a new version starts in its place.
     instance: Option<instance::Primary>,
 }
@@ -209,6 +211,7 @@ pub fn run(autostart: bool) -> Result<(), String> {
         jobs: Jobs::default(),
         change_gen: 0,
         timers: Vec::new(),
+        update_retry: Timer::default(),
         instance,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -1265,6 +1268,14 @@ impl App {
             self.state.update_phase = UpdatePhase::Ready;
         } else if updater::can_self_update(&release) {
             self.download_update(release);
+        } else if updater::target().is_some() {
+            // This copy updates itself, but the release has no download for it yet: GitHub shows a
+            // release as soon as it's published, and its build attaches the files some 20 minutes
+            // later. Nothing shows until they're there; look again in 10 minutes.
+            log::info!("version {} has no download for this system yet", release.version);
+            self.update_retry.start(TimerMode::SingleShot, Duration::from_secs(600), || {
+                later(|a| a.check_updates(false));
+            });
         } else if self.state.staged.is_none() {
             self.state.update_phase = UpdatePhase::Manual;
         }
