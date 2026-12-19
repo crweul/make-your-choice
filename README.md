@@ -76,10 +76,6 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
   </tr>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/tray.png" alt="The tray menu"><br><b>Tray menu.</b> Your status and the region you're on, one click away.</td>
-    <td width="50%"><img src="assets/readme/screenshots/update.png" alt="The update banner"><br><b>Updates.</b> A banner tells you when a new version is ready.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="assets/readme/screenshots/about.png" alt="The About view"><br><b>About.</b> Your version, updates and the people who made it.</td>
     <td width="50%"><img src="assets/readme/screenshots/servers-light.png" alt="The Servers view in the light theme"><br><b>Light theme.</b> Follows your system, or pick one yourself.</td>
   </tr>
 </table>

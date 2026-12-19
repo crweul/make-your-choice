@@ -21,8 +21,7 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, TimeZone};
 use myc_app::avatars::Pixels;
 use myc_app::gamefiles::{Kind, Tile};
-use myc_app::model::{BuildInfo, CurrentMatch, FolderState, PresetFetch, State, UpdatePhase};
-use myc_app::updater::{Failure, Staged};
+use myc_app::model::{BuildInfo, CurrentMatch, FolderState, PresetFetch, State};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
 use myc_core::credits::Person as GhPerson;
 use myc_core::dbq::Queue;
@@ -34,7 +33,6 @@ use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
 use myc_core::settings::{GAME_SPLASH, Settings, Theme as ThemeMode};
 use myc_core::splashes::{Preset, Presets};
-use myc_core::update::{Release, Version};
 use myc_platform::appearance::Appearance;
 use slint::ComponentHandle;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
@@ -317,23 +315,6 @@ fn sample_splashes(s: &mut State, official: bool) {
     s.settings.splash = Some("y1".into());
 }
 
-/// A sample state with version 3.1.0 out and the update at `phase`.
-fn with_update(lang: Option<Lang>, dark: bool, phase: UpdatePhase) -> State {
-    let mut s = sample_state(lang, dark);
-    s.update = Some(Release {
-        version: Version::new(3, 1, 0),
-        tag: "v3.1.0".into(),
-        page_url: "https://github.com/crweul/make-your-choice/releases/tag/v3.1.0".into(),
-        prerelease: false,
-        assets: Vec::new(),
-    });
-    s.update_phase = phase;
-    if matches!(phase, UpdatePhase::Ready | UpdatePhase::Restarting) {
-        s.staged = Some(Staged::preview(Version::new(3, 1, 0)));
-    }
-    s
-}
-
 fn fill(ui: &AppWindow, s: &State) {
     view::theme(ui.global::<Theme>(), s);
     view::texts(ui.global::<T>(), s);
@@ -360,7 +341,7 @@ fn main() {
     PLATFORM.with(|p| *p.borrow_mut() = Some(headless.clone()));
     slint::platform::set_platform(Box::new(Shared(headless.clone()))).expect("platform");
 
-    let names = ["servers", "misc", "options", "about"];
+    let names = ["servers", "misc", "options"];
     for dark in [false, true] {
         let mode = if dark { "dark" } else { "light" };
         let ui = AppWindow::new().expect("window");
@@ -399,36 +380,6 @@ fn main() {
         fill(&ui, &off);
         snapshot(&window, &out.join(format!("servers-off-{mode}.png")));
 
-        // Every update state: the banner on Servers, and the About page.
-        let closed = {
-            let mut s = with_update(None, dark, UpdatePhase::Ready);
-            s.banner_closed = Some(Version::new(3, 1, 0));
-            s
-        };
-        let states = [
-            ("ready", with_update(None, dark, UpdatePhase::Ready)),
-            ("restarting", with_update(None, dark, UpdatePhase::Restarting)),
-            ("closed", closed),
-            ("downloading", with_update(None, dark, UpdatePhase::Downloading(0.42))),
-            ("failed", with_update(None, dark, UpdatePhase::Failed(Failure::Network))),
-            ("manual", with_update(None, dark, UpdatePhase::Manual)),
-        ];
-        for (name, s) in &states {
-            fill(&ui, s);
-            ui.set_view(0);
-            snapshot(&window, &out.join(format!("update-{name}-servers-{mode}.png")));
-            ui.set_view(3);
-            snapshot(&window, &out.join(format!("update-{name}-about-{mode}.png")));
-        }
-        // The longest banner and update texts.
-        for lang in [Lang::De, Lang::Ru] {
-            fill(&ui, &with_update(Some(lang), dark, UpdatePhase::Ready));
-            ui.set_view(0);
-            snapshot(&window, &out.join(format!("update-ready-servers-{}-{mode}.png", lang.code())));
-            fill(&ui, &with_update(Some(lang), dark, UpdatePhase::Failed(Failure::Disk)));
-            ui.set_view(3);
-            snapshot(&window, &out.join(format!("update-failed-about-{}-{mode}.png", lang.code())));
-        }
         // Matches: in a match, outside your regions, between matches, selection off, first start.
         ui.set_view(4);
         let matches = {
@@ -518,11 +469,6 @@ fn main() {
         empty.presets_fetch = PresetFetch::Idle;
         fill(&ui, &empty);
         library(&ui, &window, 0, &out.join(format!("library-official-empty-{mode}.png")));
-        fill(&ui, &sample_state(None, dark));
-        ui.set_view(3);
-        ui.set_licenses_open(true);
-        snapshot(&window, &out.join(format!("licenses-{mode}.png")));
-        ui.set_licenses_open(false);
 
         // Switching language while the window is open must resize the header pill.
         for lang in [Lang::En, Lang::De] {
@@ -585,10 +531,6 @@ fn main() {
         flyout.show().expect("show");
         fw.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (206.0 * SCALE) as u32));
         snapshot(&fw, &out.join(format!("tray-{mode}.png")));
-        let ready = with_update(None, dark, UpdatePhase::Ready);
-        view::flyout(&flyout, &ready);
-        fw.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (246.0 * SCALE) as u32));
-        snapshot(&fw, &out.join(format!("tray-update-{mode}.png")));
         let _ = flyout.hide();
     }
 
