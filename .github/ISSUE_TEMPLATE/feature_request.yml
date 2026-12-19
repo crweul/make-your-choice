@@ -5,7 +5,6 @@ body:
   - type: markdown
     attributes:
       value: |
-        Make Your Choice is being rewritten. The current version only takes bug fixes, so ideas are collected for the new version.
         Please describe the problem you want solved, not a finished implementation.
 
   - type: textarea

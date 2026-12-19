@@ -23,9 +23,18 @@ body:
       options:
         - "Windows 11"
         - "Windows 10"
+        - "Linux (AppImage)"
+        - "Linux (.deb package)"
         - "Other"
     validations:
       required: true
+
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution
+      description: Only on Linux.
+      placeholder: "Ubuntu 24.04"
 
   - type: dropdown
     id: launcher
@@ -71,7 +80,7 @@ body:
     id: hosts
     attributes:
       label: Make Your Choice section of your hosts file
-      description: Copy the lines between the two "# --+ Make Your Choice +--" markers in C:\Windows\System32\drivers\etc\hosts.
+      description: Copy the lines between the two "# --+ Make Your Choice +--" markers in your hosts file (C:\Windows\System32\drivers\etc\hosts on Windows, /etc/hosts on Linux).
       render: text
 
   - type: checkboxes

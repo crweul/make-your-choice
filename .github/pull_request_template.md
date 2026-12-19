@@ -11,7 +11,7 @@ Closes #
 
 ## How did you test it?
 
-<!-- Windows version, launcher (Steam / Epic Games / Microsoft Store), and what you checked. -->
+<!-- Windows version, or Linux distribution and package (AppImage / .deb); launcher (Steam / Epic Games / Microsoft Store); and what you checked. -->
 
 ## Checklist
 
