@@ -86,6 +86,7 @@ struct Jobs {
     dbq: bool,
     queue: bool,
     appearance: bool,
+    game: bool,
 }
 
 pub struct App {
@@ -103,6 +104,8 @@ pub struct App {
     game_files: GameFiles,
     sniffer: Option<Sniffer>,
     sniff_ip: Option<Ipv4Addr>,
+    /// Whether the game ran at the last check. The sniffer runs only while it does.
+    game_running: bool,
     /// The game's connections to game servers, fed by the sniffer every second.
     tracker: Tracker,
     /// What was true when each connection first showed as the current match.
@@ -195,6 +198,7 @@ pub fn run(autostart: bool) -> Result<(), String> {
         game_files,
         sniffer: None,
         sniff_ip: None,
+        game_running: false,
         tracker: Tracker::default(),
         match_notes: HashMap::new(),
         flyout_hidden_at: None,
@@ -494,13 +498,14 @@ impl App {
         self.observe();
         self.discover_game();
         self.load_ranges();
-        self.start_sniffer();
+        self.follow_game();
         self.probe();
         self.fetch_dbq();
         self.load_credits();
         self.refresh_presets();
         self.timers.push(repeat(Duration::from_secs(4), App::observe));
         self.timers.push(repeat(Duration::from_secs(1), App::sniff_tick));
+        self.timers.push(repeat(Duration::from_secs(5), App::follow_game));
         // A game update resets the splash screen and the trailer; they're put back soon after.
         self.timers.push(repeat(Duration::from_secs(10), |a| a.game_files.check()));
         self.timers.push(repeat(Duration::from_secs(12 * 3600), App::refresh_presets));
@@ -587,6 +592,33 @@ impl App {
         });
     }
 
+    /// Starts the sniffer when the game starts and stops it when the game closes: it sees every
+    /// packet on the network, and there's nothing to find while the game is closed.
+    fn follow_game(&mut self) {
+        if self.jobs.game {
+            return;
+        }
+        self.jobs.game = true;
+        spawn("game-check", || {
+            let running = myc_platform::process::game_running();
+            post(move |a| {
+                a.jobs.game = false;
+                if running == a.game_running {
+                    return;
+                }
+                a.game_running = running;
+                if running {
+                    log::info!("game started; watching for matches");
+                    a.start_sniffer();
+                } else {
+                    log::info!("game closed; no longer watching for matches");
+                    a.sniffer = None;
+                    a.sniff_ip = None;
+                }
+            });
+        });
+    }
+
     fn start_sniffer(&mut self) {
         let net = netinfo::read();
         self.sniffer = None;
@@ -599,6 +631,9 @@ impl App {
     }
 
     fn restart_sniffer_if_moved(&mut self) {
+        if !self.game_running {
+            return;
+        }
         let now = netinfo::read().primary_v4;
         if now != self.sniff_ip {
             log::info!("network changed; restarting match detection");
