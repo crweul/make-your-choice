@@ -96,7 +96,7 @@ There are three packages. All of them run as your normal user. When you apply or
 sudo apt install ./MakeYourChoice-Linux-amd64.deb
 ```
 
-**Arch Linux, Manjaro, EndeavourOS and other Arch-based systems:** install the [make-your-choice](https://aur.archlinux.org/packages/make-your-choice) package from the AUR. It builds Make Your Choice from source and adds it to your app menu. With an AUR helper such as yay:
+**Arch Linux, Manjaro, CachyOS and other Arch-based systems:** install the [make-your-choice](https://aur.archlinux.org/packages/make-your-choice) package from the AUR. It builds Make Your Choice from source and adds it to your app menu. With an AUR helper such as yay:
 
 ```sh
 yay -S make-your-choice
