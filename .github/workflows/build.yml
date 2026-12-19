@@ -16,6 +16,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      aur:
+        description: Publish the AUR package too (only for a version that is already released)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -154,8 +159,9 @@ jobs:
 
   # Updates the AUR package, which builds from source, once the release has built. build.sh builds
   # and installs it in a clean Arch Linux container first, so a package that doesn't build never
-  # reaches the AUR. Betas aren't published there. A run by hand builds it, publishes nothing and
-  # keeps the files as an artifact. Publishing needs the AUR_SSH_KEY secret.
+  # reaches the AUR. Betas aren't published there. A run by hand builds it and keeps the files as an
+  # artifact, and publishes them only when "Publish the AUR package too" is ticked: that puts a
+  # version that is already released on the AUR. Publishing needs the AUR_SSH_KEY secret.
   aur:
     needs: [version, windows, linux]
     if: ${{ !contains(needs.version.outputs.version, '-') }}
@@ -169,7 +175,7 @@ jobs:
         run: bash packaging/linux/aur/build.sh "${{ needs.version.outputs.version }}"
 
       - name: Publish to the AUR
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.aur
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: bash packaging/linux/aur/publish.sh "${{ needs.version.outputs.version }}"
