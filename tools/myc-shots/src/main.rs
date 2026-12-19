@@ -482,7 +482,7 @@ fn main() {
         }
 
         // Long-text check in other languages.
-        for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru] {
+        for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl] {
             let s = sample_state(Some(lang), dark);
             fill(&ui, &s);
             for (i, name) in names.iter().enumerate() {

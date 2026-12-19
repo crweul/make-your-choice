@@ -14,10 +14,11 @@ pub enum Lang {
     Fr,
     Es,
     Ru,
+    Pl,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 5] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::Ru];
+    pub const ALL: [Lang; 6] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -26,6 +27,7 @@ impl Lang {
             Lang::Fr => "fr",
             Lang::Es => "es",
             Lang::Ru => "ru",
+            Lang::Pl => "pl",
         }
     }
 
@@ -46,6 +48,7 @@ impl Lang {
             Lang::Fr => include_str!("../../../lang/fr.toml"),
             Lang::Es => include_str!("../../../lang/es.toml"),
             Lang::Ru => include_str!("../../../lang/ru.toml"),
+            Lang::Pl => include_str!("../../../lang/pl.toml"),
         }
     }
 }
@@ -60,7 +63,7 @@ pub struct Texts {
 impl Texts {
     /// The texts for `lang`, parsed once and kept for the life of the process.
     pub fn of(lang: Lang) -> &'static Texts {
-        static CELLS: [OnceLock<Texts>; 5] = [const { OnceLock::new() }; 5];
+        static CELLS: [OnceLock<Texts>; Lang::ALL.len()] = [const { OnceLock::new() }; Lang::ALL.len()];
         CELLS[lang.index()].get_or_init(|| Texts::parse(lang))
     }
 
@@ -168,6 +171,8 @@ mod tests {
         assert_eq!(Lang::from_locale("es_MX.UTF-8"), Some(Lang::Es));
         assert_eq!(Lang::from_locale("en"), Some(Lang::En));
         assert_eq!(Lang::from_locale("it-IT"), None);
+        assert_eq!(Lang::from_locale("pl-PL"), Some(Lang::Pl));
+        assert_eq!(Lang::from_locale("pl_PL.UTF-8"), Some(Lang::Pl));
     }
 
     #[test]
