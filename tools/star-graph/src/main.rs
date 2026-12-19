@@ -2,13 +2,8 @@
 //! card in the app's look, as `stars-light.svg` and `stars-dark.svg` for GitHub's two themes.
 //!
 //! Usage: `star-graph <created> <stars file> <out dir>`, with the time the repository was created
-//! and a file with the time of each star, one per line, as GitHub's API gives them:
-//!
-//! ```text
-//! gh api repos/crweul/make-your-choice --jq .created_at
-//! gh api repos/crweul/make-your-choice/stargazers --paginate \
-//!     -H "Accept: application/vnd.github.star+json" --jq '.[].starred_at' > stars.txt
-//! ```
+//! and a file with the time of each star, one per line, like `2025-12-17T12:00:00Z`. The Star
+//! history workflow makes that file from GitHub's star history, which counts the stars of each day.
 
 use std::error::Error;
 use std::fmt::Write as _;

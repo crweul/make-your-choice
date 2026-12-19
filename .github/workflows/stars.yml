@@ -30,10 +30,13 @@ jobs:
       - name: Draw
         env:
           GH_TOKEN: ${{ github.token }}
+        # The workflow's token can't list stargazers, but it can read the star history: the
+        # stars of each day, a week at a time. Each star is placed at midday of its day.
         run: |
           created=$(gh api "repos/$GITHUB_REPOSITORY" --jq .created_at)
-          gh api "repos/$GITHUB_REPOSITORY/stargazers" --paginate \
-            -H "Accept: application/vnd.github.star+json" --jq '.[].starred_at' > "$RUNNER_TEMP/stars.txt"
+          gh api "repos/$GITHUB_REPOSITORY/stargazers/history" --paginate --jq '.[] | .week as $w | .days
+            | to_entries[] | select(.value > 0) | ($w + .key * 86400 + 43200 | todate) as $t | range(.value) | $t' \
+            > "$RUNNER_TEMP/stars.txt"
           cargo run --locked -p star-graph -- "$created" "$RUNNER_TEMP/stars.txt" site
 
       - uses: actions/upload-pages-artifact@v5
