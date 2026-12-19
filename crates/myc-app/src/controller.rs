@@ -759,7 +759,7 @@ impl App {
         }
         self.jobs.dbq = true;
         spawn("dbq", || {
-            let status = dbq::fetch_regions();
+            let status = dbq::fetch_status();
             post(move |a| {
                 a.jobs.dbq = false;
                 if let Some(status) = status {
