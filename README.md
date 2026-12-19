@@ -57,7 +57,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 - **Persists through game updates.** When a game update resets your splash art or brings the launch trailer back, Make Your Choice puts your choice back.
 - **Tray menu.** Check your status, open the app or disable the region lock from the tray.
 - **Updates itself.** New versions download in the background and install the next time the app starts.
-- **Light and dark theme**, your system's accent color, and five languages: English, German, French, Spanish and Russian.
+- **Light and dark theme**, your system's accent color, and six languages: English, German, French, Spanish, Russian and Polish.
 
 ## Screenshots
 
