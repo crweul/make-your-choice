@@ -61,9 +61,10 @@ component RegionLine inherits Rectangle {
             text: root.region.latency;
             font-weight: 500;
             vertical-alignment: center;
-            color: root.region.lat-level == 3 ? Theme.fa
-                : root.region.lat-level == 0 ? Theme.ok
-                : root.region.lat-level == 1 ? Theme.wa : Theme.ba;
+            color: root.region.lat-level == 0 ? Theme.ok
+                : root.region.lat-level == 1 ? Theme.wa
+                : root.region.lat-level == 2 ? Theme.ba
+                : root.region.lat-level == 3 ? Theme.te : Theme.fa;
         }
         HorizontalLayout {
             width: 112px;
