@@ -9,7 +9,7 @@ projects below. Each keeps its own license; the full texts come with their sourc
 | --- | --- | --- |
 | Zürich Sans font | SIL Open Font License 1.1 ([text](assets/fonts/OFL.txt)) | https://github.com/crweul/zurich-sans |
 | Noto Sans SC font, for Chinese (reduced to the common characters) | SIL Open Font License 1.1 ([text](assets/fonts/NotoSansSC-OFL.txt)) | https://github.com/notofonts/noto-cjk |
-| Lucide icons | ISC ([text](assets/icons/LICENSE)) | https://lucide.dev |
+| Adwaita icons, by the GNOME Project | GNU LGPL v3 or CC BY-SA 3.0 ([text](assets/icons/LICENSE)) | https://gitlab.gnome.org/GNOME/adwaita-icon-theme |
 | GitHub and Ko-fi marks | Trademarks of their owners, used only to link to those sites | |
 
 ## Libraries

@@ -62,7 +62,7 @@ component ComboRow inherits Rectangle {
                 }
                 Icon {
                     y: (parent.height - self.height) / 2;
-                    source: Icons.chevron-down;
+                    source: Icons.pan-down;
                     size: 16px;
                     colorize: Theme.fg;
                 }
@@ -79,15 +79,15 @@ component ComboRow inherits Rectangle {
             arrow-x: parent.width - 20px;
             inset: 6px;
             for option[i] in root.options: Rectangle {
-                height: 34px;
-                border-radius: Theme.r-small;
-                background: item-ta.pressed ? Theme.a(0.16) : item-ta.has-hover ? Theme.a(0.07) : transparent;
+                height: 32px;
+                border-radius: Theme.r-btn;
+                background: item-ta.pressed ? Theme.a(0.19) : item-ta.has-hover ? Theme.a(0.1) : transparent;
                 accessible-role: list-item;
                 accessible-label: option;
                 accessible-item-selected: i == root.current;
                 HorizontalLayout {
                     padding-left: 12px;
-                    padding-right: 10px;
+                    padding-right: 12px;
                     spacing: 8px;
                     Text {
                         text: option;
@@ -98,7 +98,7 @@ component ComboRow inherits Rectangle {
                     }
                     Icon {
                         y: (parent.height - self.height) / 2;
-                        source: Icons.check;
+                        source: Icons.object-select;
                         size: 16px;
                         colorize: Theme.fg;
                         opacity: i == root.current ? 1 : 0;
@@ -116,6 +116,8 @@ component ComboRow inherits Rectangle {
 }
 
 export component OptionsView inherits ScrollArea {
+    // The cards' color: in a dialog, the dialog's card color.
+    in property <color> card: Theme.card-bg;
     in property <bool> strict;
     in property <bool> strict-pending;
     in property <string> strict-desc;
@@ -155,6 +157,7 @@ export component OptionsView inherits ScrollArea {
         width: parent.width;
 
         Group {
+            fill: root.card;
             title: T.tx.sec-connection;
             // Strict mode, with its tag beside the title.
             Rectangle {
@@ -217,13 +220,13 @@ export component OptionsView inherits ScrollArea {
                     spacing: 12px;
                     Icon {
                         y: (parent.height - self.height) / 2;
-                        source: Icons.info;
+                        source: Icons.dialog-information;
                         size: 16px;
                         colorize: Theme.acx;
                     }
                     Text {
                         text: T.tx.strict-changed;
-                        font-size: Theme.fs-caption + 0.5px;
+                        font-size: Theme.fs-caption;
                         color: Theme.fg;
                         vertical-alignment: center;
                         wrap: word-wrap;
@@ -234,7 +237,7 @@ export component OptionsView inherits ScrollArea {
                         kind: ButtonKind.suggested;
                         height: 30px;
                         pad: 12px;
-                        font-size: Theme.fs-caption + 0.5px;
+                        font-size: Theme.fs-caption;
                         text: T.tx.go-servers;
                         clicked => { root.go-servers(); }
                     }
@@ -243,6 +246,7 @@ export component OptionsView inherits ScrollArea {
         }
 
         Group {
+            fill: root.card;
             title: T.tx.sec-appearance;
             ActionRow {
                 title: T.tx.theme-t;
@@ -290,6 +294,7 @@ export component OptionsView inherits ScrollArea {
         }
 
         Group {
+            fill: root.card;
             title: T.tx.sec-app;
             SwitchRow {
                 title: T.tx.start-t;
@@ -314,6 +319,7 @@ export component OptionsView inherits ScrollArea {
         }
 
         Group {
+            fill: root.card;
             title: T.tx.sec-folder;
             ActionRow {
                 icon: Icons.folder-open;
@@ -330,6 +336,7 @@ export component OptionsView inherits ScrollArea {
         }
 
         BoxedList {
+            fill: root.card;
             ButtonRow {
                 text: T.tx.restore;
                 clicked => { root.restore-defaults(); }

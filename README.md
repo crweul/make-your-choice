@@ -45,7 +45,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 
 ## Features
 
-- **Region selection.** Pick one or more regions in Europe, the Americas, Asia and Oceania. The game uses the closest one you picked.
+- **Region selection.** Pick one or more regions in Europe, the Americas, Asia and Oceania. The game uses the one with the lowest latency.
 - **Strict mode.** Also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default.
 - **Ping and status.** Every region shows its ping and whether it's online. You can get a notification when a region you picked comes back online.
 - **Queue times.** The region you're connected to shows the current killer and survivor queue times.
@@ -251,7 +251,7 @@ Make Your Choice is free software under the [GNU GPL 3.0](LICENSE). It's made by
 - [Slint](https://slint.dev) for the interface
 - [Zürich Sans](https://github.com/crweul/zurich-sans), the font
 - [Noto Sans SC](https://github.com/notofonts/noto-cjk), the font for Chinese
-- [Lucide](https://lucide.dev) icons
+- [Adwaita](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) icons, by the GNOME Project
 - [Dead by Queue](https://deadbyqueue.com) for region status and queue times
 
 The full list, with licenses, is in [THIRD-PARTY.md](THIRD-PARTY.md).

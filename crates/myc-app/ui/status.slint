@@ -20,9 +20,9 @@ export global StatusLook {
         return Theme.dim;
     }
     public pure function icon(kind: StatusKind) -> image {
-        if (kind == StatusKind.ok) { return Icons.circle-check; }
-        if (kind == StatusKind.warn) { return Icons.circle-alert; }
-        return Icons.circle-minus;
+        if (kind == StatusKind.ok) { return Icons.object-select; }
+        if (kind == StatusKind.warn) { return Icons.dialog-warning; }
+        return Icons.action-unavailable;
     }
 }
 
@@ -72,7 +72,7 @@ export component MatchLine inherits HorizontalLayout {
     }
     if status.match-kind == MatchKind.foreign: Icon {
         y: (parent.height - self.height) / 2;
-        source: Icons.triangle-alert;
+        source: Icons.dialog-warning;
         size: 13px;
         colorize: Theme.warning;
     }
@@ -114,7 +114,7 @@ export component QueueLine inherits HorizontalLayout {
     spacing: 6px;
     Icon {
         y: (parent.height - self.height) / 2;
-        source: Icons.hourglass;
+        source: Icons.preferences-system-time;
         size: 12px;
         colorize: Theme.dim;
     }
@@ -192,7 +192,7 @@ export component StatusCard inherits VerticalLayout {
                 LinkButton {
                     y: (parent.height - self.height) / 2;
                     text: T.tx.edit;
-                    font-size: Theme.fs - 0.5px;
+                    font-size: Theme.fs;
                     clicked => { root.edit(); }
                 }
             }
@@ -225,13 +225,13 @@ export component StatusCard inherits VerticalLayout {
             spacing: 10px;
             Icon {
                 y: 1px;
-                source: Icons.triangle-alert;
+                source: Icons.dialog-warning;
                 size: 16px;
                 colorize: Theme.warning;
             }
             Text {
                 text: root.status.mismatch-text;
-                font-size: Theme.fs-caption + 0.5px;
+                font-size: Theme.fs-caption;
                 color: Theme.fg;
                 wrap: word-wrap;
                 horizontal-stretch: 1;

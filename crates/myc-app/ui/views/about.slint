@@ -46,7 +46,7 @@ component PersonRow inherits Rectangle {
             }
             if root.person.ready: VerticalLayout {
                 alignment: center;
-                spacing: 2px;
+                spacing: 3px;
                 horizontal-stretch: 1;
                 Text {
                     text: root.person.name;
@@ -55,7 +55,7 @@ component PersonRow inherits Rectangle {
                 }
                 if root.person.handle != "": Text {
                     text: root.person.handle;
-                    font-size: Theme.fs-caption;
+                    font-size: Theme.fs-small;
                     color: Theme.dim;
                 }
             }
@@ -70,9 +70,48 @@ component PersonRow inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 source: Icons.external-link;
                 size: 16px;
-                colorize: Theme.dim;
+                colorize: Theme.fg;
             }
         }
+    }
+}
+
+// Support on Ko-fi: a pill button (.pill) in Ko-fi's coral with its cup, which lightens when
+// hovered and darkens when pressed, as the suggested button does.
+component KofiButton inherits Rectangle {
+    callback clicked();
+    height: 44px;
+    preferred-width: lay.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: #ff5e5b;
+    accessible-role: button;
+    accessible-label: T.tx.kofi-support;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: ta.pressed ? #00000633 : ta.has-hover ? #ffffff1a : transparent;
+    }
+    lay := HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 32px;
+        spacing: 8px;
+        alignment: center;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: Icons.kofi;
+            size: 20px;
+            colorize: #ffffff;
+        }
+        Text {
+            text: T.tx.kofi-support;
+            color: #ffffff;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -107,7 +146,7 @@ component UpdateCard inherits Rectangle {
                 }
                 if root.detail != "": Text {
                     text: root.detail;
-                    font-size: Theme.fs-caption + 0.5px;
+                    font-size: Theme.fs-small;
                     color: Theme.dim;
                     wrap: word-wrap;
                 }
@@ -145,10 +184,9 @@ export component AboutDialog inherits Rectangle {
     background: Theme.dialog-bg;
     border-radius: Theme.r-dialog;
     border-width: 1px;
-    border-color: Theme.dark ? #ffffff14 : #00000614;
-    drop-shadow-offset-y: 8px;
-    drop-shadow-blur: 40px;
-    drop-shadow-color: Theme.dark ? #00000099 : #0000064d;
+    border-color: Theme.window-outline;
+    drop-shadow-blur: 7px;
+    drop-shadow-color: #0000061a;
     clip: true;
     accessible-role: groupbox;
     accessible-label: T.tx.about;
@@ -166,7 +204,7 @@ export component AboutDialog inherits Rectangle {
                 if root.page != 0: Button {
                     y: (parent.height - self.height) / 2;
                     kind: ButtonKind.flat;
-                    icon: Icons.chevron-left;
+                    icon: Icons.go-previous;
                     label: T.tx.about;
                     clicked => { root.page = 0; }
                 }
@@ -214,18 +252,19 @@ export component AboutDialog inherits Rectangle {
             main := VerticalLayout {
                 width: parent.width;
                 alignment: start;
-                padding-left: 24px;
-                padding-right: 24px;
+                padding-left: 12px;
+                padding-right: 12px;
                 padding-bottom: 24px;
                 spacing: 0;
 
+                // The icon (128px, as an app icon is drawn), the name, the developer and the
+                // version, 6px apart.
                 HorizontalLayout {
                     alignment: center;
-                    padding-top: 4px;
                     Image {
                         source: Icons.logo;
-                        width: 112px;
-                        height: 112px;
+                        width: 128px;
+                        height: 128px;
                     }
                 }
                 Text {
@@ -234,44 +273,44 @@ export component AboutDialog inherits Rectangle {
                     font-weight: 800;
                     color: Theme.fg;
                     horizontal-alignment: center;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     alignment: center;
                     padding-top: 6px;
+                    height: 26px;
                     if root.creator.ready: Text {
                         text: root.creator.name;
                         color: Theme.fg;
+                        vertical-alignment: center;
                     }
                     if !root.creator.ready: Skeleton {
-                        y: 4px;
+                        y: (parent.height - self.height) / 2 + 3px;
                         width: 64px;
                         height: 11px;
                     }
                 }
-                // The version, as a pill.
+                // The version (.app-version): accent text on an accent tint, fully rounded.
                 HorizontalLayout {
                     alignment: center;
-                    padding-top: 12px;
+                    padding-top: 6px;
                     Rectangle {
-                        height: 26px;
-                        border-radius: 13px;
-                        background: root.upd.state == 4 ? Theme.error-tint : Theme.acs;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: root.upd.state == 4 ? Theme.error-tint : Theme.acx.with-alpha(0.1);
                         preferred-width: pill.preferred-width;
                         pill := HorizontalLayout {
-                            padding-left: root.upd.state == 4 ? 9px : 12px;
-                            padding-right: 12px;
-                            spacing: 5px;
+                            padding-left: root.upd.state == 4 ? 14px : 18px;
+                            padding-right: 18px;
+                            spacing: 6px;
                             if root.upd.state == 4: Icon {
                                 y: (parent.height - self.height) / 2;
-                                source: Icons.circle-alert;
-                                size: 14px;
+                                source: Icons.dialog-warning;
                                 colorize: Theme.error;
                             }
                             Text {
                                 text: root.version;
                                 color: root.upd.state == 4 ? Theme.error : Theme.acx;
-                                font-size: Theme.fs - 0.5px;
-                                font-weight: 700;
                                 vertical-alignment: center;
                             }
                         }
@@ -279,7 +318,7 @@ export component AboutDialog inherits Rectangle {
                 }
                 HorizontalLayout {
                     alignment: center;
-                    padding-top: 14px;
+                    padding-top: 18px;
                     Text {
                         max-width: 320px;
                         text: T.tx.tagline;
@@ -291,13 +330,13 @@ export component AboutDialog inherits Rectangle {
 
                 // The update: check, download, install.
                 if root.upd.state <= 1: VerticalLayout {
-                    padding-top: 20px;
+                    padding-top: 18px;
                     spacing: 10px;
                     HorizontalLayout {
                         alignment: center;
                         Button {
                             pill: true;
-                            icon: Icons.rotate-cw;
+                            icon: Icons.view-refresh;
                             text: root.checking ? T.tx.checking : T.tx.check-updates;
                             busy: root.checking;
                             enabled: root.upd.state == 0;
@@ -313,7 +352,7 @@ export component AboutDialog inherits Rectangle {
                         }
                         Text {
                             text: root.upd.title;
-                            font-size: Theme.fs-caption + 0.5px;
+                            font-size: Theme.fs-caption;
                             color: Theme.dim;
                         }
                     }
@@ -322,34 +361,34 @@ export component AboutDialog inherits Rectangle {
                         spacing: 6px;
                         Icon {
                             y: (parent.height - self.height) / 2;
-                            source: Icons.circle-check;
+                            source: Icons.object-select;
                             size: 15px;
                             colorize: Theme.success;
                         }
                         Text {
                             text: T.tx.up-to-date;
-                            font-size: Theme.fs-caption + 0.5px;
+                            font-size: Theme.fs-caption;
                             color: Theme.success;
                         }
                     }
                     if root.upd.state == 0 && root.update-note.text != "": Text {
                         text: root.update-note.text;
-                        font-size: Theme.fs-caption + 0.5px;
+                        font-size: Theme.fs-caption;
                         color: root.update-note.kind == 3 ? Theme.error : Theme.dim;
                         horizontal-alignment: center;
                         wrap: word-wrap;
                     }
                 }
                 if root.upd.state == 2 || root.upd.state == 3: VerticalLayout {
-                    padding-top: 20px;
+                    padding-top: 18px;
                     UpdateCard {
-                        icon: Icons.circle-check-big;
+                        icon: Icons.object-select;
                         ink: Theme.success;
                         tint: Theme.success-tint;
                         title: root.upd.title;
                         Button {
                             kind: ButtonKind.suggested;
-                            icon: Icons.rotate-cw;
+                            icon: Icons.view-refresh;
                             text: root.upd.state == 3 ? T.tx.restarting : T.tx.restart-now;
                             busy: root.upd.state == 3;
                             clicked => { root.restart-update(); }
@@ -363,15 +402,15 @@ export component AboutDialog inherits Rectangle {
                     }
                 }
                 if root.upd.state == 4: VerticalLayout {
-                    padding-top: 20px;
+                    padding-top: 18px;
                     UpdateCard {
-                        icon: Icons.circle-alert;
+                        icon: Icons.dialog-warning;
                         ink: Theme.error;
                         tint: Theme.error-tint;
                         title: root.upd.title;
                         detail: root.upd.detail;
                         Button {
-                            icon: Icons.rotate-cw;
+                            icon: Icons.view-refresh;
                             text: T.tx.try-again;
                             clicked => { root.retry-update(); }
                         }
@@ -384,9 +423,9 @@ export component AboutDialog inherits Rectangle {
                     }
                 }
                 if root.upd.state == 5: VerticalLayout {
-                    padding-top: 20px;
+                    padding-top: 18px;
                     UpdateCard {
-                        icon: Icons.circle-arrow-up;
+                        icon: Icons.software-update-available;
                         ink: Theme.acx;
                         tint: Theme.acs;
                         title: root.upd.title;
@@ -402,18 +441,16 @@ export component AboutDialog inherits Rectangle {
                 }
 
                 VerticalLayout {
-                    padding-top: 24px;
+                    padding-top: 18px;
                     BoxedList {
                         fill: Theme.dialog-card-bg;
                         LinkRow {
-                            icon: Icons.github;
                             title: "GitHub";
                             external: true;
                             activated => { root.open-url("https://github.com/crweul/make-your-choice"); }
                         }
                         LinkRow {
                             line: true;
-                            icon: Icons.message-circle;
                             title: "Discord";
                             subtitle: T.tx.discord-d;
                             external: true;
@@ -426,19 +463,16 @@ export component AboutDialog inherits Rectangle {
                     BoxedList {
                         fill: Theme.dialog-card-bg;
                         LinkRow {
-                            icon: Icons.users;
                             title: T.tx.thanks-title;
                             activated => { root.page = 1; }
                         }
                         LinkRow {
                             line: true;
-                            icon: Icons.info;
                             title: T.tx.build-title;
                             activated => { root.page = 2; }
                         }
                         LinkRow {
                             line: true;
-                            icon: Icons.file-text;
                             title: T.tx.licenses;
                             activated => { root.page = 3; }
                         }
@@ -466,9 +500,10 @@ export component AboutDialog inherits Rectangle {
             credits := VerticalLayout {
                 width: parent.width;
                 alignment: start;
-                padding: 24px;
-                padding-top: 8px;
-                spacing: 24px;
+                padding: 18px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 18px;
                 VerticalLayout {
                     spacing: 12px;
                     GroupHeader { title: T.tx.creator-title; }
@@ -478,13 +513,12 @@ export component AboutDialog inherits Rectangle {
                             person: root.creator;
                             open => { root.open-url(root.creator.url); }
                         }
-                        LinkRow {
-                            line: true;
-                            icon: Icons.kofi;
-                            icon-color: #ff5e5b;
-                            title: "Ko-fi";
-                            external: true;
-                            activated => { root.open-url("https://ko-fi.com/kaii"); }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: 6px;
+                        KofiButton {
+                            clicked => { root.open-url("https://ko-fi.com/kaii"); }
                         }
                     }
                 }
@@ -510,13 +544,13 @@ export component AboutDialog inherits Rectangle {
             build := VerticalLayout {
                 width: parent.width;
                 alignment: start;
-                padding: 24px;
-                padding-top: 8px;
+                padding: 18px;
+                padding-left: 12px;
+                padding-right: 12px;
                 BoxedList {
                     fill: Theme.dialog-card-bg;
                     for row[i] in root.build-rows: ActionRow {
                         line: i > 0;
-                        min-row-height: 46px;
                         title: row.k;
                         Text {
                             text: row.v;
@@ -535,8 +569,9 @@ export component AboutDialog inherits Rectangle {
             legal := VerticalLayout {
                 width: parent.width;
                 alignment: start;
-                padding: 24px;
-                padding-top: 8px;
+                padding: 18px;
+                padding-left: 12px;
+                padding-right: 12px;
                 spacing: 18px;
                 Text {
                     text: T.tx.licenses-intro;
@@ -547,11 +582,10 @@ export component AboutDialog inherits Rectangle {
                     fill: Theme.dialog-card-bg;
                     for item[i] in root.licenses: ActionRow {
                         line: i > 0;
-                        min-row-height: 42px;
                         title: item.k;
                         Text {
                             text: item.v;
-                            font-size: Theme.fs-caption;
+                            font-size: Theme.fs-small;
                             color: Theme.dim;
                         }
                     }

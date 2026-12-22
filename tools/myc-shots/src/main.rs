@@ -345,7 +345,8 @@ fn main() {
     slint::platform::set_platform(Box::new(Shared(headless.clone()))).expect("platform");
     myc_app::fonts::register();
 
-    let names = ["servers", "misc", "options"];
+    // Preferences opens as a dialog over the page before it: Servers.
+    let names = [(0, "servers"), (2, "options"), (1, "misc")];
     for dark in [false, true] {
         let mode = if dark { "dark" } else { "light" };
         let ui = AppWindow::new().expect("window");
@@ -354,8 +355,8 @@ fn main() {
         ui.show().expect("show");
         let s = sample_state(None, dark);
         fill(&ui, &s);
-        for (i, name) in names.iter().enumerate() {
-            ui.set_view(i as i32);
+        for (view, name) in names {
+            ui.set_view(view);
             snapshot(&window, &out.join(format!("{name}-{mode}.png")));
         }
 
@@ -528,8 +529,8 @@ fn main() {
         for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl, Lang::Zh] {
             let s = sample_state(Some(lang), dark);
             fill(&ui, &s);
-            for (i, name) in names.iter().enumerate() {
-                ui.set_view(i as i32);
+            for (view, name) in names {
+                ui.set_view(view);
                 snapshot(&window, &out.join(format!("{name}-{}-{mode}.png", lang.code())));
             }
             ui.set_view(4);
@@ -567,8 +568,8 @@ fn main() {
         let mut alt = sample_state(Some(Lang::Ru), dark);
         alt.settings.alt_letterforms = true;
         fill(&ui, &alt);
-        for (i, name) in names.iter().enumerate() {
-            ui.set_view(i as i32);
+        for (view, name) in names {
+            ui.set_view(view);
             snapshot(&window, &out.join(format!("{name}-ru-alt-{mode}.png")));
         }
         let _ = ui.hide();

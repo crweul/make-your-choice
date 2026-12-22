@@ -1,5 +1,6 @@
-// The Adwaita widget set every view shares: buttons, switches, checks, boxed lists and their
-// rows, preferences groups, popovers, status pages, banners, toggle groups and scrolling.
+// The Adwaita widget set every view shares, after libadwaita 1.10's stylesheet: buttons,
+// switches, checks, boxed lists and their rows, preferences groups, popovers, status pages,
+// toggle groups and overlay scrolling.
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
@@ -12,19 +13,29 @@ export component Icon inherits Image {
     accessible-role: none;
 }
 
-// AdwSpinner.
+// AdwSpinner: an arc turning on a faint circle; its line is an eighth of its size.
 export component Spinner inherits Rectangle {
     in property <length> size: 16px;
-    in property <color> tint: Theme.dim;
+    in property <color> tint: Theme.fg;
     width: self.size;
     height: self.size;
     accessible-role: none;
-    Image {
+    private property <angle> turn: Math.mod(animation-tick() / 1200ms, 1) * 360deg;
+    private property <angle> end: self.turn + 150deg;
+    Rectangle {
+        border-radius: root.size / 2;
+        border-width: root.size / 8;
+        border-color: root.tint.transparentize(0.85);
+    }
+    Path {
         width: root.size;
         height: root.size;
-        source: Icons.loader;
-        colorize: root.tint;
-        transform-rotation: (animation-tick() / 1s) * 360deg;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.tint;
+        stroke-width: root.size / 8;
+        stroke-line-cap: round;
+        commands: "M " + (8 + 7 * Math.cos(root.turn)) + " " + (8 + 7 * Math.sin(root.turn)) + " A 7 7 0 0 1 " + (8 + 7 * Math.cos(root.end)) + " " + (8 + 7 * Math.sin(root.end));
     }
 }
 
@@ -44,8 +55,8 @@ export component Separator inherits Rectangle {
     background: Theme.card-shade;
 }
 
-// regular: the gray button; flat: no background until hovered; suggested and destructive: the
-// accent and red fills; osd: the dark translucent button drawn over images.
+// regular: a tinted button; flat: no background until hovered; suggested: the accent fill;
+// destructive: red text on a red tint; osd: the dark translucent button drawn over images.
 export enum ButtonKind { regular, flat, suggested, destructive, osd }
 
 export component Button inherits Rectangle {
@@ -55,45 +66,49 @@ export component Button inherits Rectangle {
     in property <ButtonKind> kind: ButtonKind.regular;
     in property <bool> enabled: true;
     in property <bool> busy: false;
-    // .pill: fully rounded with wide padding; .circular: round, icon only.
+    // .pill: taller, fully rounded, with wide padding; .circular: round, icon only.
     in property <bool> pill: false;
     in property <bool> circular: false;
     in property <bool> checked: false;
     in property <length> font-size: Theme.fs;
     in property <int> font-weight: 700;
-    in property <length> pad: pill ? 30px : 15px;
+    // .text-button: 17px a side; with an icon, 9px; .pill: 32px.
+    in property <length> pad: root.pill ? 32px : root.has-icon ? 9px : 17px;
     in property <length> icon-size: 16px;
-    in property <color> text-color: kind == ButtonKind.suggested || kind == ButtonKind.destructive || kind == ButtonKind.osd ? #ffffff : Theme.fg;
+    in property <color> text-color: kind == ButtonKind.suggested ? Theme.act
+        : kind == ButtonKind.destructive ? Theme.error
+        : kind == ButtonKind.osd ? #ffffffe6 : Theme.fg;
+    // Corners when neither .pill nor .circular: alert dialog responses use 12px.
+    in property <length> radius: Theme.r-btn;
     // The accessible name of an icon-only button.
     in property <string> label;
     callback clicked;
 
     private property <bool> has-icon: self.icon.width > 0 || busy;
     private property <bool> active: enabled && !busy;
-    private property <bool> filled: kind == ButtonKind.suggested || kind == ButtonKind.destructive;
     private property <bool> hot: ta.has-hover && active;
     private property <bool> down: ta.pressed && active;
 
-    height: 34px;
+    height: root.pill ? 44px : 34px;
     min-width: circular ? self.height : lay.min-width;
     preferred-width: circular ? self.height : lay.preferred-width;
     horizontal-stretch: 0;
-    border-radius: pill || circular ? self.height / 2 : Theme.r-btn;
-    opacity: enabled || busy ? 1 : 0.5;
+    border-radius: pill || circular ? self.height / 2 : root.radius;
+    opacity: enabled || busy ? 1 : kind == ButtonKind.flat && !checked ? 0.3 : 0.5;
     background: kind == ButtonKind.suggested ? Theme.ac
-        : kind == ButtonKind.destructive ? Theme.error-bg
-        : kind == ButtonKind.osd ? (down ? #000006d9 : hot ? #000006bf : #000006a6)
-        : kind == ButtonKind.flat ? (down ? Theme.a(0.16) : checked ? Theme.a(0.1) : hot ? Theme.a(0.07) : transparent)
-        : (down ? Theme.a(0.3) : checked ? Theme.a(0.2) : hot ? Theme.a(0.15) : Theme.a(0.1));
-    animate background { duration: 120ms; }
+        : kind == ButtonKind.destructive ? Theme.error.with-alpha(down ? 0.35 : hot ? 0.2 : 0.15)
+        : kind == ButtonKind.osd ? (down ? #393939a6 : hot ? #222222a6 : #000000a6)
+        : kind == ButtonKind.flat ? (checked ? Theme.a(down ? 0.19 : hot ? 0.13 : 0.1) : down ? Theme.a(0.16) : hot ? Theme.a(0.07) : transparent)
+        : checked ? Theme.a(down ? 0.4 : hot ? 0.35 : 0.3) : Theme.a(down ? 0.3 : hot ? 0.15 : 0.1);
+    animate background { duration: 200ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
 
     accessible-role: button;
     accessible-label: root.text != "" ? root.text : root.label;
     accessible-enabled: active;
     accessible-action-default => { if (active) { root.clicked(); } }
 
-    // The fills lighten when hovered and darken when pressed.
-    if filled: Rectangle {
+    // The accent fill lightens when hovered and darkens when pressed.
+    if kind == ButtonKind.suggested: Rectangle {
         border-radius: root.border-radius;
         background: root.down ? #00000633 : root.hot ? #ffffff1a : transparent;
     }
@@ -125,7 +140,7 @@ export component Button inherits Rectangle {
         if root.has-icon && !busy && icon-after: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: root.icon-size - 2px;
+            size: root.icon-size;
             colorize: root.text-color;
         }
     }
@@ -143,12 +158,15 @@ export component Switch inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled();
 
+    private property <bool> hot: ta.has-hover && enabled;
+    private property <bool> down: ta.pressed && enabled;
+
     width: 46px;
     height: 26px;
     border-radius: 13px;
-    background: checked ? Theme.ac : Theme.a(ta.has-hover && enabled ? 0.2 : 0.15);
+    background: checked ? Theme.ac : Theme.a(down ? 0.25 : hot ? 0.2 : 0.15);
     opacity: enabled ? 1 : 0.5;
-    animate background { duration: 150ms; }
+    animate background { duration: 200ms; }
 
     accessible-role: switch;
     accessible-checkable: true;
@@ -158,7 +176,7 @@ export component Switch inherits Rectangle {
 
     if root.checked: Rectangle {
         border-radius: 13px;
-        background: ta.pressed ? #00000626 : ta.has-hover && root.enabled ? #ffffff1a : transparent;
+        background: root.down ? #00000633 : root.hot ? #ffffff1a : transparent;
     }
     Rectangle {
         x: root.checked ? 23px : 3px;
@@ -166,10 +184,10 @@ export component Switch inherits Rectangle {
         width: 20px;
         height: 20px;
         border-radius: 10px;
-        background: #ffffff;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-blur: 3px;
-        drop-shadow-color: #00000640;
+        background: root.hot || root.down || root.checked ? #ffffff : Theme.slider;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: root.enabled ? #00000633 : transparent;
         animate x { duration: 200ms; easing: ease-out; }
     }
 
@@ -179,44 +197,51 @@ export component Switch inherits Rectangle {
     }
 }
 
-// GtkCheckButton's indicator.
+// GtkCheckButton's indicator: a 2px ring, or the accent with a check.
 export component Checkbox inherits Rectangle {
     in property <bool> checked;
     in property <bool> hover;
+    in property <bool> pressed;
     width: 20px;
     height: 20px;
     border-radius: 6px;
-    background: checked ? Theme.ac : hover ? Theme.a(0.05) : transparent;
-    border-width: checked ? 0 : 2px;
-    border-color: Theme.a(hover ? 0.25 : 0.15);
-    animate background { duration: 120ms; }
+    background: checked ? Theme.ac : pressed ? Theme.a(0.25) : transparent;
+    border-width: checked || pressed ? 0 : 2px;
+    border-color: Theme.a(hover ? 0.2 : 0.15);
+    animate background { duration: 200ms; }
+    if checked && (hover || pressed): Rectangle {
+        border-radius: 6px;
+        background: root.pressed ? #00000633 : #ffffff1a;
+    }
     if checked: Icon {
-        source: Icons.check-bold;
+        source: Icons.object-select;
         size: 14px;
         colorize: Theme.act;
     }
 }
 
-// A small rounded label: "Recommended", "Connected".
+// A small rounded label: "Recommended", "Connected". As wide as its text, never stretched.
 export component Tag inherits Rectangle {
     in property <string> text;
     in property <color> ink: Theme.acx;
-    in property <color> tint: Theme.acs;
+    in property <color> tint: Theme.acx.with-alpha(0.15);
     in property <image> icon;
     height: 22px;
     horizontal-stretch: 0;
-    preferred-width: lay.preferred-width;
     min-width: lay.preferred-width;
+    preferred-width: lay.preferred-width;
+    max-width: lay.preferred-width;
     border-radius: 11px;
     background: tint;
     lay := HorizontalLayout {
-        padding-left: root.icon.width > 0 ? 7px : 9px;
-        padding-right: 9px;
-        spacing: 5px;
+        padding-left: root.icon.width > 0 ? 7px : 10px;
+        padding-right: 10px;
+        spacing: 4px;
+        alignment: center;
         if root.icon.width > 0: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 13px;
+            size: 14px;
             colorize: root.ink;
         }
         Text {
@@ -225,20 +250,21 @@ export component Tag inherits Rectangle {
             font-size: Theme.fs-caption;
             font-weight: 700;
             vertical-alignment: center;
+            horizontal-alignment: center;
         }
     }
 }
 
-// A card (.card) and a boxed list (.boxed-list): rounded, raised by a hairline and a soft shadow.
+// A card (.card) and a boxed list (.boxed-list): rounded, ringed and softly shadowed.
 export component Card inherits Rectangle {
     in property <color> fill: Theme.card-bg;
     background: fill;
     border-radius: Theme.r-card;
     border-width: 1px;
-    border-color: Theme.dark ? #00000624 : #00000608;
+    border-color: #00000608;
     drop-shadow-offset-y: 1px;
-    drop-shadow-blur: 4px;
-    drop-shadow-color: Theme.dark ? #00000638 : #00000614;
+    drop-shadow-blur: 5px;
+    drop-shadow-color: #00000612;
     clip: true;
 }
 
@@ -248,7 +274,7 @@ export component BoxedList inherits Card {
     }
 }
 
-// AdwPreferencesGroup's header: a title, a description, and whatever goes at its end.
+// AdwPreferencesGroup's header: a bold title, a dim description, and whatever goes at its end.
 export component GroupHeader inherits HorizontalLayout {
     in property <string> title;
     in property <string> description;
@@ -256,7 +282,7 @@ export component GroupHeader inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: end;
-        spacing: 3px;
+        spacing: 4px;
         if root.title != "": Text {
             text: root.title;
             font-weight: 700;
@@ -265,7 +291,6 @@ export component GroupHeader inherits HorizontalLayout {
         }
         if root.description != "": Text {
             text: root.description;
-            font-size: Theme.fs-caption;
             color: Theme.dim;
             wrap: word-wrap;
         }
@@ -286,18 +311,19 @@ export component Group inherits VerticalLayout {
     in property <string> description;
     // Dim text at the end of the header.
     in property <string> suffix;
+    in property <color> fill: Theme.card-bg;
     spacing: 12px;
     if root.title != "" || root.description != "": GroupHeader {
         title: root.title;
         description: root.description;
         if root.suffix != "": Text {
             text: root.suffix;
-            font-size: Theme.fs-caption;
             color: Theme.dim;
             vertical-alignment: bottom;
         }
     }
     BoxedList {
+        fill: root.fill;
         @children
     }
 }
@@ -307,17 +333,15 @@ export component Note inherits HorizontalLayout {
     in property <string> text;
     // 0 info, 1 success, 2 warning, 3 error
     in property <int> kind;
-    spacing: 7px;
+    spacing: 8px;
     padding-left: 2px;
     Icon {
-        y: 1px;
-        source: root.kind == 1 ? Icons.circle-check : root.kind == 0 ? Icons.info : Icons.circle-alert;
-        size: 15px;
+        source: root.kind == 1 ? Icons.object-select : root.kind == 2 ? Icons.dialog-warning : root.kind == 3 ? Icons.dialog-error : Icons.dialog-information;
         colorize: root.kind == 1 ? Theme.success : root.kind == 2 ? Theme.warning : root.kind == 3 ? Theme.error : Theme.dim;
     }
     Text {
         text: root.text;
-        font-size: Theme.fs-caption + 0.5px;
+        font-size: Theme.fs-small;
         color: root.kind == 1 ? Theme.success : root.kind == 2 ? Theme.warning : root.kind == 3 ? Theme.error : Theme.dim;
         wrap: word-wrap;
         horizontal-stretch: 1;
@@ -341,6 +365,7 @@ export component ActionRow inherits Rectangle {
     in property <bool> enabled: true;
     in property <length> min-row-height: 50px;
     out property <bool> hovered: ta.has-hover;
+    out property <bool> pressed: ta.pressed;
     callback activated();
     min-height: root.min-row-height;
 
@@ -359,18 +384,20 @@ export component ActionRow inherits Rectangle {
         HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
-            padding-top: 8px;
-            padding-bottom: 8px;
-            spacing: 12px;
-            if root.icon.width > 0: Icon {
-                y: (parent.height - self.height) / 2;
-                source: root.icon;
-                size: 16px;
-                colorize: root.icon-color;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 6px;
+            if root.icon.width > 0: HorizontalLayout {
+                padding-right: 6px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: root.icon;
+                    colorize: root.icon-color;
+                }
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
+                spacing: 3px;
                 horizontal-stretch: 1;
                 Text {
                     text: root.title;
@@ -385,7 +412,7 @@ export component ActionRow inherits Rectangle {
                     text: root.subtitle;
                     color: root.subtitle-color;
                     font-family: root.subtitle-mono ? Theme.mono : Theme.font;
-                    font-size: Theme.fs-caption;
+                    font-size: Theme.fs-small;
                     wrap: word-wrap;
                 }
             }
@@ -422,7 +449,7 @@ export component SwitchRow inherits ActionRow {
     }
 }
 
-// An activatable row that goes somewhere: a subpage (chevron) or a web page (arrow).
+// An activatable row that goes somewhere: a subpage (go-next) or a web page (AdwLinkRow).
 export component LinkRow inherits ActionRow {
     in property <bool> external: false;
     activatable: true;
@@ -431,13 +458,12 @@ export component LinkRow inherits ActionRow {
     accessible-description: root.subtitle;
     accessible-action-default => { root.activated(); }
     Icon {
-        source: root.external ? Icons.external-link : Icons.chevron-right;
-        size: 16px;
-        colorize: Theme.dim;
+        source: root.external ? Icons.external-link : Icons.go-next;
+        colorize: Theme.fg;
     }
 }
 
-// AdwButtonRow: a row that is a button, its label centered.
+// AdwButtonRow: a row that is a button, its bold label centered.
 export component ButtonRow inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -457,11 +483,10 @@ export component ButtonRow inherits Rectangle {
     }
     HorizontalLayout {
         alignment: center;
-        spacing: 8px;
+        spacing: 6px;
         if root.icon.width > 0 && !root.icon-after: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 16px;
             colorize: root.ink;
         }
         Text {
@@ -473,7 +498,6 @@ export component ButtonRow inherits Rectangle {
         if root.icon.width > 0 && root.icon-after: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 14px;
             colorize: root.ink;
         }
     }
@@ -491,7 +515,7 @@ export component ToggleGroup inherits Rectangle {
     horizontal-stretch: 0;
     lay := HorizontalLayout {
         padding: 3px;
-        spacing: 2px;
+        spacing: 3px;
         @children
     }
 }
@@ -505,20 +529,20 @@ export component Toggle inherits Rectangle {
     callback picked();
     preferred-width: lay.preferred-width;
     border-radius: Theme.r-small;
-    background: selected ? (Theme.dark ? Theme.a(0.2) : #ffffff) : ta.pressed ? Theme.a(0.1) : ta.has-hover ? Theme.a(0.05) : transparent;
-    drop-shadow-offset-y: selected && !Theme.dark ? 1px : 0;
-    drop-shadow-blur: selected && !Theme.dark ? 3px : 0;
-    drop-shadow-color: #0000061f;
-    animate background { duration: 120ms; }
+    background: selected ? (Theme.dark ? #ffffff33 : #ffffff) : ta.pressed ? Theme.a(0.16) : ta.has-hover ? Theme.a(0.07) : transparent;
+    drop-shadow-offset-y: selected ? 1px : 0;
+    drop-shadow-blur: selected ? 4px : 0;
+    drop-shadow-color: #00000612;
+    animate background { duration: 200ms; }
     accessible-role: button;
     accessible-label: text;
     accessible-checkable: true;
     accessible-checked: selected;
     accessible-action-default => { root.picked(); }
     lay := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 7px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
         alignment: center;
         if root.has-swatch: Rectangle {
             y: (parent.height - 12px) / 2;
@@ -530,13 +554,11 @@ export component Toggle inherits Rectangle {
         if root.icon.width > 0: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 16px;
             colorize: Theme.fg;
         }
         Text {
             text: root.text;
             font-weight: 700;
-            font-size: Theme.fs - 0.5px;
             color: Theme.fg;
             vertical-alignment: center;
         }
@@ -573,7 +595,7 @@ component StyleSwatch inherits Rectangle {
         width: 34px;
         height: 34px;
         border-radius: 17px;
-        background: root.style == 2 ? #202020 : #ffffff;
+        background: root.style == 2 ? #222226 : #ffffff;
     }
     if root.style == 0: Path {
         x: 5px;
@@ -583,7 +605,7 @@ component StyleSwatch inherits Rectangle {
         viewbox-width: 34;
         viewbox-height: 34;
         commands: "M 29.02 4.98 A 17 17 0 0 1 4.98 29.02 Z";
-        fill: #202020;
+        fill: #222226;
     }
     Rectangle {
         x: 5px;
@@ -592,7 +614,7 @@ component StyleSwatch inherits Rectangle {
         height: 34px;
         border-radius: 17px;
         border-width: 1px;
-        border-color: #00000626;
+        border-color: #0000061f;
     }
     if root.selected: Rectangle {
         x: parent.width - 17px;
@@ -602,7 +624,7 @@ component StyleSwatch inherits Rectangle {
         border-radius: 8.5px;
         background: Theme.ac;
         Icon {
-            source: Icons.check-bold;
+            source: Icons.object-select;
             size: 11px;
             colorize: Theme.act;
         }
@@ -637,50 +659,73 @@ export component StyleSwitcher inherits HorizontalLayout {
     }
 }
 
-// GtkPopover: a rounded surface with an arrow pointing at what opened it.
+// GtkPopover: a borderless rounded surface ringed by a faint line and two soft shadows, with a
+// 24 × 12 arrow pointing at what opened it.
 export component Popover inherits Rectangle {
     // The arrow tip's distance from the popover's left edge.
     in property <length> arrow-x: self.width / 2;
     // Arrow on the bottom edge (the popover opens upward) instead of the top.
     in property <bool> arrow-down: false;
-    in property <length> inset: 12px;
-    private property <length> tip: 10px;
+    // 8px for a popover, 6px for a menu.
+    in property <length> inset: 8px;
+    private property <length> tip: 12px;
     height: box.preferred-height + self.tip;
 
     // Swallows clicks, so they don't reach the layer that closes the popover.
     TouchArea { }
 
+    Rectangle {
+        y: box.y;
+        height: box.height;
+        border-radius: Theme.r-popover;
+        background: Theme.popover-bg;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 17px;
+        drop-shadow-color: #0000000d;
+    }
+    Rectangle {
+        y: box.y;
+        height: box.height;
+        border-radius: Theme.r-popover;
+        background: Theme.popover-bg;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000017;
+    }
+    Rectangle {
+        x: -1px;
+        y: box.y - 1px;
+        width: root.width + 2px;
+        height: box.height + 2px;
+        border-radius: Theme.r-popover + 1px;
+        border-width: 1px;
+        border-color: #0000000d;
+    }
     box := Rectangle {
         y: root.arrow-down ? 0 : root.tip;
         height: root.height - root.tip;
         preferred-height: content.preferred-height;
         background: Theme.popover-bg;
-        border-radius: Theme.r-panel;
-        border-width: 1px;
-        border-color: Theme.popover-border;
-        drop-shadow-offset-y: 3px;
-        drop-shadow-blur: 16px;
-        drop-shadow-color: Theme.shadow;
+        border-radius: Theme.r-popover;
         content := VerticalLayout {
             padding: root.inset;
             @children
         }
     }
+    // The arrow overlaps the surface by 1px, so no seam shows where they meet.
     Path {
-        x: clamp(root.arrow-x - 10px, 14px, root.width - 34px);
-        y: root.arrow-down ? root.height - root.tip - 1px : 1px;
-        width: 20px;
-        height: root.tip;
-        viewbox-width: 20;
-        viewbox-height: 10;
-        commands: root.arrow-down ? "M 0 0 L 10 10 L 20 0" : "M 0 10 L 10 0 L 20 10";
+        x: clamp(root.arrow-x - 12px, 18px, root.width - 42px);
+        y: root.arrow-down ? root.height - root.tip - 1px : 0;
+        width: 24px;
+        height: root.tip + 1px;
+        viewbox-width: 24;
+        viewbox-height: 13;
+        commands: root.arrow-down ? "M 0 0 L 12 13 L 24 0 Z" : "M 0 13 L 12 0 L 24 13 Z";
         fill: Theme.popover-bg;
-        stroke: Theme.popover-border;
-        stroke-width: 1px;
     }
 }
 
-// A row of a popover menu.
+// A menu item (modelbutton): 32px, the menu radius.
 export component PopoverItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -688,16 +733,16 @@ export component PopoverItem inherits Rectangle {
     in property <color> dot-color: Theme.ac;
     in property <bool> enabled: true;
     callback clicked;
-    height: 34px;
-    border-radius: Theme.r-small;
-    background: !root.enabled ? transparent : ta.pressed ? Theme.a(0.16) : ta.has-hover ? Theme.a(0.07) : transparent;
+    height: 32px;
+    border-radius: Theme.r-btn;
+    background: !root.enabled ? transparent : ta.pressed ? Theme.a(0.19) : ta.has-hover ? Theme.a(0.1) : transparent;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
-        spacing: 10px;
+        spacing: 12px;
         Text {
             text: root.text;
             color: Theme.fg;
@@ -713,8 +758,6 @@ export component PopoverItem inherits Rectangle {
         if root.icon.width > 0: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 16px;
-            colorize: Theme.dim;
         }
     }
     ta := TouchArea {
@@ -723,58 +766,60 @@ export component PopoverItem inherits Rectangle {
     }
 }
 
+// A separator between menu sections: across the whole menu, 6px above and below.
 export component PopoverSeparator inherits Rectangle {
+    // How far the menu's padding reaches past each side.
+    in property <length> bleed: 6px;
     height: 13px;
     Rectangle {
-        x: 0;
+        x: -root.bleed;
         y: 6px;
+        width: root.width + 2 * root.bleed;
         height: 1px;
         background: Theme.border;
     }
 }
 
-// AdwStatusPage: a large dim icon, a title, a description, and actions under them.
+// AdwStatusPage: a large dim icon, a title and a description. .compact makes them smaller.
 export component StatusPage inherits VerticalLayout {
     in property <image> icon;
     in property <string> title;
     in property <string> description;
-    in property <length> icon-size: 80px;
+    in property <bool> compact: false;
+    in property <length> icon-size: root.compact ? 96px : 128px;
     in property <length> text-width: 360px;
     alignment: center;
-    spacing: 0;
+    padding-top: root.compact ? 24px : 36px;
+    padding-bottom: root.compact ? 24px : 36px;
+    spacing: root.compact ? 24px : 36px;
     if root.icon.width > 0: HorizontalLayout {
         alignment: center;
-        padding-bottom: 24px;
         Icon {
             source: root.icon;
             size: root.icon-size;
-            colorize: Theme.faint;
+            colorize: Theme.dim;
         }
     }
-    if root.title != "": Text {
-        text: root.title;
-        font-size: Theme.fs-title-1;
-        font-weight: 800;
-        color: Theme.fg;
-        horizontal-alignment: center;
-        wrap: word-wrap;
-    }
-    if root.description != "": HorizontalLayout {
-        alignment: center;
-        padding-top: 12px;
-        Text {
-            max-width: root.text-width;
-            text: root.description;
-            color: Theme.dim;
+    VerticalLayout {
+        spacing: 12px;
+        if root.title != "": Text {
+            text: root.title;
+            font-size: root.compact ? Theme.fs-title-2 : Theme.fs-title-1;
+            font-weight: 800;
+            color: Theme.fg;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
-    }
-    HorizontalLayout {
-        alignment: center;
-        padding-top: 24px;
-        spacing: 12px;
-        @children
+        if root.description != "": HorizontalLayout {
+            alignment: center;
+            Text {
+                max-width: root.text-width;
+                text: root.description;
+                color: Theme.fg;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
     }
 }
 
@@ -783,8 +828,8 @@ export component ProgressBar inherits Rectangle {
     // 0 to 1, or below 0 while it isn't known yet.
     in property <float> progress;
     in property <bool> running: true;
-    height: 6px;
-    border-radius: 3px;
+    height: 8px;
+    border-radius: 4px;
     background: Theme.a(0.15);
     clip: true;
     Rectangle {
@@ -792,7 +837,7 @@ export component ProgressBar inherits Rectangle {
         y: 0;
         width: root.width * clamp(root.progress, 0, 1);
         height: root.height;
-        border-radius: 3px;
+        border-radius: 4px;
         background: Theme.ac;
         visible: root.progress >= 0;
         animate width { duration: 250ms; easing: ease-out; }
@@ -802,7 +847,7 @@ export component ProgressBar inherits Rectangle {
         x: Math.mod(animation-tick() / 1300ms, 1) * (root.width + self.width) - self.width;
         y: 0;
         height: root.height;
-        border-radius: 3px;
+        border-radius: 4px;
         background: Theme.ac;
     }
 }
@@ -836,7 +881,7 @@ export component Avatar inherits Rectangle {
 // A GTK link: accent text, underlined while the pointer is over it.
 export component LinkButton inherits Rectangle {
     in property <string> text;
-    in property <length> font-size: Theme.fs-caption;
+    in property <length> font-size: Theme.fs;
     callback clicked;
     height: 24px;
     preferred-width: label.preferred-width + 8px;
@@ -866,13 +911,33 @@ export component LinkButton inherits Rectangle {
     }
 }
 
-// A scrolled window with GTK's overlay scrollbar, and the hairline that shows under the header
-// bar once the content scrolls beneath it.
+// A scrolled window with GTK's overlay scrollbar: it shows while the content scrolls or the
+// pointer is over its strip, 3px wide, then 8px on a trough while hovered. The top bar casts a
+// shade once the content scrolls beneath it.
 export component ScrollArea inherits Rectangle {
     in property <length> content-height;
     in property <bool> undershoot: true;
     out property <length> viewport-y: fl.content-y;
     clip: true;
+
+    // The scrollbar shows for a second or two after the last scroll.
+    private property <bool> scrolling;
+    private property <bool> fresh;
+    changed viewport-y => {
+        root.scrolling = true;
+        root.fresh = true;
+    }
+    Timer {
+        interval: 1s;
+        running: root.scrolling;
+        triggered => {
+            if (root.fresh) {
+                root.fresh = false;
+            } else {
+                root.scrolling = false;
+            }
+        }
+    }
 
     fl := Flickable {
         content-width: self.width;
@@ -880,29 +945,57 @@ export component ScrollArea inherits Rectangle {
         @children
     }
 
+    private property <color> shade: Theme.headerbar-shade.transparentize(0.5);
     if root.undershoot && fl.content-y < -1px: Rectangle {
         y: 0;
-        height: 1px;
-        background: Theme.headerbar-shade;
+        height: 5px;
+        background: @linear-gradient(180deg, root.shade 0%, root.shade.transparentize(1) 100%);
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: root.shade;
+        }
     }
 
-    private property <length> track: root.height - 6px;
-    private property <length> thumb-h: max(32px, self.track * self.height / max(1px, root.content-height));
+    private property <length> track: root.height - 8px;
+    private property <length> thumb-h: max(40px, self.track * self.height / max(1px, root.content-height));
     private property <length> range: max(1px, root.content-height - root.height);
-    // The scrollbar's strip: the thumb widens while the pointer is over it.
     if root.content-height > root.height + 1px: bar := Rectangle {
         x: root.width - self.width;
-        width: 14px;
+        width: 16px;
         property <bool> wide: bar-ta.has-hover || thumb-ta.has-hover || thumb-ta.pressed;
+        property <bool> shown: self.wide || root.scrolling;
         bar-ta := TouchArea { }
+        if bar.wide: Rectangle {
+            x: bar.width - 12px;
+            y: 4px;
+            width: 8px;
+            height: root.track;
+            border-radius: 4px;
+            background: Theme.a(0.1);
+        }
         Rectangle {
             x: bar.width - self.width - 3px;
             y: 3px + (root.track - root.thumb-h) * clamp(-fl.content-y / root.range, 0, 1);
-            width: bar.wide ? 8px : 4px;
-            height: root.thumb-h;
-            border-radius: self.width / 2;
-            background: Theme.a(thumb-ta.pressed ? 0.5 : bar.wide ? 0.4 : 0.25);
+            width: (bar.wide ? 8px : 3px) + 2px;
+            height: root.thumb-h + 2px;
+            opacity: bar.shown ? 1 : 0;
+            animate opacity { duration: 200ms; }
             animate width { duration: 120ms; }
+            // The 1px outline that keeps the slider visible on any content.
+            Rectangle {
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: Theme.dark ? #00000c59 : #ffffff99;
+            }
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                border-radius: self.width / 2;
+                background: Theme.a(thumb-ta.pressed ? 0.6 : bar.wide ? 0.4 : 0.2);
+            }
             thumb-ta := TouchArea {
                 private property <length> start-y;
                 pointer-event(ev) => {
@@ -920,16 +1013,17 @@ export component ScrollArea inherits Rectangle {
     }
 }
 
-// The centered column of a page (AdwClamp), with the page's margins. Stretching gaps on both
-// sides center it, so its width never depends on its own size.
+// The centered column of a page (AdwClamp, at most 600px), with the page's margins: 24px above
+// and below, 12px at the sides. Stretching gaps on both sides center it, so its width never
+// depends on its own size.
 export component Clamp inherits HorizontalLayout {
     in property <length> maximum: 600px;
     in property <length> margin-top: 24px;
-    in property <length> margin-bottom: 30px;
+    in property <length> margin-bottom: 24px;
     // Spreads the children over the whole height, for a page that doesn't scroll.
     in property <bool> fill;
-    padding-left: 24px;
-    padding-right: 24px;
+    padding-left: 12px;
+    padding-right: 12px;
     Rectangle {
         horizontal-stretch: 1;
     }

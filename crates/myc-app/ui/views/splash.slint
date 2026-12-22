@@ -80,7 +80,7 @@ component Thumb inherits Rectangle {
         background: #000006b3;
         badge := Text {
             text: T.tx.lib-current;
-            font-size: Theme.fs-caption - 1px;
+            font-size: Theme.fs-caption;
             font-weight: 700;
             color: #ffffff;
         }
@@ -97,7 +97,7 @@ component Thumb inherits Rectangle {
         drop-shadow-blur: 3px;
         drop-shadow-color: #00000640;
         Icon {
-            source: Icons.check-bold;
+            source: Icons.object-select;
             size: 13px;
             colorize: Theme.act;
         }
@@ -159,7 +159,7 @@ component AddTile inherits Rectangle {
                 border-radius: 18px;
                 background: Theme.a(0.1);
                 Icon {
-                    source: Icons.plus;
+                    source: Icons.list-add;
                     size: 18px;
                     colorize: Theme.fg;
                 }
@@ -170,7 +170,7 @@ component AddTile inherits Rectangle {
             padding-right: 12px;
             Text {
                 text: T.tx.lib-add;
-                font-size: Theme.fs-caption + 0.5px;
+                font-size: Theme.fs-caption;
                 font-weight: 700;
                 color: Theme.fg;
                 horizontal-alignment: center;
@@ -201,7 +201,7 @@ export component SplashScreensView inherits VerticalLayout {
     private property <bool> captioned: root.tab == 0;
     private property <bool> has-tiles: root.counts[root.tab] > 0;
     // Three previews fill the column, 16:9 like the 800 × 450 splash screen.
-    private property <length> column: min(600px, root.width - 48px);
+    private property <length> column: min(600px, root.width - 24px);
     private property <length> col-w: (self.column - 2 * Grid.gap) / 3;
     private property <length> col-h: self.col-w * 9 / 16;
     private property <length> row-h: self.col-h + (self.captioned ? Grid.caption : 0);
@@ -314,8 +314,8 @@ export component SplashScreensView inherits VerticalLayout {
         }
         if !root.busy: StatusPage {
             vertical-stretch: 1;
-            icon: Icons.image;
-            icon-size: 64px;
+            icon: Icons.image-x-generic;
+            compact: true;
             description: T.tx.lib-official-empty;
         }
         NoteLine {

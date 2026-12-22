@@ -1,5 +1,5 @@
-// Adwaita design tokens (the libadwaita 1.7 named colors, light and dark), its type scale and
-// radii, plus the accent the app computes.
+// Adwaita design tokens: libadwaita 1.10's named colors (light and dark), opacities, type scale
+// and radii, plus the accent the app computes.
 
 export global Theme {
     in-out property <bool> dark: false;
@@ -7,9 +7,8 @@ export global Theme {
     // compositors don't, so there the windows draw a 1px edge themselves.
     in-out property <bool> window-border: false;
 
-    // Accent: the fill (contrast-safe with white text, accent-bg-color), its soft tint, and the
-    // standalone color for text and icons (accent-color), per theme. Rust computes these from the
-    // system accent or Slate.
+    // Accent: the fill (accent-bg-color), its soft tint, and the standalone color for text and
+    // icons (accent-color), per theme. Rust computes these from the system accent or Slate.
     in-out property <color> ac: #3584e4;
     in-out property <color> acs-light: #dbe8fa;
     in-out property <color> acs-dark: #23344a;
@@ -21,10 +20,11 @@ export global Theme {
     // accent-fg-color: text on the accent fill.
     out property <color> act: #ffffff;
 
-    // What the stylesheet calls currentColor before its alpha: every hover, pressed and selected
-    // tint is this at some opacity, so they suit any surface.
+    // currentColor before its alpha: every hover, pressed and selected tint is this at some
+    // opacity, so they suit any surface.
     out property <color> ink: dark ? #ffffff : #000006;
-    // alpha(currentColor, x): the foreground is 80% opaque in the light theme.
+    // color-mix(in srgb, currentColor x, transparent): the foreground is 80% opaque in the light
+    // theme.
     public pure function a(x: float) -> color {
         return ink.with-alpha(dark ? x : x * 0.8);
     }
@@ -36,23 +36,28 @@ export global Theme {
     out property <color> headerbar-shade: dark ? #0000065c : #0000061f;
     out property <color> sidebar-bg: dark ? #2e2e32 : #ebebed;
     out property <color> sidebar-border: dark ? #0000065c : #00000612;
-    // Cards are white at 8% in the dark theme; solid here, so their shadow can't show through.
+    // Cards are white at 8% in the dark theme: here solid, as they look on the window and in
+    // dialogs and popovers.
     out property <color> card-bg: dark ? #343437 : #ffffff;
     out property <color> card-shade: dark ? #0000065c : #00000612;
     out property <color> dialog-bg: dark ? #36363a : #fafafb;
     out property <color> dialog-card-bg: dark ? #46464a : #ffffff;
     out property <color> popover-bg: dark ? #36363a : #ffffff;
-    out property <color> popover-border: dark ? #00000680 : #00000624;
     out property <color> thumbnail-bg: dark ? #39393d : #ffffff;
-    out property <color> scrim: dark ? #00000066 : #00000640;
-    out property <color> shadow: dark ? #00000070 : #00000624;
+    // What dims the window behind a dialog: the shade color at twice its alpha.
+    out property <color> scrim: dark ? #00000680 : #00000624;
+    // AdwBanner: #7d7d83 at 30% over the window.
+    out property <color> banner-bg: dark ? #3d3d42 : #d5d5d7;
+    // The knob of a switch: white at 80% over the view.
+    out property <color> slider: dark ? #d2d2d2 : #ffffff;
+    // A 1px light line just inside dialogs, which shows on dark surfaces.
+    out property <color> window-outline: #ffffff12;
 
-    // Text
+    // Text: the foreground, dimmed (55%), dimmer (30%), and borders (15%).
     out property <color> fg: dark ? #ffffff : #000006cc;
-    // dim-label: the foreground at 55%.
     out property <color> dim: dark ? #ffffff8c : #00000670;
-    out property <color> faint: dark ? #ffffff5c : #00000647;
-    out property <color> border: dark ? #ffffff26 : #00000626;
+    out property <color> faint: dark ? #ffffff4d : #0000063d;
+    out property <color> border: dark ? #ffffff26 : #0000061f;
 
     // Semantic colors: the fills, and the standalone variants for text and icons.
     out property <color> success-bg: dark ? #26a269 : #2ec27e;
@@ -64,10 +69,10 @@ export global Theme {
     // A terrible ping: the palette's purple.
     out property <color> purple: dark ? #dc8add : #9141ac;
 
-    // Tints behind status icons and tags.
-    out property <color> success-tint: success-bg.with-alpha(dark ? 0.22 : 0.16);
-    out property <color> warning-tint: warning-bg.with-alpha(dark ? 0.22 : 0.18);
-    out property <color> error-tint: error-bg.with-alpha(dark ? 0.24 : 0.12);
+    // Tints behind status icons and tags: the standalone color at 15%, like a tinted button.
+    out property <color> success-tint: success.with-alpha(0.15);
+    out property <color> warning-tint: warning.with-alpha(0.15);
+    out property <color> error-tint: error.with-alpha(0.15);
     out property <color> neutral-tint: a(0.1);
 
     // Old names the shared status helpers still read.
@@ -84,17 +89,22 @@ export global Theme {
     // alternative letterforms when the Russian UI has them on.
     in-out property <string> font: "Zürich Sans";
     out property <string> mono: "Consolas";
-    // body (11pt), caption (9pt), title-4, title-2 and title-1, scaled to the 13px Windows UI.
-    out property <length> fs: 13.5px;
+    // GNOME's 11pt body text and its scale: "smaller" for subtitles, .caption (82%), .title-4
+    // (118%), .title-2 and .title-3 (136%) and .title-1 (181%).
+    out property <length> fs: 14.67px;
+    out property <length> fs-small: 12.2px;
     out property <length> fs-caption: 12px;
-    out property <length> fs-title-4: 16px;
-    out property <length> fs-title-2: 19px;
-    out property <length> fs-title-1: 25px;
+    out property <length> fs-title-4: 17.3px;
+    out property <length> fs-title-2: 19.95px;
+    out property <length> fs-title-1: 26.55px;
 
-    // Shape: buttons and menu rows, cards and boxed lists, windows, popovers and dialogs.
+    // Shape: buttons and menu items, cards and boxed lists, toggles, popovers, dialogs, alert
+    // dialogs.
     out property <length> r-btn: 9px;
+    out property <length> r-card: 12px;
     out property <length> r-panel: 12px;
     out property <length> r-small: 6px;
-    out property <length> r-dialog: 14px;
-    out property <length> r-card: 12px;
+    out property <length> r-popover: 15px;
+    out property <length> r-dialog: 15px;
+    out property <length> r-alert: 18px;
 }

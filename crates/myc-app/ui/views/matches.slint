@@ -17,10 +17,10 @@ global Look {
     }
     // 0 in your regions, 1 not one of them, 2 selection off, 3 region unknown
     public pure function check-icon(check: int) -> image {
-        if (check == 0) { return Icons.circle-check; }
-        if (check == 1) { return Icons.circle-alert; }
-        if (check == 2) { return Icons.circle-minus; }
-        return Icons.circle-help;
+        if (check == 0) { return Icons.object-select; }
+        if (check == 1) { return Icons.dialog-warning; }
+        if (check == 2) { return Icons.action-unavailable; }
+        return Icons.dialog-question;
     }
     public pure function check-ink(check: int) -> color {
         if (check == 0) { return Theme.success; }
@@ -170,7 +170,7 @@ component IdleCard inherits Card {
             border-radius: 18px;
             background: Theme.neutral-tint;
             Icon {
-                source: Icons.hourglass;
+                source: Icons.preferences-system-time;
                 size: 18px;
                 colorize: Theme.dim;
             }
@@ -235,7 +235,7 @@ component HistoryItem inherits Rectangle {
                 Text {
                     text: root.item.code;
                     font-family: Theme.mono;
-                    font-size: Theme.fs-caption - 0.5px;
+                    font-size: Theme.fs-caption;
                     color: Theme.dim;
                     vertical-alignment: center;
                 }
@@ -288,8 +288,8 @@ export component MatchesView inherits VerticalLayout {
                         kind: ButtonKind.flat;
                         height: 30px;
                         pad: 10px;
-                        font-size: Theme.fs-caption + 0.5px;
-                        icon: Icons.trash;
+                        font-size: Theme.fs-caption;
+                        icon: Icons.user-trash;
                         icon-size: 15px;
                         text: T.tx.clear-history;
                         clicked => { root.clear-history(); }
@@ -324,8 +324,8 @@ export component MatchesView inherits VerticalLayout {
         if !root.current.active: IdleCard { }
         StatusPage {
             vertical-stretch: 1;
-            icon: Icons.history;
-            icon-size: 72px;
+            icon: Icons.document-open-recent;
+            compact: true;
             title: T.tx.empty-t;
             description: T.tx.empty-d;
         }

@@ -61,7 +61,7 @@ component RegionItem inherits Rectangle {
                     Text {
                         text: root.region.code;
                         font-family: Theme.mono;
-                        font-size: Theme.fs-caption - 0.5px;
+                        font-size: Theme.fs-caption;
                         color: Theme.dim;
                         vertical-alignment: center;
                     }
@@ -125,19 +125,12 @@ export component ServersView inherits VerticalLayout {
         content-height: body.preferred-height;
         body := Clamp {
             width: parent.width;
-            margin-top: 20px;
-            Text {
-                text: T.tx.tip;
-                color: Theme.dim;
-                wrap: word-wrap;
-            }
             for group in root.groups: VerticalLayout {
-                spacing: 10px;
+                spacing: 12px;
                 GroupHeader {
                     title: group.name;
                     Text {
                         text: group.count;
-                        font-size: Theme.fs-caption;
                         color: Theme.dim;
                         vertical-alignment: bottom;
                     }
@@ -153,20 +146,23 @@ export component ServersView inherits VerticalLayout {
         }
     }
 
-    // The bottom bar (a raised AdwToolbarView bar).
+    // The bottom bar (a raised AdwToolbarView bar): its shade falls upward onto the page.
     Rectangle {
         background: Theme.headerbar-bg;
         Rectangle {
+            y: -4px;
+            height: 4px;
+            background: @linear-gradient(0deg, Theme.headerbar-shade.transparentize(0.75) 0%, Theme.headerbar-shade.transparentize(1) 100%);
+        }
+        Rectangle {
             y: 0;
             height: 1px;
-            background: Theme.headerbar-shade;
+            background: Theme.headerbar-shade.transparentize(0.5);
         }
         HorizontalLayout {
-            padding-left: 18px;
-            padding-right: 12px;
-            padding-top: 10px;
-            padding-bottom: 10px;
-            spacing: 8px;
+            padding: 6px;
+            padding-left: 12px;
+            spacing: 6px;
             HorizontalLayout {
                 horizontal-stretch: 1;
                 padding-right: 6px;
@@ -178,7 +174,7 @@ export component ServersView inherits VerticalLayout {
                 }
                 if root.dirty: Text {
                     text: T.tx.dirty;
-                    font-size: Theme.fs-caption + 0.5px;
+                    font-size: Theme.fs-caption;
                     color: Theme.fg;
                     vertical-alignment: center;
                     overflow: elide;
@@ -186,13 +182,13 @@ export component ServersView inherits VerticalLayout {
                 if root.dirty: LinkButton {
                     y: (parent.height - self.height) / 2;
                     text: T.tx.undo;
-                    font-size: Theme.fs-caption + 0.5px;
+                    font-size: Theme.fs-caption;
                     clicked => { root.undo(); }
                 }
-                // What the last change did; the tip is at the top of the page.
-                if !root.dirty && root.note.text != T.tx.tip: Text {
+                // What the last change did, or until then, that more than one region can be picked.
+                if !root.dirty: Text {
                     text: root.note.text;
-                    font-size: Theme.fs-caption + 0.5px;
+                    font-size: Theme.fs-caption;
                     color: root.note.kind == 1 ? Theme.success : root.note.kind == 2 ? Theme.warning : root.note.kind == 3 ? Theme.error : Theme.dim;
                     vertical-alignment: center;
                     wrap: word-wrap;
