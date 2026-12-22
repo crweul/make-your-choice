@@ -17,6 +17,7 @@ use myc_core::dbq;
 use myc_core::game::{self, Trailer};
 use myc_core::i18n::Lang;
 use myc_core::matches::{Check, Connection, History, Record, Tracker};
+use myc_core::news::News;
 use myc_core::plan::{LastApply, Plan};
 use myc_core::regions::Catalog;
 use myc_core::reverse::ReverseNames;
@@ -32,7 +33,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, Timer, TimerM
 use crate::gamefiles::{Choices, Event, GameFiles, Report};
 use crate::model::{BuildInfo, CurrentMatch, FolderState, Msg, PresetFetch, State, UpdatePhase};
 use crate::updater::{Failure, Installed, Staged, When};
-use crate::{AppTray, AppWindow, RegionGroup, RegionRow, T, Theme, TrayFlyout, avatars, splash, updater, view};
+use crate::{AppTray, AppWindow, RegionGroup, RegionRow, T, Theme, TrayFlyout, avatars, news, splash, updater, view};
 
 const LOGO: &[u8] = include_bytes!("../../../assets/logo.png");
 
@@ -88,6 +89,7 @@ struct Jobs {
     queue: bool,
     appearance: bool,
     game: bool,
+    news: bool,
 }
 
 pub struct App {
@@ -419,6 +421,9 @@ impl App {
                 a.render();
             });
         });
+        ui.on_toggle_news(|| {
+            with_app(App::toggle_news);
+        });
         ui.on_change_folder(|| {
             with_app(App::change_folder);
         });
@@ -428,6 +433,7 @@ impl App {
                 a.save();
                 a.apply_theme();
                 a.render();
+                a.load_news();
                 let start = a.state.settings.start_with_system;
                 spawn("autostart", move || {
                     let _ = autostart::set(start);
@@ -524,12 +530,14 @@ impl App {
         self.fetch_dbq();
         self.load_credits();
         self.refresh_presets();
+        self.load_news();
         self.timers.push(repeat(Duration::from_secs(4), App::observe));
         self.timers.push(repeat(Duration::from_secs(1), App::sniff_tick));
         self.timers.push(repeat(Duration::from_secs(5), App::follow_game));
         // A game update resets the splash screen and the trailer; they're put back soon after.
         self.timers.push(repeat(Duration::from_secs(10), |a| a.game_files.check()));
         self.timers.push(repeat(Duration::from_secs(12 * 3600), App::refresh_presets));
+        self.timers.push(repeat(Duration::from_secs(6 * 3600), App::load_news));
         self.timers.push(repeat(Duration::from_secs(30), |a| {
             a.probe();
             a.restart_sniffer_if_moved();
@@ -943,6 +951,55 @@ impl App {
                 a.render();
             });
         });
+    }
+
+    /// The sidebar's news: the posts kept from last time at once, then the website's newest
+    /// (downloaded only when the website changed them). Nothing is downloaded while it is off.
+    fn load_news(&mut self) {
+        if !self.state.settings.show_news || self.jobs.news {
+            return;
+        }
+        self.jobs.news = true;
+        let dir = paths().news_cache();
+        let first = self.state.news.is_empty();
+        spawn("news", move || {
+            let mut kept = News::load(&dir);
+            if first {
+                let posts = news::posts(&kept);
+                post(move |a| a.show_news(posts));
+            }
+            let changed = kept.refresh().unwrap_or_else(|e| {
+                log::info!("news: {e}");
+                false
+            });
+            let posts = news::posts(&kept);
+            post(move |a| {
+                a.jobs.news = false;
+                // Also when the carousel was turned off and on again while this ran.
+                if changed || a.state.news.is_empty() {
+                    a.show_news(posts);
+                }
+            });
+        });
+    }
+
+    fn show_news(&mut self, posts: Vec<news::Post>) {
+        if !self.state.settings.show_news {
+            return;
+        }
+        self.state.news = posts.iter().map(news::Post::to_item).collect();
+        self.render();
+    }
+
+    fn toggle_news(&mut self) {
+        self.state.settings.show_news = !self.state.settings.show_news;
+        self.save();
+        if self.state.settings.show_news {
+            self.load_news();
+        } else {
+            self.state.news.clear();
+        }
+        self.render();
     }
 
     fn show_avatars(&mut self, pictures: Vec<(u64, avatars::Pixels)>) {

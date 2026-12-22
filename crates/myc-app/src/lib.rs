@@ -18,6 +18,7 @@ mod letterforms;
 mod licenses;
 mod logging;
 pub mod model;
+pub mod news;
 pub mod splash;
 pub mod updater;
 pub mod view;

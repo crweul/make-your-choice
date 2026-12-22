@@ -28,8 +28,13 @@ pub fn fit(bytes: &[u8]) -> Result<Vec<u8>, image::ImageError> {
 
 /// A small preview of an image, cropped to 16:9.
 pub fn thumbnail(bytes: &[u8]) -> Option<Pixels> {
+    preview(bytes, THUMB_W, THUMB_H)
+}
+
+/// An image scaled and center-cropped to fill `width` × `height`.
+pub fn preview(bytes: &[u8], width: u32, height: u32) -> Option<Pixels> {
     let img = image::load_from_memory(bytes).ok()?;
-    let img = img.resize_to_fill(THUMB_W, THUMB_H, FilterType::Triangle).to_rgba8();
+    let img = img.resize_to_fill(width, height, FilterType::Triangle).to_rgba8();
     Some(Pixels { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
 

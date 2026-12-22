@@ -15,6 +15,7 @@ pub mod hosts;
 pub mod i18n;
 pub mod matches;
 pub mod net;
+pub mod news;
 pub mod plan;
 pub mod probe;
 pub mod regions;

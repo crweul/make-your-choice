@@ -29,6 +29,7 @@ export component OptionsView inherits ScrollArea {
     in property <bool> start-login;
     in property <bool> to-tray;
     in property <bool> notify;
+    in property <bool> show-news;
     in property <string> folder-path;
     in property <Note> folder-note;
     // WinUI's About card: the version, and a dot while an update needs attention.
@@ -45,6 +46,7 @@ export component OptionsView inherits ScrollArea {
     callback toggle-start();
     callback toggle-tray();
     callback toggle-notify();
+    callback toggle-news();
     callback change-folder();
     callback restore-defaults();
     callback open-about();
@@ -245,6 +247,14 @@ export component OptionsView inherits ScrollArea {
                 card-icon: Icons.card-letterforms;
                 checked: root.alt-letterforms;
                 toggled => { root.toggle-letterforms(); }
+            }
+            SwitchRow {
+                line: true;
+                title: T.tx.news-t;
+                subtitle: T.tx.news-d;
+                card-icon: Icons.card-news;
+                checked: root.show-news;
+                toggled => { root.toggle-news(); }
             }
         }
 

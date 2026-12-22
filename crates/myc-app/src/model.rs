@@ -13,6 +13,7 @@ use myc_core::format;
 use myc_core::game::Trailer;
 use myc_core::i18n::{Lang, Texts};
 use myc_core::matches::{Check, History, Record};
+use myc_core::news::Article;
 use myc_core::plan::{self, Firewall, Health, Observed, Status};
 use myc_core::regions::{Catalog, Group};
 use myc_core::settings::{Accent, Design as DesignMode, GAME_SPLASH, Settings, Theme as ThemeMode};
@@ -23,8 +24,8 @@ use slint::SharedString;
 use crate::gamefiles::{Kind, Tile};
 use crate::updater::{Failure, Staged};
 use crate::{
-    KeyValue, MatchDay, MatchKind, MatchNow, MatchRow, Note, Person, RegionRow, SplashTile, StatusInfo, StatusKind,
-    UpdateInfo,
+    KeyValue, MatchDay, MatchKind, MatchNow, MatchRow, NewsPost, Note, Person, RegionRow, SplashTile, StatusInfo,
+    StatusKind, UpdateInfo,
 };
 
 /// The splash screen library as the window shows it.
@@ -151,6 +152,14 @@ pub struct State {
     pub splash_tiles: Vec<(Tile, slint::Image)>,
     /// How the official splash art download is going.
     pub presets_fetch: PresetFetch,
+    /// The newest announcements on Steam that have their picture, newest first.
+    pub news: Vec<NewsItem>,
+}
+
+/// A post in the sidebar's news carousel, with its picture.
+pub struct NewsItem {
+    pub article: Article,
+    pub picture: slint::Image,
 }
 
 impl State {
@@ -186,6 +195,7 @@ impl State {
             history: History::default(),
             splash_tiles: Vec::new(),
             presets_fetch: PresetFetch::Idle,
+            news: Vec::new(),
         }
     }
 
@@ -732,6 +742,24 @@ impl State {
         credits::THANKS_IDS.iter().map(|id| self.person(*id)).collect()
     }
 
+    /// The sidebar's news carousel; empty while the option is off.
+    pub fn news_posts(&self) -> Vec<NewsPost> {
+        if !self.settings.show_news {
+            return Vec::new();
+        }
+        let tx = self.tx();
+        let total = self.news.len().to_string();
+        (1usize..)
+            .zip(&self.news)
+            .map(|(n, item)| NewsPost {
+                title: item.article.title.as_str().into(),
+                url: item.article.url.as_str().into(),
+                image: item.picture.clone(),
+                place: tx.fill("news_of", &[("n", &n.to_string()), ("m", &total)]).into(),
+            })
+            .collect()
+    }
+
     pub fn build_rows(&self, build: &BuildInfo) -> Vec<KeyValue> {
         let tx = self.tx();
         let version = semver::Version::parse(myc_core::VERSION).ok();
@@ -819,6 +847,31 @@ mod tests {
             s.settings.strict = strict;
         }
         s
+    }
+
+    #[test]
+    fn news_posts_link_to_steam_and_hide_while_off() {
+        let mut s = state_with(&[], None);
+        let item = |id: &str| NewsItem {
+            article: Article {
+                id: id.into(),
+                title: format!("About {id}"),
+                published: 1_796_137_200,
+                url: format!("https://steamcommunity.com/ogg/381210/announcements/detail/{id}"),
+                image: format!("https://clan.akamai.steamstatic.com/images/1/{id}.png"),
+            },
+            picture: slint::Image::default(),
+        };
+        s.news = vec![item("101"), item("102")];
+        let posts = s.news_posts();
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0].title, "About 101");
+        assert_eq!(posts[1].url, "https://steamcommunity.com/ogg/381210/announcements/detail/102");
+        assert_eq!(posts[1].place, "2 of 2");
+        s.settings.language = Some(Lang::De);
+        assert_eq!(s.news_posts()[0].place, "1 von 2");
+        s.settings.show_news = false;
+        assert!(s.news_posts().is_empty());
     }
 
     #[test]

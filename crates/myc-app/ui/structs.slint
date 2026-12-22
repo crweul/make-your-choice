@@ -129,3 +129,12 @@ export struct SplashTile {
     current: bool,
     selected: bool,
 }
+
+// A post in the sidebar's news carousel.
+export struct NewsPost {
+    title: string,
+    url: string,
+    image: image,
+    // Its place among the posts: "3 of 8".
+    place: string,
+}

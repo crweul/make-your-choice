@@ -107,6 +107,11 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     ui.set_start_login(s.settings.start_with_system);
     ui.set_to_tray(s.settings.minimize_to_tray);
     ui.set_notify(s.settings.notify_online);
+    ui.set_show_news(s.settings.show_news);
+    let news = s.news_posts();
+    if !same(&ui.get_news(), &news) {
+        ui.set_news(ModelRc::new(VecModel::from(news)));
+    }
     ui.set_folder_path(s.folder_path().into());
     ui.set_folder_note(s.folder_note());
 

@@ -22,7 +22,7 @@ import "../../../assets/fonts/ZurichSans-Variable.ttf";
 import { Theme, Design } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T, Tx } from "tx.slint";
-import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile } from "structs.slint";
+import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile, NewsPost } from "structs.slint";
 import { Icon, Spinner, Dot, Button, ButtonKind, Popover, PopoverItem, PopoverSeparator, StyleSwitcher } from "widgets.slint";
 import { StatusCard, StatusIcon, StatusBadge, StatusLook, MatchLine, QueueLine } from "status.slint";
 import { ServersView } from "views/servers.slint";
@@ -31,8 +31,9 @@ import { OptionsView } from "views/options.slint";
 import { AboutDialog } from "views/about.slint";
 import { MatchesView } from "views/matches.slint";
 import { SplashScreensView } from "views/splash.slint";
+import { NewsCarousel } from "news.slint";
 
-export { Theme, Design, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile }
+export { Theme, Design, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile, NewsPost }
 
 // ── Adwaita ────────────────────────────────────────────
 
@@ -807,6 +808,7 @@ export component AppWindow inherits Window {
     in property <bool> start-login;
     in property <bool> to-tray: true;
     in property <bool> notify: true;
+    in property <bool> show-news: true;
     in property <string> folder-path;
     in property <Note> folder-note;
 
@@ -826,6 +828,9 @@ export component AppWindow inherits Window {
     in property <[MatchDay]> match-days;
     in property <string> match-summary;
     in-out property <bool> clear-dialog-open: false;
+
+    // The sidebar's news carousel; empty while it is off or nothing has downloaded yet.
+    in property <[NewsPost]> news;
 
     callback drag-window();
     callback minimize();
@@ -852,6 +857,7 @@ export component AppWindow inherits Window {
     callback toggle-start();
     callback toggle-tray();
     callback toggle-notify();
+    callback toggle-news();
     callback change-folder();
     callback restore-defaults();
     callback check-updates();
@@ -1053,6 +1059,30 @@ export component AppWindow inherits Window {
 
             Rectangle { vertical-stretch: 1; }
 
+            // The news, as wide as the rows above it, and a separator between it and the status:
+            // 1px in the border colour, 6px from what is above and below it, as wide as the
+            // news picture (12px in from the rows' edges).
+            if root.news.length > 0: VerticalLayout {
+                padding-left: 6px;
+                padding-right: 7px;
+                padding-top: 6px;
+                NewsCarousel {
+                    posts: root.news;
+                    open(url) => { root.open-url(url); }
+                    close-news => { root.toggle-news(); }
+                }
+                Rectangle {
+                    height: 7px;
+                    Rectangle {
+                        x: 12px;
+                        y: 6px;
+                        width: parent.width - 24px;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                }
+            }
+
             for epoch in [root.text-epoch]: VerticalLayout {
                 padding: 6px;
                 padding-right: 7px;
@@ -1236,6 +1266,26 @@ export component AppWindow inherits Window {
                 }
             }
             Rectangle { vertical-stretch: 1; }
+            // The news, as wide as the items, and a NavigationViewItemSeparator between it and the
+            // status: 1px in the divider colour, with 3px above it and 4px below it inside the
+            // items' 2px margins, as wide as the news picture (12px in from the items' edges).
+            if root.news.length > 0: VerticalLayout {
+                NewsCarousel {
+                    posts: root.news;
+                    open(url) => { root.open-url(url); }
+                    close-news => { root.toggle-news(); }
+                }
+                Rectangle {
+                    height: 12px;
+                    Rectangle {
+                        x: 12px;
+                        y: 7px;
+                        width: parent.width - 24px;
+                        height: 1px;
+                        background: Theme.win.divider;
+                    }
+                }
+            }
             StatusNavItem {
                 status: root.status;
                 open: root.popover-open;
@@ -1664,6 +1714,7 @@ export component AppWindow inherits Window {
             start-login: root.start-login;
             to-tray: root.to-tray;
             notify: root.notify;
+            show-news: root.show-news;
             folder-path: root.folder-path;
             folder-note: root.folder-note;
             version: root.version;
@@ -1679,6 +1730,7 @@ export component AppWindow inherits Window {
             toggle-start => { root.toggle-start(); }
             toggle-tray => { root.toggle-tray(); }
             toggle-notify => { root.toggle-notify(); }
+            toggle-news => { root.toggle-news(); }
             change-folder => { root.change-folder(); }
             restore-defaults => { root.restore-defaults(); }
             open-about => {
