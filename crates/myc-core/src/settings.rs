@@ -18,6 +18,16 @@ pub enum Theme {
     Dark,
 }
 
+/// The design language the window takes. System: the one of the platform the app runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Design {
+    #[default]
+    System,
+    Adwaita,
+    Winui,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Accent {
@@ -36,6 +46,7 @@ pub struct Settings {
     /// How the last Apply & Enable went; `None` after Disable.
     pub last_apply: Option<LastApply>,
     pub theme: Theme,
+    pub design: Design,
     pub accent: Accent,
     /// `None` means Automatic: the system language, falling back to English (US).
     pub language: Option<Lang>,
@@ -71,6 +82,7 @@ impl Default for Settings {
             strict: true,
             last_apply: None,
             theme: Theme::System,
+            design: Design::System,
             accent: Accent::System,
             language: None,
             alt_letterforms: false,

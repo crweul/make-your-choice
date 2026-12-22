@@ -5,6 +5,7 @@ pub const COMPONENTS: &[(&str, &str)] = &[
     ("Zürich Sans (based on Inter)", "OFL-1.1"),
     ("Noto Sans SC", "OFL-1.1"),
     ("Adwaita icons", "LGPL-3.0 / CC-BY-SA-3.0"),
+    ("Fluent UI System Icons", "MIT"),
     ("Skia / skia-safe", "BSD-3-Clause / MIT"),
     ("winit", "Apache-2.0"),
     ("rustls", "Apache-2.0 / MIT / ISC"),

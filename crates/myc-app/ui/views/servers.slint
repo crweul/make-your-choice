@@ -1,11 +1,11 @@
-// Servers: a boxed list per region group with a check in front of each region, and a bottom
-// bar with the page's actions.
+// Servers: a list per region group with a check in front of each region, and a bottom bar
+// with the page's actions.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { RegionGroup, RegionRow, Note } from "../structs.slint";
-import { Icon, Dot, Button, ButtonKind, Checkbox, BoxedList, GroupHeader, ScrollArea, LinkButton, Clamp, Tag } from "../widgets.slint";
+import { Icon, Dot, Button, ButtonKind, Checkbox, BoxedList, ListRow, GroupHeader, ScrollArea, LinkButton, Clamp, Tag } from "../widgets.slint";
 import { QueueLine } from "../status.slint";
 
 global Cols {
@@ -13,12 +13,15 @@ global Cols {
     out property <length> status: 108px;
 }
 
-component RegionItem inherits Rectangle {
+// A region: the whole row ticks it. Adwaita: a row of the group's boxed list. WinUI: a clickable
+// card of its own.
+component RegionItem inherits ListRow {
     in property <RegionRow> region;
-    in property <bool> line;
     callback toggle();
-    min-height: 54px;
-    background: ta.pressed ? Theme.a(0.08) : ta.has-hover ? Theme.a(0.03) : transparent;
+    min-height: Theme.winui ? 60px : 54px;
+    activatable: true;
+    hot: ta.has-hover;
+    down: ta.pressed;
 
     accessible-role: checkbox;
     accessible-checkable: true;
@@ -27,24 +30,19 @@ component RegionItem inherits Rectangle {
     accessible-description: root.region.latency + ", " + root.region.status;
     accessible-action-default => { root.toggle(); }
 
-    if root.line: Rectangle {
-        y: 0;
-        height: 1px;
-        background: Theme.card-shade;
-    }
-
     ta := TouchArea {
         clicked => { root.toggle(); }
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 14px;
+            padding-left: Theme.winui ? 16px : 12px;
+            padding-right: Theme.winui ? 16px : 14px;
             padding-top: 8px;
             padding-bottom: 8px;
-            spacing: 14px;
+            spacing: Theme.winui ? 16px : 14px;
             Checkbox {
                 y: (parent.height - self.height) / 2;
                 checked: root.region.checked;
                 hover: ta.has-hover;
+                pressed: ta.pressed;
             }
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -146,10 +144,12 @@ export component ServersView inherits VerticalLayout {
         }
     }
 
-    // The bottom bar (a raised AdwToolbarView bar): its shade falls upward onto the page.
+    // The bottom bar. Adwaita: a raised AdwToolbarView bar, its shade falling upward onto the
+    // page; Disable, then the suggested action at the end. WinUI: a command area on the lighter
+    // layer under a 1px divider; the accent button first, as in Windows' dialogs.
     Rectangle {
         background: Theme.headerbar-bg;
-        Rectangle {
+        if !Theme.winui: Rectangle {
             y: -4px;
             height: 4px;
             background: @linear-gradient(0deg, Theme.headerbar-shade.transparentize(0.75) 0%, Theme.headerbar-shade.transparentize(1) 100%);
@@ -157,15 +157,16 @@ export component ServersView inherits VerticalLayout {
         Rectangle {
             y: 0;
             height: 1px;
-            background: Theme.headerbar-shade.transparentize(0.5);
+            background: Theme.winui ? Theme.headerbar-shade : Theme.headerbar-shade.transparentize(0.5);
         }
         HorizontalLayout {
-            padding: 6px;
-            padding-left: 12px;
-            spacing: 6px;
+            padding: Theme.winui ? 16px : 6px;
+            padding-left: Theme.winui ? 36px : 12px;
+            padding-right: Theme.winui ? 36px : 6px;
+            spacing: Theme.winui ? 8px : 6px;
             HorizontalLayout {
                 horizontal-stretch: 1;
-                padding-right: 6px;
+                padding-right: Theme.winui ? 8px : 6px;
                 spacing: 8px;
                 alignment: start;
                 if root.dirty: Dot {
@@ -195,7 +196,7 @@ export component ServersView inherits VerticalLayout {
                     horizontal-stretch: 1;
                 }
             }
-            Button {
+            if !Theme.winui: Button {
                 y: (parent.height - self.height) / 2;
                 text: T.tx.disable;
                 enabled: root.can-disable && !root.busy;
@@ -209,6 +210,12 @@ export component ServersView inherits VerticalLayout {
                 enabled: root.can-apply && !root.busy;
                 min-width: 120px;
                 clicked => { root.apply(); }
+            }
+            if Theme.winui: Button {
+                y: (parent.height - self.height) / 2;
+                text: T.tx.disable;
+                enabled: root.can-disable && !root.busy;
+                clicked => { root.disable(); }
             }
         }
     }

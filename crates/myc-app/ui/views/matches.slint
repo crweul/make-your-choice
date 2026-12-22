@@ -5,7 +5,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { MatchNow, MatchRow, MatchDay } from "../structs.slint";
-import { Icon, Button, ButtonKind, Card, BoxedList, GroupHeader, ScrollArea, Clamp, StatusPage, Tag } from "../widgets.slint";
+import { Icon, Button, ButtonKind, Card, BoxedList, ListRow, GroupHeader, ScrollArea, Clamp, StatusPage, Tag } from "../widgets.slint";
 
 global Look {
     public pure function lat(level: int) -> color {
@@ -49,7 +49,7 @@ component Stat inherits VerticalLayout {
     Text {
         text: root.value;
         font-size: Theme.fs-title-4;
-        font-weight: 700;
+        font-weight: Theme.bold;
         color: root.color;
     }
 }
@@ -84,7 +84,7 @@ component CurrentCard inherits Card {
                 Text {
                     text: T.tx.current-match;
                     font-size: Theme.fs-caption;
-                    font-weight: 700;
+                    font-weight: Theme.bold;
                     color: Theme.success;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
@@ -102,7 +102,7 @@ component CurrentCard inherits Card {
                 Text {
                     text: root.match.city;
                     font-size: Theme.fs-title-1;
-                    font-weight: 800;
+                    font-weight: Theme.heavy;
                     color: Theme.fg;
                     vertical-alignment: center;
                     overflow: elide;
@@ -181,7 +181,7 @@ component IdleCard inherits Card {
             alignment: center;
             Text {
                 text: T.tx.no-match;
-                font-weight: 700;
+                font-weight: Theme.bold;
                 color: Theme.fg;
             }
             Text {
@@ -194,21 +194,15 @@ component IdleCard inherits Card {
     }
 }
 
-component HistoryItem inherits Rectangle {
+component HistoryItem inherits ListRow {
     in property <MatchRow> item;
-    in property <bool> line;
     min-height: 54px;
 
     accessible-role: list-item;
     accessible-label: root.item.time + ", " + root.item.city + ", " + root.item.latency + ", " + root.item.duration + ", " + root.item.check-text;
 
-    if root.line: Rectangle {
-        y: 0;
-        height: 1px;
-        background: Theme.card-shade;
-    }
     HorizontalLayout {
-        padding-left: 14px;
+        padding-left: Theme.winui ? 16px : 14px;
         padding-right: 16px;
         padding-top: 8px;
         padding-bottom: 8px;
@@ -300,7 +294,7 @@ export component MatchesView inherits VerticalLayout {
                     Text {
                         text: day.title;
                         font-size: Theme.fs-caption;
-                        font-weight: 700;
+                        font-weight: Theme.bold;
                         color: Theme.dim;
                     }
                     BoxedList {
@@ -324,7 +318,7 @@ export component MatchesView inherits VerticalLayout {
         if !root.current.active: IdleCard { }
         StatusPage {
             vertical-stretch: 1;
-            icon: Icons.document-open-recent;
+            icon: Icons.document-open-recent-large;
             compact: true;
             title: T.tx.empty-t;
             description: T.tx.empty-d;

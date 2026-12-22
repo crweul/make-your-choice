@@ -32,10 +32,10 @@ use myc_core::i18n::Lang;
 use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
-use myc_core::settings::{GAME_SPLASH, Settings, Theme as ThemeMode};
+use myc_core::settings::{Design as DesignMode, GAME_SPLASH, Settings, Theme as ThemeMode};
 use myc_core::splashes::{Preset, Presets};
 use myc_core::update::{Release, Version};
-use myc_platform::appearance::Appearance;
+use myc_platform::appearance::{AccentShades, Appearance};
 use slint::ComponentHandle;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
@@ -131,10 +131,15 @@ fn snapshot(window: &MinimalSoftwareWindow, out: &Path) {
     let size = window.window().size();
     let (w, h) = (size.width as usize, size.height as usize);
     let mut buf = vec![PremultipliedRgbaColor::default(); w * h];
-    window.request_redraw();
-    window.draw_if_needed(|r| {
-        r.render(&mut buf, w);
-    });
+    // Two frames, as the app draws them: a page that a `changed` callback opens is made while the
+    // first one is drawn, and its layout settles only by the second.
+    for _ in 0..2 {
+        window.request_redraw();
+        window.draw_if_needed(|r| {
+            r.render(&mut buf, w);
+        });
+        settle();
+    }
     let mut img = image::RgbaImage::new(w as u32, h as u32);
     for (px, c) in img.pixels_mut().zip(buf.iter()) {
         let a = c.alpha;
@@ -146,15 +151,38 @@ fn snapshot(window: &MinimalSoftwareWindow, out: &Path) {
     println!("wrote {}", out.display());
 }
 
-fn sample_state(lang: Option<Lang>, dark: bool) -> State {
+/// The design language and theme of a set of renders.
+#[derive(Clone, Copy)]
+struct Look {
+    dark: bool,
+    design: DesignMode,
+}
+
+/// Windows 11's default accent and its shades, as the system reports them.
+const WINDOWS_BLUE: [u8; 3] = [0x00, 0x78, 0xd4];
+const WINDOWS_BLUE_SHADES: AccentShades = AccentShades {
+    dark1: [0x00, 0x5f, 0xb8],
+    dark2: [0x00, 0x3e, 0x92],
+    light2: [0x60, 0xcd, 0xff],
+    light3: [0x99, 0xeb, 0xff],
+};
+
+fn sample_state(lang: Option<Lang>, look: Look) -> State {
     let settings = Settings {
         selected: vec!["eu-west-2".into(), "eu-central-1".into()],
         language: lang,
-        theme: if dark { ThemeMode::Dark } else { ThemeMode::Light },
+        theme: if look.dark { ThemeMode::Dark } else { ThemeMode::Light },
+        design: look.design,
         last_apply: Some(LastApply { strict: true, game_found: true }),
         ..Settings::default()
     };
-    let mut s = State::new(settings, Some(Lang::En), Appearance { dark, accent: None });
+    // WinUI's renders show Windows with its default accent; Adwaita's show no system accent.
+    let appearance = if look.design == DesignMode::Winui {
+        Appearance { dark: look.dark, accent: Some(WINDOWS_BLUE), shades: Some(WINDOWS_BLUE_SHADES) }
+    } else {
+        Appearance { dark: look.dark, accent: None, shades: None }
+    };
+    let mut s = State::new(settings, Some(Lang::En), appearance);
 
     let catalog = Catalog::get();
     let plan = Plan::new(&s.settings.selected, true, catalog).expect("plan");
@@ -347,17 +375,46 @@ fn main() {
 
     // Preferences opens as a dialog over the page before it: Servers.
     let names = [(0, "servers"), (2, "options"), (1, "misc")];
-    for dark in [false, true] {
+    let looks = [
+        (DesignMode::Adwaita, false),
+        (DesignMode::Adwaita, true),
+        (DesignMode::Winui, false),
+        (DesignMode::Winui, true),
+    ];
+    for (design, dark) in looks {
         let mode = if dark { "dark" } else { "light" };
+        let look = Look { dark, design };
+        // WinUI's renders go into a folder of their own, under the same names.
+        let out = if design == DesignMode::Winui { out.join("winui") } else { out.clone() };
+        std::fs::create_dir_all(&out).expect("output folder");
         let ui = AppWindow::new().expect("window");
         let window = headless.windows.borrow().last().cloned().expect("adapter");
         window.set_size(slint::PhysicalSize::new((860.0 * SCALE) as u32, (640.0 * SCALE) as u32));
         ui.show().expect("show");
-        let s = sample_state(None, dark);
+        let s = sample_state(None, look);
         fill(&ui, &s);
         for (view, name) in names {
             ui.set_view(view);
             snapshot(&window, &out.join(format!("{name}-{mode}.png")));
+        }
+
+        // Preferences with its Design language row on System, the hint naming the design it stands
+        // for (WinUI on Windows, where the renders are made), then the rest of it, scrolled down with
+        // the mouse wheel.
+        if design == DesignMode::Winui {
+            let mut system = sample_state(None, look);
+            system.settings.design = DesignMode::System;
+            fill(&ui, &system);
+            ui.set_view(2);
+            snapshot(&window, &out.join(format!("options-system-{mode}.png")));
+            fill(&ui, &s);
+        }
+        ui.set_view(2);
+        for step in 1..=3 {
+            settle();
+            let position = slint::LogicalPosition::new(560.0, 400.0);
+            window.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -360.0 });
+            snapshot(&window, &out.join(format!("options-scrolled-{step}-{mode}.png")));
         }
 
         // The header popover, an edit waiting to be applied, an update, and the reset dialog.
@@ -366,10 +423,12 @@ fn main() {
         snapshot(&window, &out.join(format!("popover-{mode}.png")));
         ui.set_popover_open(false);
 
-        // The main menu, and the about dialog with each of its pages.
-        ui.set_menu_open(true);
-        snapshot(&window, &out.join(format!("menu-{mode}.png")));
-        ui.set_menu_open(false);
+        // The main menu (Adwaita: WinUI has none), and the about dialog with each of its pages.
+        if design == DesignMode::Adwaita {
+            ui.set_menu_open(true);
+            snapshot(&window, &out.join(format!("menu-{mode}.png")));
+            ui.set_menu_open(false);
+        }
         ui.set_view(3);
         for (page, name) in ["about", "about-contributors", "about-build", "about-licenses"].iter().enumerate() {
             ui.set_about_page(page as i32);
@@ -384,7 +443,7 @@ fn main() {
             ("failed", UpdatePhase::Failed(Failure::Network)),
             ("manual", UpdatePhase::Manual),
         ] {
-            let mut s = sample_state(None, dark);
+            let mut s = sample_state(None, look);
             s.update = Some(Release {
                 version: Version::new(3, 2, 0),
                 tag: "v3.2".into(),
@@ -403,9 +462,9 @@ fn main() {
             snapshot(&window, &out.join(format!("about-update-{name}-{mode}.png")));
             ui.set_view(0);
         }
-        fill(&ui, &sample_state(None, dark));
+        fill(&ui, &sample_state(None, look));
 
-        let mut edited = sample_state(None, dark);
+        let mut edited = sample_state(None, look);
         edited.settings.selected = vec!["eu-west-2".into()];
         edited.current = Some(CurrentMatch {
             server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
@@ -416,7 +475,7 @@ fn main() {
         fill(&ui, &edited);
         snapshot(&window, &out.join(format!("servers-edited-{mode}.png")));
 
-        let mut off = sample_state(None, dark);
+        let mut off = sample_state(None, look);
         off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
         off.settings.last_apply = None;
         off.current = None;
@@ -427,14 +486,14 @@ fn main() {
         // Matches: in a match, outside your regions, between matches, selection off, first start.
         ui.set_view(4);
         let matches = {
-            let in_match = sample_state(None, dark);
-            let mut outside = sample_state(None, dark);
+            let in_match = sample_state(None, look);
+            let mut outside = sample_state(None, look);
             outside.current = Some(CurrentMatch {
                 server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
                 region: Some("us-east-1".into()),
                 started: shot_unix(18, 20, 23),
             });
-            let mut between = sample_state(None, dark);
+            let mut between = sample_state(None, look);
             between.current = None;
             between.history.add(Record {
                 start: shot_unix(18, 20, 14),
@@ -444,7 +503,7 @@ fn main() {
                 ping: Some(31),
                 check: Check::Yours,
             });
-            let mut off = sample_state(None, dark);
+            let mut off = sample_state(None, look);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
             off.settings.last_apply = None;
             off.current = Some(CurrentMatch {
@@ -452,7 +511,7 @@ fn main() {
                 region: Some("eu-west-1".into()),
                 started: shot_unix(18, 20, 20),
             });
-            let mut empty = sample_state(None, dark);
+            let mut empty = sample_state(None, look);
             empty.current = None;
             empty.history = History::default();
             [
@@ -467,12 +526,12 @@ fn main() {
             fill(&ui, s);
             snapshot(&window, &out.join(format!("matches-{name}-{mode}.png")));
         }
-        fill(&ui, &sample_state(None, dark));
+        fill(&ui, &sample_state(None, look));
         ui.set_clear_dialog_open(true);
         snapshot(&window, &out.join(format!("matches-clear-dialog-{mode}.png")));
         ui.set_clear_dialog_open(false);
 
-        fill(&ui, &sample_state(None, dark));
+        fill(&ui, &sample_state(None, look));
         ui.set_view(1);
         ui.set_reset_dialog_open(true);
         snapshot(&window, &out.join(format!("reset-dialog-{mode}.png")));
@@ -488,14 +547,14 @@ fn main() {
         snapshot(&window, &out.join(format!("library-custom-hover-{mode}.png")));
         window.dispatch_event(WindowEvent::PointerExited);
         // The game's art isn't in the repository yet, and new official art downloads.
-        let mut fresh = sample_state(None, dark);
+        let mut fresh = sample_state(None, look);
         sample_splashes(&mut fresh, false);
         fresh.settings.splash = Some(GAME_SPLASH.into());
         fill(&ui, &fresh);
         library(&ui, &window, 0, &out.join(format!("library-official-fresh-{mode}.png")));
         ui.set_view(1);
         snapshot(&window, &out.join(format!("misc-default-{mode}.png")));
-        let mut busy = sample_state(None, dark);
+        let mut busy = sample_state(None, look);
         sample_splashes(&mut busy, true);
         busy.presets_fetch = PresetFetch::Checking;
         fill(&ui, &busy);
@@ -504,7 +563,7 @@ fn main() {
         fill(&ui, &busy);
         library(&ui, &window, 0, &out.join(format!("library-official-downloading-{mode}.png")));
         // No game folder and nothing downloaded yet.
-        let mut empty = sample_state(None, dark);
+        let mut empty = sample_state(None, look);
         sample_splashes(&mut empty, false);
         empty.splash_tiles.retain(|(t, _)| t.kind == Kind::Yours);
         empty.presets_fetch = PresetFetch::Downloading { done: 12, total: 69 };
@@ -516,7 +575,7 @@ fn main() {
 
         // Switching language while the window is open must resize the header pill.
         for lang in [Lang::En, Lang::De] {
-            let mut off = sample_state(Some(lang), dark);
+            let mut off = sample_state(Some(lang), look);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
             off.settings.last_apply = None;
             off.current = None;
@@ -527,7 +586,7 @@ fn main() {
 
         // Long-text check in other languages.
         for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl, Lang::Zh] {
-            let s = sample_state(Some(lang), dark);
+            let s = sample_state(Some(lang), look);
             fill(&ui, &s);
             for (view, name) in names {
                 ui.set_view(view);
@@ -538,13 +597,13 @@ fn main() {
             for (tab, name) in ["official", "custom"].iter().enumerate() {
                 library(&ui, &window, tab as i32, &out.join(format!("library-{name}-{}-{mode}.png", lang.code())));
             }
-            let mut busy = sample_state(Some(lang), dark);
+            let mut busy = sample_state(Some(lang), look);
             sample_splashes(&mut busy, true);
             busy.presets_fetch = PresetFetch::Downloading { done: 12, total: 69 };
             fill(&ui, &busy);
             library(&ui, &window, 0, &out.join(format!("library-official-downloading-{}-{mode}.png", lang.code())));
             // The update banner: its title wraps, its buttons follow their text.
-            let mut ready = sample_state(Some(lang), dark);
+            let mut ready = sample_state(Some(lang), look);
             ready.update = Some(Release {
                 version: Version::new(3, 2, 0),
                 tag: "v3.2".into(),
@@ -558,7 +617,7 @@ fn main() {
             ui.set_view(0);
             snapshot(&window, &out.join(format!("update-ready-{}-{mode}.png", lang.code())));
             // The longest header pill: disabled and not in a match.
-            let mut off = sample_state(Some(lang), dark);
+            let mut off = sample_state(Some(lang), look);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });
             off.settings.last_apply = None;
             off.current = None;
@@ -566,7 +625,7 @@ fn main() {
             ui.set_view(0);
             snapshot(&window, &out.join(format!("servers-off-{}-{mode}.png", lang.code())));
             // A match on an address Amazon doesn't tie to a region.
-            let mut global = sample_state(Some(lang), dark);
+            let mut global = sample_state(Some(lang), look);
             global.current = Some(CurrentMatch {
                 server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786),
                 region: None,
@@ -579,7 +638,7 @@ fn main() {
         }
 
         // Russian with the alternative letterforms.
-        let mut alt = sample_state(Some(Lang::Ru), dark);
+        let mut alt = sample_state(Some(Lang::Ru), look);
         alt.settings.alt_letterforms = true;
         fill(&ui, &alt);
         for (view, name) in names {
@@ -591,7 +650,7 @@ fn main() {
         // The tray flyout.
         let flyout = TrayFlyout::new().expect("flyout");
         let fw = headless.windows.borrow().last().cloned().expect("adapter");
-        let s = sample_state(None, dark);
+        let s = sample_state(None, look);
         view::theme(flyout.global::<Theme>(), &s);
         view::texts(flyout.global::<T>(), &s);
         view::font(flyout.global::<Theme>(), &s);

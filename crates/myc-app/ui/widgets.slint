@@ -1,9 +1,14 @@
-// The Adwaita widget set every view shares, after libadwaita 1.10's stylesheet: buttons,
-// switches, checks, boxed lists and their rows, preferences groups, popovers, status pages,
-// toggle groups and overlay scrolling.
+// The widget set every view shares, in both design languages: buttons, switches, checks, lists
+// and their rows, preferences groups, popovers and menus, status pages, toggle groups, combo
+// rows and scrolling.
+//
+// Each widget has one API and draws itself as the design in use does: Adwaita after libadwaita
+// 1.10's stylesheet, WinUI after WinUI 3's control templates and theme resources. Views use them
+// without knowing which design is on.
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
+import { T } from "tx.slint";
 
 export component Icon inherits Image {
     in property <length> size: 16px;
@@ -13,16 +18,20 @@ export component Icon inherits Image {
     accessible-role: none;
 }
 
-// AdwSpinner: an arc turning on a faint circle; its line is an eighth of its size.
+// Adwaita: AdwSpinner, an arc turning on a faint circle; its line is an eighth of its size.
+// WinUI: ProgressRing, an accent arc with no track that grows and shrinks as it turns.
 export component Spinner inherits Rectangle {
     in property <length> size: 16px;
-    in property <color> tint: Theme.fg;
+    in property <color> tint: Theme.winui ? Theme.ac : Theme.fg;
     width: self.size;
     height: self.size;
     accessible-role: none;
-    private property <angle> turn: Math.mod(animation-tick() / 1200ms, 1) * 360deg;
-    private property <angle> end: self.turn + 150deg;
-    Rectangle {
+    private property <angle> turn: Math.mod(animation-tick() / (Theme.winui ? 1000ms : 1200ms), 1) * 360deg;
+    private property <angle> sweep: Theme.winui
+        ? 40deg + 220deg * (0.5 - 0.5 * Math.cos(Math.mod(animation-tick() / 1500ms, 1) * 360deg))
+        : 150deg;
+    private property <angle> end: self.turn + self.sweep;
+    if !Theme.winui: Rectangle {
         border-radius: root.size / 2;
         border-width: root.size / 8;
         border-color: root.tint.transparentize(0.85);
@@ -35,7 +44,7 @@ export component Spinner inherits Rectangle {
         stroke: root.tint;
         stroke-width: root.size / 8;
         stroke-line-cap: round;
-        commands: "M " + (8 + 7 * Math.cos(root.turn)) + " " + (8 + 7 * Math.sin(root.turn)) + " A 7 7 0 0 1 " + (8 + 7 * Math.cos(root.end)) + " " + (8 + 7 * Math.sin(root.end));
+        commands: "M " + (8 + 7 * Math.cos(root.turn)) + " " + (8 + 7 * Math.sin(root.turn)) + " A 7 7 0 " + (root.sweep > 180deg ? 1 : 0) + " 1 " + (8 + 7 * Math.cos(root.end)) + " " + (8 + 7 * Math.sin(root.end));
     }
 }
 
@@ -55,8 +64,10 @@ export component Separator inherits Rectangle {
     background: Theme.card-shade;
 }
 
-// regular: a tinted button; flat: no background until hovered; suggested: the accent fill;
-// destructive: red text on a red tint; osd: the dark translucent button drawn over images.
+// regular: Adwaita's tinted button, WinUI's standard button. flat: no background until hovered
+// (WinUI's subtle button). suggested: the accent fill (WinUI's accent button). destructive:
+// Adwaita's red text on a red tint; WinUI has no such style, so a standard button.
+// osd: the dark translucent button drawn over images.
 export enum ButtonKind { regular, flat, suggested, destructive, osd }
 
 export component Button inherits Rectangle {
@@ -66,17 +77,21 @@ export component Button inherits Rectangle {
     in property <ButtonKind> kind: ButtonKind.regular;
     in property <bool> enabled: true;
     in property <bool> busy: false;
-    // .pill: taller, fully rounded, with wide padding; .circular: round, icon only.
+    // Adwaita's .pill (taller, fully rounded, wide padding) and .circular (round, icon only).
+    // WinUI has neither: a standard button, square when it is only an icon.
     in property <bool> pill: false;
     in property <bool> circular: false;
+    // A toggle button that is on.
     in property <bool> checked: false;
     in property <length> font-size: Theme.fs;
-    in property <int> font-weight: 700;
-    // .text-button: 17px a side; with an icon, 9px; .pill: 32px.
-    in property <length> pad: root.pill ? 32px : root.has-icon ? 9px : 17px;
+    // Adwaita's buttons are bold, WinUI's regular.
+    in property <int> font-weight: Theme.winui ? 400 : 700;
+    // The space at each side of the text. Adwaita: .text-button 17px, with an icon 9px, .pill
+    // 32px. WinUI: 11px.
+    in property <length> pad: Theme.winui ? 11px : root.pill ? 32px : root.has-icon ? 9px : 17px;
     in property <length> icon-size: 16px;
-    in property <color> text-color: kind == ButtonKind.suggested ? Theme.act
-        : kind == ButtonKind.destructive ? Theme.error
+    in property <color> text-color: root.accented ? Theme.act
+        : kind == ButtonKind.destructive && !Theme.winui ? Theme.error
         : kind == ButtonKind.osd ? #ffffffe6 : Theme.fg;
     // Corners when neither .pill nor .circular: alert dialog responses use 12px.
     in property <length> radius: Theme.r-btn;
@@ -88,50 +103,79 @@ export component Button inherits Rectangle {
     private property <bool> active: enabled && !busy;
     private property <bool> hot: ta.has-hover && active;
     private property <bool> down: ta.pressed && active;
+    // The accent fill: a suggested button, or a WinUI toggle button that is on.
+    private property <bool> accented: kind == ButtonKind.suggested || (Theme.winui && checked);
+    // WinUI's controls have a 1px border whose bottom edge is darker (ControlElevationBorder).
+    private property <bool> win-border: Theme.winui && kind != ButtonKind.flat && kind != ButtonKind.osd;
+    private property <bool> round: !Theme.winui && (pill || circular);
+    // The text and icon color: WinUI dims them while pressed and grays them while disabled.
+    private property <color> ink: !Theme.winui ? root.text-color
+        : !root.enabled && !root.busy ? (root.accented ? Theme.win.text-on-accent-disabled : Theme.win.text-disabled)
+        : root.down ? (root.accented ? Theme.win.text-on-accent-secondary : Theme.dim)
+        : root.text-color;
 
-    height: root.pill ? 44px : 34px;
-    min-width: circular ? self.height : lay.min-width;
-    preferred-width: circular ? self.height : lay.preferred-width;
+    height: !Theme.winui && root.pill ? 44px : Theme.control-h;
+    min-width: circular || (Theme.winui && text == "") ? self.height : lay.min-width;
+    preferred-width: circular || (Theme.winui && text == "") ? self.height : lay.preferred-width;
     horizontal-stretch: 0;
-    border-radius: pill || circular ? self.height / 2 : root.radius;
-    opacity: enabled || busy ? 1 : kind == ButtonKind.flat && !checked ? 0.3 : 0.5;
-    background: kind == ButtonKind.suggested ? Theme.ac
+    border-radius: round ? self.height / 2 : root.radius;
+    opacity: Theme.winui || enabled || busy ? 1 : kind == ButtonKind.flat && !checked ? 0.3 : 0.5;
+    background: Theme.winui ? root.win-fill : root.adw-fill;
+    border-width: root.win-border && !(root.accented && !root.enabled) ? 1px : 0;
+    border-color: root.accented ? Theme.win.on-accent-stroke : Theme.win.control-stroke;
+    animate background { duration: Theme.winui ? 83ms : 200ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+    private property <color> adw-fill: kind == ButtonKind.suggested ? Theme.ac
         : kind == ButtonKind.destructive ? Theme.error.with-alpha(down ? 0.35 : hot ? 0.2 : 0.15)
         : kind == ButtonKind.osd ? (down ? #393939a6 : hot ? #222222a6 : #000000a6)
         : kind == ButtonKind.flat ? (checked ? Theme.a(down ? 0.19 : hot ? 0.13 : 0.1) : down ? Theme.a(0.16) : hot ? Theme.a(0.07) : transparent)
         : checked ? Theme.a(down ? 0.4 : hot ? 0.35 : 0.3) : Theme.a(down ? 0.3 : hot ? 0.15 : 0.1);
-    animate background { duration: 200ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    // AccentFillColorDefault, Secondary (90%) and Tertiary (80%); ControlFillColorDefault,
+    // Secondary and Tertiary; SubtleFillColorTransparent, Secondary and Tertiary.
+    private property <color> win-fill: root.accented ? (!root.enabled && !root.busy ? Theme.win.accent-fill-disabled : Theme.ac.with-alpha(down ? 0.8 : hot ? 0.9 : 1))
+        : kind == ButtonKind.osd ? (down ? #393939a6 : hot ? #222222a6 : #000000a6)
+        : kind == ButtonKind.flat ? (down ? Theme.win.subtle-fill-tertiary : hot ? Theme.win.subtle-fill-secondary : transparent)
+        : !root.enabled && !root.busy ? Theme.win.control-fill-disabled
+        : down ? Theme.win.control-fill-tertiary : hot ? Theme.win.control-fill-secondary : Theme.win.control-fill;
 
     accessible-role: button;
     accessible-label: root.text != "" ? root.text : root.label;
     accessible-enabled: active;
     accessible-action-default => { if (active) { root.clicked(); } }
 
-    // The accent fill lightens when hovered and darkens when pressed.
-    if kind == ButtonKind.suggested: Rectangle {
+    // Adwaita: the accent fill lightens when hovered and darkens when pressed.
+    if !Theme.winui && kind == ButtonKind.suggested: Rectangle {
         border-radius: root.border-radius;
         background: root.down ? #00000633 : root.hot ? #ffffff1a : transparent;
     }
+    // WinUI: the border's darker bottom edge, while the button is enabled and not pressed.
+    if root.win-border && root.enabled && !root.down: Rectangle {
+        x: root.border-radius;
+        y: root.height - 1px;
+        width: root.width - 2 * root.border-radius;
+        height: 1px;
+        background: root.accented ? Theme.win.on-accent-stroke-secondary : Theme.dark ? #ffffff06 : #0000001b;
+    }
 
     lay := HorizontalLayout {
-        padding-left: root.text == "" ? 9px : root.pad;
-        padding-right: root.text == "" ? 9px : root.pad;
-        spacing: 6px;
+        padding-left: root.text == "" ? (Theme.winui ? 8px : 9px) : root.pad;
+        padding-right: root.text == "" ? (Theme.winui ? 8px : 9px) : root.pad;
+        spacing: Theme.winui ? 8px : 6px;
         alignment: center;
         if busy: Spinner {
             y: (parent.height - self.height) / 2;
             size: root.icon-size;
-            tint: root.text-color;
+            tint: root.ink;
         }
         if root.has-icon && !busy && !icon-after: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
             size: root.icon-size;
-            colorize: root.text-color;
+            colorize: root.ink;
         }
         if root.text != "": Text {
             text: root.text;
-            color: root.text-color;
+            color: root.ink;
             font-size: root.font-size;
             font-weight: root.font-weight;
             vertical-alignment: center;
@@ -141,7 +185,7 @@ export component Button inherits Rectangle {
             y: (parent.height - self.height) / 2;
             source: root.icon;
             size: root.icon-size;
-            colorize: root.text-color;
+            colorize: root.ink;
         }
     }
 
@@ -151,7 +195,8 @@ export component Button inherits Rectangle {
     }
 }
 
-// GtkSwitch: a pill trough with a round knob.
+// Adwaita: GtkSwitch, a pill trough with a round shadowed knob. WinUI: ToggleSwitch, 40 × 20,
+// outlined while off; its knob grows while hovered and stretches while pressed.
 export component Switch inherits Rectangle {
     in-out property <bool> checked;
     in property <string> label;
@@ -161,12 +206,17 @@ export component Switch inherits Rectangle {
     private property <bool> hot: ta.has-hover && enabled;
     private property <bool> down: ta.pressed && enabled;
 
-    width: 46px;
-    height: 26px;
-    border-radius: 13px;
-    background: checked ? Theme.ac : Theme.a(down ? 0.25 : hot ? 0.2 : 0.15);
-    opacity: enabled ? 1 : 0.5;
-    animate background { duration: 200ms; }
+    width: Theme.winui ? 40px : 46px;
+    height: Theme.winui ? 20px : 26px;
+    border-radius: self.height / 2;
+    background: Theme.winui
+        ? (checked ? Theme.ac.with-alpha(down ? 0.8 : hot ? 0.9 : 1)
+            : down ? Theme.win.control-alt-fill-quarternary : hot ? Theme.win.control-alt-fill-tertiary : Theme.win.control-alt-fill-secondary)
+        : checked ? Theme.ac : Theme.a(down ? 0.25 : hot ? 0.2 : 0.15);
+    border-width: Theme.winui && !checked ? 1px : 0;
+    border-color: Theme.win.control-strong-stroke;
+    opacity: enabled ? 1 : Theme.winui ? 0.4 : 0.5;
+    animate background { duration: Theme.winui ? 83ms : 200ms; }
 
     accessible-role: switch;
     accessible-checkable: true;
@@ -174,11 +224,11 @@ export component Switch inherits Rectangle {
     accessible-label: label;
     accessible-action-default => { if (enabled) { root.toggled(); } }
 
-    if root.checked: Rectangle {
+    if !Theme.winui && root.checked: Rectangle {
         border-radius: 13px;
         background: root.down ? #00000633 : root.hot ? #ffffff1a : transparent;
     }
-    Rectangle {
+    if !Theme.winui: Rectangle {
         x: root.checked ? 23px : 3px;
         y: 3px;
         width: 20px;
@@ -190,6 +240,18 @@ export component Switch inherits Rectangle {
         drop-shadow-color: root.enabled ? #00000633 : transparent;
         animate x { duration: 200ms; easing: ease-out; }
     }
+    // The knob's left edge stays put while it stretches when off, its right edge when on.
+    if Theme.winui: Rectangle {
+        property <length> h: root.hot || root.down ? 14px : 12px;
+        property <length> w: root.down ? 17px : self.h;
+        x: root.checked ? 30px + self.h / 2 - self.w : 10px - self.h / 2;
+        y: (root.height - self.h) / 2;
+        width: self.w;
+        height: self.h;
+        border-radius: self.h / 2;
+        background: root.checked ? Theme.win.text-on-accent : Theme.win.control-strong-fill;
+        animate x, width, height { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+    }
 
     ta := TouchArea {
         enabled: root.enabled;
@@ -197,26 +259,30 @@ export component Switch inherits Rectangle {
     }
 }
 
-// GtkCheckButton's indicator: a 2px ring, or the accent with a check.
+// Adwaita: GtkCheckButton's indicator, a 2px ring, or the accent with a check. WinUI: CheckBox,
+// a 20px box with a 1px strong outline, or the accent with a check.
 export component Checkbox inherits Rectangle {
     in property <bool> checked;
     in property <bool> hover;
     in property <bool> pressed;
     width: 20px;
     height: 20px;
-    border-radius: 6px;
-    background: checked ? Theme.ac : pressed ? Theme.a(0.25) : transparent;
-    border-width: checked || pressed ? 0 : 2px;
-    border-color: Theme.a(hover ? 0.2 : 0.15);
-    animate background { duration: 200ms; }
-    if checked && (hover || pressed): Rectangle {
+    border-radius: Theme.winui ? 4px : 6px;
+    background: Theme.winui
+        ? (checked ? Theme.ac.with-alpha(pressed ? 0.8 : hover ? 0.9 : 1)
+            : pressed ? Theme.win.control-alt-fill-quarternary : hover ? Theme.win.control-alt-fill-tertiary : Theme.win.control-alt-fill-secondary)
+        : checked ? Theme.ac : pressed ? Theme.a(0.25) : transparent;
+    border-width: Theme.winui ? (checked ? 0 : 1px) : checked || pressed ? 0 : 2px;
+    border-color: Theme.winui ? (pressed ? Theme.win.control-strong-stroke-disabled : Theme.win.control-strong-stroke) : Theme.a(hover ? 0.2 : 0.15);
+    animate background { duration: Theme.winui ? 83ms : 200ms; }
+    if !Theme.winui && checked && (hover || pressed): Rectangle {
         border-radius: 6px;
         background: root.pressed ? #00000633 : #ffffff1a;
     }
     if checked: Icon {
         source: Icons.object-select;
-        size: 14px;
-        colorize: Theme.act;
+        size: Theme.winui ? 12px : 14px;
+        colorize: Theme.winui && root.pressed ? Theme.win.text-on-accent-secondary : Theme.act;
     }
 }
 
@@ -248,44 +314,87 @@ export component Tag inherits Rectangle {
             text: root.text;
             color: root.ink;
             font-size: Theme.fs-caption;
-            font-weight: 700;
+            font-weight: Theme.bold;
             vertical-alignment: center;
             horizontal-alignment: center;
         }
     }
 }
 
-// A card (.card) and a boxed list (.boxed-list): rounded, ringed and softly shadowed.
+// A card. Adwaita: .card, rounded, ringed and softly shadowed. WinUI: the card fill with a 1px
+// stroke (CardBackgroundFillColorDefault, CardStrokeColorDefault) and no shadow.
 export component Card inherits Rectangle {
     in property <color> fill: Theme.card-bg;
     background: fill;
     border-radius: Theme.r-card;
     border-width: 1px;
-    border-color: #00000608;
-    drop-shadow-offset-y: 1px;
-    drop-shadow-blur: 5px;
-    drop-shadow-color: #00000612;
+    border-color: Theme.winui ? Theme.win.card-stroke : #00000608;
+    drop-shadow-offset-y: Theme.winui ? 0 : 1px;
+    drop-shadow-blur: Theme.winui ? 0 : 5px;
+    drop-shadow-color: Theme.winui ? transparent : #00000612;
     clip: true;
 }
 
-export component BoxedList inherits Card {
+// A list of rows. Adwaita: .boxed-list, one card around the rows with lines between them.
+// WinUI: each row is its own card (a SettingsCard), 4px apart, so the list draws nothing.
+export component BoxedList inherits Rectangle {
+    in property <color> fill: Theme.card-bg;
+    background: Theme.winui ? transparent : root.fill;
+    border-radius: Theme.winui ? 0 : Theme.r-card;
+    border-width: Theme.winui ? 0 : 1px;
+    border-color: #00000608;
+    drop-shadow-offset-y: Theme.winui ? 0 : 1px;
+    drop-shadow-blur: Theme.winui ? 0 : 5px;
+    drop-shadow-color: Theme.winui ? transparent : #00000612;
+    clip: !Theme.winui;
     VerticalLayout {
+        spacing: Theme.winui ? 4px : 0;
         @children
     }
 }
 
-// AdwPreferencesGroup's header: a bold title, a dim description, and whatever goes at its end.
+// The base of every row of a list. Adwaita: a line above every row but the first, inside the
+// list's card; an activatable row tints while hovered. WinUI: its own card, which brightens
+// while an activatable row is hovered (ControlFillColorSecondary) and dims while pressed.
+export component ListRow inherits Rectangle {
+    // A line above (Adwaita): every row of a list but the first.
+    in property <bool> line;
+    // The row sits inside a card already (WinUI): no card of its own, only the hover fill.
+    in property <bool> bare;
+    // The whole row reacts to the pointer. The row sets hot and down from its touch area.
+    in property <bool> activatable;
+    in property <bool> hot;
+    in property <bool> down;
+    private property <bool> own-card: Theme.winui && !root.bare;
+    background: Theme.winui
+        ? (root.activatable && root.down ? (root.bare ? Theme.win.subtle-fill-tertiary : Theme.win.control-fill-tertiary)
+            : root.activatable && root.hot ? (root.bare ? Theme.win.subtle-fill-secondary : Theme.win.control-fill-secondary)
+            : root.own-card ? Theme.win.card-fill : transparent)
+        : root.activatable && root.down ? Theme.a(0.08) : root.activatable && root.hot ? Theme.a(0.03) : transparent;
+    border-radius: Theme.winui ? Theme.r-btn : 0;
+    border-width: root.own-card ? 1px : 0;
+    border-color: Theme.win.card-stroke;
+    if root.line && !Theme.winui: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.card-shade;
+    }
+}
+
+// A group's header: a bold title (WinUI: Body Strong), a dim description, and whatever goes at
+// its end.
 export component GroupHeader inherits HorizontalLayout {
     in property <string> title;
     in property <string> description;
     spacing: 12px;
+    padding-left: Theme.winui ? 1px : 0;
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: end;
         spacing: 4px;
         if root.title != "": Text {
             text: root.title;
-            font-weight: 700;
+            font-weight: Theme.bold;
             color: Theme.fg;
             wrap: word-wrap;
         }
@@ -305,14 +414,15 @@ export component GroupHeader inherits HorizontalLayout {
     }
 }
 
-// AdwPreferencesGroup: a header over a boxed list.
+// A titled group of rows. Adwaita: AdwPreferencesGroup, a header over a boxed list. WinUI: a
+// settings section, its header over the cards.
 export component Group inherits VerticalLayout {
     in property <string> title;
     in property <string> description;
     // Dim text at the end of the header.
     in property <string> suffix;
     in property <color> fill: Theme.card-bg;
-    spacing: 12px;
+    spacing: Theme.winui ? 8px : 12px;
     if root.title != "" || root.description != "": GroupHeader {
         title: root.title;
         description: root.description;
@@ -348,8 +458,9 @@ export component Note inherits HorizontalLayout {
     }
 }
 
-// AdwActionRow: an optional icon, a title and subtitle, and suffix widgets at the end.
-export component ActionRow inherits Rectangle {
+// A row with a title, a subtitle and controls at its end. Adwaita: AdwActionRow, with an
+// optional icon in front. WinUI: SettingsCard, 68px at least, with its 20px header icon.
+export component ActionRow inherits ListRow {
     in property <string> title;
     in property <string> subtitle;
     in property <color> title-color: Theme.fg;
@@ -358,46 +469,80 @@ export component ActionRow inherits Rectangle {
     in property <bool> subtitle-mono: false;
     in property <image> icon;
     in property <color> icon-color: Theme.fg;
-    // A separator above: every row of a boxed list but the first.
-    in property <bool> line: false;
-    // The whole row reacts to the pointer and activates.
-    in property <bool> activatable: false;
+    // WinUI: the settings card's header icon. Adwaita's rows show none.
+    in property <image> card-icon;
     in property <bool> enabled: true;
-    in property <length> min-row-height: 50px;
+    in property <length> min-row-height: Theme.winui ? 68px : 50px;
     out property <bool> hovered: ta.has-hover;
     out property <bool> pressed: ta.pressed;
     callback activated();
-    min-height: root.min-row-height;
+    hot: ta.has-hover && root.enabled;
+    down: ta.pressed && root.enabled;
 
-    if root.activatable && root.enabled: Rectangle {
-        background: ta.pressed ? Theme.a(0.08) : ta.has-hover ? Theme.a(0.03) : transparent;
-    }
-    if root.line: Rectangle {
+    // WinUI shows the card icon, else the row's icon; Adwaita the row's icon only.
+    private property <image> lead: Theme.winui && root.card-icon.width > 0 ? root.card-icon : root.icon;
+    private property <bool> has-lead: root.lead.width > 0;
+
+    // The layout's metrics, which the height below adds up as well.
+    private property <length> pad-x: Theme.winui ? 16px : 12px;
+    private property <length> pad-y: Theme.winui ? 12px : 6px;
+    private property <length> lead-w: !root.has-lead ? 0 : Theme.winui ? 42px : 28px;
+    private property <length> trail-gap: Theme.winui ? 16px : 6px;
+    private property <length> line-gap: Theme.winui ? 1px : 3px;
+    // As tall as the title and the subtitle are at the width of their column, measured on copies
+    // of them that aren't drawn: Slint 1.19 at times measures a wrapping text in a row like this
+    // one too wide, and the row came out too short for its subtitle.
+    private property <length> text-w:
+        max(0, root.width - 2 * root.pad-x - root.lead-w - root.trail-gap - trail.preferred-width);
+    min-height: max(root.min-row-height, 2 * root.pad-y + title-copy.preferred-height
+        + (root.subtitle == "" ? 0 : root.line-gap + subtitle-copy.preferred-height));
+    title-copy := Text {
+        x: 0;
         y: 0;
-        height: 1px;
-        background: Theme.card-shade;
+        width: root.text-w;
+        visible: false;
+        text: root.title;
+        font-family: root.title-mono ? Theme.mono : Theme.font;
+        font-size: root.title-mono ? Theme.fs - 1px : Theme.fs;
+        wrap: root.title-mono ? no-wrap : word-wrap;
+    }
+    subtitle-copy := Text {
+        x: 0;
+        y: 0;
+        width: root.text-w;
+        visible: false;
+        text: root.subtitle;
+        font-family: root.subtitle-mono ? Theme.mono : Theme.font;
+        font-size: Theme.fs-small;
+        wrap: word-wrap;
     }
 
     ta := TouchArea {
         enabled: root.activatable && root.enabled;
         clicked => { root.activated(); }
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 6px;
-            if root.icon.width > 0: HorizontalLayout {
-                padding-right: 6px;
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            padding-top: root.pad-y;
+            padding-bottom: root.pad-y;
+            // The icon's cell is in every row, of no width without an icon, and the gaps are
+            // paddings, so that the widths above add up to the width of the text's column.
+            spacing: 0;
+            HorizontalLayout {
+                padding-left: root.has-lead && Theme.winui ? 2px : 0;
+                padding-right: !root.has-lead ? 0 : Theme.winui ? 20px : 12px;
                 Icon {
                     y: (parent.height - self.height) / 2;
-                    source: root.icon;
-                    colorize: root.icon-color;
+                    visible: root.has-lead;
+                    source: root.lead;
+                    size: !root.has-lead ? 0 : Theme.winui ? 20px : 16px;
+                    colorize: Theme.winui ? Theme.fg : root.icon-color;
+                    opacity: root.enabled ? 1 : 0.5;
                 }
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 3px;
+                spacing: root.line-gap;
                 horizontal-stretch: 1;
                 Text {
                     text: root.title;
@@ -414,14 +559,16 @@ export component ActionRow inherits Rectangle {
                     font-family: root.subtitle-mono ? Theme.mono : Theme.font;
                     font-size: Theme.fs-small;
                     wrap: word-wrap;
+                    opacity: root.enabled ? 1 : 0.5;
                 }
             }
             VerticalLayout {
                 horizontal-stretch: 0;
+                padding-left: root.trail-gap;
                 alignment: center;
-                HorizontalLayout {
+                trail := HorizontalLayout {
                     alignment: end;
-                    spacing: 6px;
+                    spacing: Theme.winui ? 8px : 6px;
                     @children
                 }
             }
@@ -429,11 +576,12 @@ export component ActionRow inherits Rectangle {
     }
 }
 
-// AdwSwitchRow: the whole row toggles the switch.
+// A row the whole of which toggles a switch. Adwaita: AdwSwitchRow. WinUI: a settings card with
+// a ToggleSwitch, its On or Off label in front.
 export component SwitchRow inherits ActionRow {
     in property <bool> checked;
     callback toggled();
-    activatable: true;
+    activatable: !Theme.winui;
     activated => { root.toggled(); }
     accessible-role: switch;
     accessible-checkable: true;
@@ -441,15 +589,26 @@ export component SwitchRow inherits ActionRow {
     accessible-label: root.title;
     accessible-description: root.subtitle;
     accessible-action-default => { if (root.enabled) { root.toggled(); } }
-    Switch {
-        label: root.title;
-        checked: root.checked;
-        enabled: root.enabled;
-        toggled => { root.toggled(); }
+    HorizontalLayout {
+        spacing: 12px;
+        if Theme.winui: Text {
+            text: root.checked ? T.tx.switch-on : T.tx.switch-off;
+            color: Theme.fg;
+            opacity: root.enabled ? 1 : 0.5;
+            vertical-alignment: center;
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            label: root.title;
+            checked: root.checked;
+            enabled: root.enabled;
+            toggled => { root.toggled(); }
+        }
     }
 }
 
-// An activatable row that goes somewhere: a subpage (go-next) or a web page (AdwLinkRow).
+// An activatable row that goes somewhere: a subpage (a chevron) or a web page (Adwaita's
+// AdwLinkRow; WinUI's clickable settings card with the Open icon).
 export component LinkRow inherits ActionRow {
     in property <bool> external: false;
     activatable: true;
@@ -459,63 +618,73 @@ export component LinkRow inherits ActionRow {
     accessible-action-default => { root.activated(); }
     Icon {
         source: root.external ? Icons.external-link : Icons.go-next;
-        colorize: Theme.fg;
+        size: Theme.winui ? 14px : 16px;
+        colorize: Theme.winui ? Theme.dim : Theme.fg;
     }
 }
 
-// AdwButtonRow: a row that is a button, its bold label centered.
-export component ButtonRow inherits Rectangle {
+// A row that is a button. Adwaita: AdwButtonRow, its bold label centered. WinUI: a clickable
+// settings card, its label at the start.
+export component ButtonRow inherits ListRow {
     in property <string> text;
     in property <image> icon;
-    in property <bool> line: false;
     in property <color> ink: Theme.fg;
     in property <bool> icon-after: false;
     callback clicked;
-    height: 50px;
-    background: ta.pressed ? Theme.a(0.08) : ta.has-hover ? Theme.a(0.03) : transparent;
+    // WinUI: a clickable settings card when it leads with an icon, as tall as the others and its icon
+    // and text in line with theirs; else a compact row, as tall as About's lists.
+    private property <bool> leads: root.icon.width > 0 && !root.icon-after;
+    height: Theme.winui ? (root.leads ? 68px : 48px) : 50px;
+    activatable: true;
+    hot: ta.has-hover;
+    down: ta.pressed;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
-    if root.line: Rectangle {
-        y: 0;
-        height: 1px;
-        background: Theme.card-shade;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        alignment: center;
-        spacing: 6px;
-        if root.icon.width > 0 && !root.icon-after: Icon {
+        alignment: Theme.winui ? LayoutAlignment.stretch : LayoutAlignment.center;
+        padding-left: Theme.winui ? (root.leads ? 18px : 16px) : 0;
+        padding-right: Theme.winui ? 16px : 0;
+        spacing: Theme.winui ? 20px : 6px;
+        if root.leads: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
+            size: Theme.winui ? 20px : 16px;
             colorize: root.ink;
         }
         Text {
             text: root.text;
             color: root.ink;
-            font-weight: 700;
+            font-weight: Theme.winui ? 400 : 700;
             vertical-alignment: center;
+            horizontal-stretch: Theme.winui ? 1 : 0;
         }
         if root.icon.width > 0 && root.icon-after: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            colorize: root.ink;
+            size: Theme.winui ? 14px : 16px;
+            colorize: Theme.winui ? Theme.dim : root.ink;
         }
-    }
-    ta := TouchArea {
-        clicked => { root.clicked(); }
     }
 }
 
-// AdwToggleGroup: a row of toggles in a tinted trough; the active one is raised.
+// A row of toggles, one of them on. Adwaita: AdwToggleGroup, toggles in a tinted trough, the
+// active one raised. WinUI: Segmented, its segments flush in one bordered box, the selected one
+// raised to the box's full height with an accent pill on its bottom edge.
 export component ToggleGroup inherits Rectangle {
-    background: Theme.a(0.1);
+    background: Theme.winui ? Theme.win.segment-fill : Theme.a(0.1);
     border-radius: Theme.r-btn;
-    height: 34px;
+    border-width: Theme.winui ? 1px : 0;
+    border-color: Theme.win.control-stroke;
+    height: Theme.control-h;
     preferred-width: lay.preferred-width;
     horizontal-stretch: 0;
     lay := HorizontalLayout {
-        padding: 3px;
-        spacing: 3px;
+        padding: Theme.winui ? 0 : 3px;
+        spacing: Theme.winui ? 0 : 3px;
         @children
     }
 }
@@ -528,20 +697,24 @@ export component Toggle inherits Rectangle {
     in property <bool> has-swatch: false;
     callback picked();
     preferred-width: lay.preferred-width;
-    border-radius: Theme.r-small;
-    background: selected ? (Theme.dark ? #ffffff33 : #ffffff) : ta.pressed ? Theme.a(0.16) : ta.has-hover ? Theme.a(0.07) : transparent;
-    drop-shadow-offset-y: selected ? 1px : 0;
-    drop-shadow-blur: selected ? 4px : 0;
+    border-radius: Theme.winui ? Theme.r-btn : Theme.r-small;
+    background: selected ? (Theme.winui ? Theme.win.segment-selected : Theme.dark ? #ffffff33 : #ffffff)
+        : ta.pressed ? (Theme.winui ? Theme.win.subtle-fill-tertiary : Theme.a(0.16))
+        : ta.has-hover ? (Theme.winui ? Theme.win.subtle-fill-secondary : Theme.a(0.07)) : transparent;
+    border-width: Theme.winui && selected ? 1px : 0;
+    border-color: Theme.win.control-stroke;
+    drop-shadow-offset-y: !Theme.winui && selected ? 1px : 0;
+    drop-shadow-blur: !Theme.winui && selected ? 4px : 0;
     drop-shadow-color: #00000612;
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.winui ? 83ms : 200ms; }
     accessible-role: button;
     accessible-label: text;
     accessible-checkable: true;
     accessible-checked: selected;
     accessible-action-default => { root.picked(); }
     lay := HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
+        padding-left: Theme.winui ? 12px : 8px;
+        padding-right: Theme.winui ? 12px : 8px;
         spacing: 6px;
         alignment: center;
         if root.has-swatch: Rectangle {
@@ -558,10 +731,18 @@ export component Toggle inherits Rectangle {
         }
         Text {
             text: root.text;
-            font-weight: 700;
+            font-weight: Theme.winui ? 400 : 700;
             color: Theme.fg;
             vertical-alignment: center;
         }
+    }
+    if Theme.winui && root.selected: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        width: 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.ac;
     }
     ta := TouchArea {
         clicked => { root.picked(); }
@@ -660,22 +841,24 @@ export component StyleSwitcher inherits HorizontalLayout {
     }
 }
 
-// GtkPopover: a borderless rounded surface ringed by a faint line and two soft shadows, with a
-// 24 × 12 arrow pointing at what opened it.
+// A surface that opens over the window. Adwaita: GtkPopover, borderless and rounded, ringed by
+// a faint line and two soft shadows, with a 24 × 12 arrow pointing at what opened it. WinUI:
+// a Flyout or MenuFlyout, acrylic with a 1px stroke, 8px corners and a deep shadow, no arrow.
 export component Popover inherits Rectangle {
     // The arrow tip's distance from the popover's left edge.
     in property <length> arrow-x: self.width / 2;
     // Arrow on the bottom edge (the popover opens upward) instead of the top.
     in property <bool> arrow-down: false;
-    // 8px for a popover, 6px for a menu.
+    // The padding around the content. Adwaita: 8px for a popover, 6px for a menu. WinUI: 16px
+    // for a flyout, 4px for a menu.
     in property <length> inset: 8px;
-    private property <length> tip: 12px;
+    private property <length> tip: Theme.winui ? 0 : 12px;
     height: box.preferred-height + self.tip;
 
     // Swallows clicks, so they don't reach the layer that closes the popover.
     TouchArea { }
 
-    Rectangle {
+    if !Theme.winui: Rectangle {
         y: box.y;
         height: box.height;
         border-radius: Theme.r-popover;
@@ -684,7 +867,7 @@ export component Popover inherits Rectangle {
         drop-shadow-blur: 17px;
         drop-shadow-color: #0000000d;
     }
-    Rectangle {
+    if !Theme.winui: Rectangle {
         y: box.y;
         height: box.height;
         border-radius: Theme.r-popover;
@@ -693,7 +876,7 @@ export component Popover inherits Rectangle {
         drop-shadow-blur: 6px;
         drop-shadow-color: #00000017;
     }
-    Rectangle {
+    if !Theme.winui: Rectangle {
         x: -1px;
         y: box.y - 1px;
         width: root.width + 2px;
@@ -702,19 +885,29 @@ export component Popover inherits Rectangle {
         border-width: 1px;
         border-color: #0000000d;
     }
+    if Theme.winui: Rectangle {
+        border-radius: Theme.r-popover;
+        background: Theme.popover-bg;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Theme.dark ? #00000061 : #00000024;
+    }
     box := Rectangle {
         y: root.arrow-down ? 0 : root.tip;
         height: root.height - root.tip;
         preferred-height: content.preferred-height;
         background: Theme.popover-bg;
         border-radius: Theme.r-popover;
+        border-width: Theme.winui ? 1px : 0;
+        border-color: Theme.win.flyout-stroke;
         content := VerticalLayout {
             padding: root.inset;
+            spacing: Theme.winui ? 2px : 0;
             @children
         }
     }
     // The arrow overlaps the surface by 1px, so no seam shows where they meet.
-    Path {
+    if !Theme.winui: Path {
         x: clamp(root.arrow-x - 12px, 18px, root.width - 42px);
         y: root.arrow-down ? root.height - root.tip - 1px : 0;
         width: 24px;
@@ -726,7 +919,8 @@ export component Popover inherits Rectangle {
     }
 }
 
-// A menu item (modelbutton): 32px, the menu radius.
+// A menu item. Adwaita: a modelbutton, 32px, the menu radius, its icon at the end. WinUI:
+// MenuFlyoutItem, 32px, 4px corners, its icon in front.
 export component PopoverItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -736,14 +930,20 @@ export component PopoverItem inherits Rectangle {
     callback clicked;
     height: 32px;
     border-radius: Theme.r-btn;
-    background: !root.enabled ? transparent : ta.pressed ? Theme.a(0.19) : ta.has-hover ? Theme.a(0.1) : transparent;
+    background: !root.enabled ? transparent
+        : ta.pressed ? (Theme.winui ? Theme.win.subtle-fill-tertiary : Theme.a(0.19))
+        : ta.has-hover ? (Theme.winui ? Theme.win.subtle-fill-secondary : Theme.a(0.1)) : transparent;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: Theme.winui ? 11px : 12px;
+        padding-right: Theme.winui ? 11px : 12px;
         spacing: 12px;
+        if Theme.winui && root.icon.width > 0: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+        }
         Text {
             text: root.text;
             color: Theme.fg;
@@ -756,7 +956,7 @@ export component PopoverItem inherits Rectangle {
             y: (parent.height - self.height) / 2;
             tint: root.dot-color;
         }
-        if root.icon.width > 0: Icon {
+        if !Theme.winui && root.icon.width > 0: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
         }
@@ -767,46 +967,49 @@ export component PopoverItem inherits Rectangle {
     }
 }
 
-// A separator between menu sections: across the whole menu, 6px above and below.
+// A separator between menu sections, across the whole menu. Adwaita: 6px above and below.
+// WinUI: MenuFlyoutSeparator, 4px above and below.
 export component PopoverSeparator inherits Rectangle {
     // How far the menu's padding reaches past each side.
-    in property <length> bleed: 6px;
-    height: 13px;
+    in property <length> bleed: Theme.winui ? 4px : 6px;
+    height: Theme.winui ? 9px : 13px;
     Rectangle {
         x: -root.bleed;
-        y: 6px;
+        y: Theme.winui ? 4px : 6px;
         width: root.width + 2 * root.bleed;
         height: 1px;
-        background: Theme.border;
+        background: Theme.winui ? Theme.win.divider : Theme.border;
     }
 }
 
-// AdwStatusPage: a large dim icon, a title and a description. .compact makes them smaller.
+// A page with nothing to show yet: a large dim icon, a title and a description. Adwaita:
+// AdwStatusPage (.compact makes it smaller). WinUI: an empty state, a 48px icon, a Subtitle or
+// Title and secondary text.
 export component StatusPage inherits VerticalLayout {
     in property <image> icon;
     in property <string> title;
     in property <string> description;
     in property <bool> compact: false;
-    in property <length> icon-size: root.compact ? 96px : 128px;
+    in property <length> icon-size: Theme.winui ? 48px : root.compact ? 96px : 128px;
     in property <length> text-width: 360px;
     alignment: center;
     padding-top: root.compact ? 24px : 36px;
     padding-bottom: root.compact ? 24px : 36px;
-    spacing: root.compact ? 24px : 36px;
+    spacing: Theme.winui ? 16px : root.compact ? 24px : 36px;
     if root.icon.width > 0: HorizontalLayout {
         alignment: center;
         Icon {
             source: root.icon;
             size: root.icon-size;
-            colorize: Theme.dim;
+            colorize: Theme.winui ? Theme.faint : Theme.dim;
         }
     }
     VerticalLayout {
-        spacing: 12px;
+        spacing: Theme.winui ? 4px : 12px;
         if root.title != "": Text {
             text: root.title;
-            font-size: root.compact ? Theme.fs-title-2 : Theme.fs-title-1;
-            font-weight: 800;
+            font-size: root.compact || Theme.winui ? Theme.fs-title-2 : Theme.fs-title-1;
+            font-weight: Theme.heavy;
             color: Theme.fg;
             horizontal-alignment: center;
             wrap: word-wrap;
@@ -816,7 +1019,7 @@ export component StatusPage inherits VerticalLayout {
             Text {
                 max-width: root.text-width;
                 text: root.description;
-                color: Theme.fg;
+                color: Theme.winui ? Theme.dim : Theme.fg;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
@@ -824,21 +1027,27 @@ export component StatusPage inherits VerticalLayout {
     }
 }
 
-// GtkProgressBar: how far something got, or a sweep while that isn't known yet.
+// How far something got, or a sweep while that isn't known yet. Adwaita: GtkProgressBar, 8px.
+// WinUI: ProgressBar, a 3px accent bar on a 1px track.
 export component ProgressBar inherits Rectangle {
     // 0 to 1, or below 0 while it isn't known yet.
     in property <float> progress;
     in property <bool> running: true;
-    height: 8px;
-    border-radius: 4px;
-    background: Theme.a(0.15);
+    height: Theme.winui ? 3px : 8px;
+    border-radius: self.height / 2;
+    background: Theme.winui ? transparent : Theme.a(0.15);
     clip: true;
+    if Theme.winui: Rectangle {
+        y: 1px;
+        height: 1px;
+        background: Theme.win.control-strong-stroke;
+    }
     Rectangle {
         x: 0;
         y: 0;
         width: root.width * clamp(root.progress, 0, 1);
         height: root.height;
-        border-radius: 4px;
+        border-radius: root.height / 2;
         background: Theme.ac;
         visible: root.progress >= 0;
         animate width { duration: 250ms; easing: ease-out; }
@@ -848,12 +1057,13 @@ export component ProgressBar inherits Rectangle {
         x: Math.mod(animation-tick() / 1300ms, 1) * (root.width + self.width) - self.width;
         y: 0;
         height: root.height;
-        border-radius: 4px;
+        border-radius: root.height / 2;
         background: Theme.ac;
     }
 }
 
-// AdwAvatar: a round picture, or the initial on a tinted circle until it loads.
+// A round picture, or the initial until it loads. Adwaita: AdwAvatar, on an accent gradient.
+// WinUI: PersonPicture, on a neutral fill.
 export component Avatar inherits Rectangle {
     in property <image> picture;
     in property <bool> has-picture;
@@ -862,14 +1072,15 @@ export component Avatar inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: root.size / 2;
-    background: @linear-gradient(180deg, Theme.ac.mix(#ffffff, 0.75) 0%, Theme.ac 100%);
+    background: Theme.winui ? Theme.win.control-strong-fill
+        : @linear-gradient(180deg, Theme.ac.mix(#ffffff, 0.75) 0%, Theme.ac 100%);
     clip: true;
     accessible-role: none;
     if !root.has-picture: Text {
         text: root.initial;
-        color: #ffffff;
+        color: Theme.winui && Theme.dark ? #000000 : #ffffff;
         font-size: root.size * 0.42;
-        font-weight: 700;
+        font-weight: Theme.bold;
     }
     if root.has-picture: Image {
         width: parent.width;
@@ -879,27 +1090,29 @@ export component Avatar inherits Rectangle {
     }
 }
 
-// A GTK link: accent text, underlined while the pointer is over it.
+// A link. Adwaita: accent text, bold, underlined while the pointer is over it. WinUI:
+// HyperlinkButton, accent text on a subtle fill while hovered.
 export component LinkButton inherits Rectangle {
     in property <string> text;
     in property <length> font-size: Theme.fs;
     callback clicked;
-    height: 24px;
-    preferred-width: label.preferred-width + 8px;
+    height: Theme.winui ? 28px : 24px;
+    preferred-width: label.preferred-width + (Theme.winui ? 16px : 8px);
     horizontal-stretch: 0;
     border-radius: Theme.r-small;
-    background: ta.pressed ? Theme.a(0.1) : transparent;
+    background: Theme.winui ? (ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover ? Theme.win.subtle-fill-secondary : transparent)
+        : ta.pressed ? Theme.a(0.1) : transparent;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
     label := Text {
         text: root.text;
-        color: Theme.acx;
+        color: Theme.winui && ta.pressed ? Theme.acx.transparentize(0.2) : Theme.acx;
         font-size: root.font-size;
-        font-weight: 700;
+        font-weight: Theme.winui ? 400 : 700;
         vertical-alignment: center;
     }
-    if ta.has-hover: Rectangle {
+    if !Theme.winui && ta.has-hover: Rectangle {
         x: 4px;
         y: label.y + label.height / 2 + root.font-size * 0.6;
         width: root.width - 8px;
@@ -912,9 +1125,253 @@ export component LinkButton inherits Rectangle {
     }
 }
 
-// A scrolled window with GTK's overlay scrollbar: it shows while the content scrolls or the
-// pointer is over its strip, 3px wide, then 8px on a trough while hovered. The top bar casts a
-// shade once the content scrolls beneath it.
+// A combo row: a title and subtitle, and the current choice, which opens the list of choices.
+// Adwaita: AdwComboRow, the value at the row's end, the whole row opening a popover. WinUI: a
+// settings card with a ComboBox, whose list opens over it with the current choice on top of the
+// box.
+export component ComboRow inherits ListRow {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> card-icon;
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    // WinUI: the settings card's header icon. Adwaita's rows show none.
+    private property <bool> has-icon: Theme.winui && root.card-icon.width > 0;
+    // The layout's metrics, which the height below adds up as well.
+    private property <length> pad-x: Theme.winui ? 16px : 12px;
+    private property <length> lead-w: root.has-icon ? 42px : 0;
+    private property <length> trail-gap: Theme.winui ? 16px : 12px;
+    private property <length> line-gap: Theme.winui ? 1px : 2px;
+    // As tall as the title and the subtitle are at the width of their column, measured on copies
+    // of them that aren't drawn, as in ActionRow.
+    private property <length> text-w:
+        max(0, root.width - 2 * root.pad-x - root.lead-w - root.trail-gap - trail.preferred-width);
+    min-height: max(Theme.winui ? 68px : 50px, 16px + title-copy.preferred-height
+        + (root.subtitle == "" ? 0 : root.line-gap + subtitle-copy.preferred-height));
+    title-copy := Text {
+        x: 0;
+        y: 0;
+        width: root.text-w;
+        visible: false;
+        text: root.title;
+        wrap: word-wrap;
+    }
+    subtitle-copy := Text {
+        x: 0;
+        y: 0;
+        width: root.text-w;
+        visible: false;
+        text: root.subtitle;
+        font-size: Theme.fs-small;
+        wrap: word-wrap;
+    }
+    activatable: !Theme.winui;
+    hot: ta.has-hover;
+    down: ta.pressed;
+
+    accessible-role: combobox;
+    accessible-label: root.title;
+    accessible-description: root.subtitle;
+    accessible-value: root.options[root.current];
+    accessible-action-default => { root.open(); }
+
+    function open() {
+        if (Theme.winui) {
+            win-menu.show();
+        } else {
+            menu.show();
+        }
+    }
+
+    ta := TouchArea {
+        enabled: !Theme.winui;
+        clicked => { root.open(); }
+        HorizontalLayout {
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            // Every cell is there in both designs, and the gaps are paddings, so that the widths
+            // above add up to the width of the text's column.
+            spacing: 0;
+            HorizontalLayout {
+                padding-left: root.has-icon ? 2px : 0;
+                padding-right: root.has-icon ? 20px : 0;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    visible: root.has-icon;
+                    source: root.card-icon;
+                    size: root.has-icon ? 20px : 0;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: root.line-gap;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.title;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    font-size: Theme.fs-small;
+                    color: Theme.dim;
+                    wrap: word-wrap;
+                }
+            }
+            trail := HorizontalLayout {
+                horizontal-stretch: 0;
+                padding-left: root.trail-gap;
+                if !Theme.winui: HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.options[root.current];
+                        color: Theme.dim;
+                        vertical-alignment: center;
+                    }
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.pan-down;
+                        size: 16px;
+                        colorize: Theme.fg;
+                    }
+                }
+                // ComboBox: a standard control, the choice at its start and a chevron at its end.
+                if Theme.winui: box := Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 32px;
+                    min-width: max(120px, box-lay.preferred-width);
+                    horizontal-stretch: 0;
+                    border-radius: 4px;
+                    background: box-ta.pressed ? Theme.win.control-fill-tertiary : box-ta.has-hover ? Theme.win.control-fill-secondary : Theme.win.control-fill;
+                    border-width: 1px;
+                    border-color: Theme.win.control-stroke;
+                    if !box-ta.pressed: Rectangle {
+                        x: 4px;
+                        y: parent.height - 1px;
+                        width: parent.width - 8px;
+                        height: 1px;
+                        background: Theme.dark ? #ffffff06 : #0000001b;
+                    }
+                    box-lay := HorizontalLayout {
+                        padding-left: 11px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        Text {
+                            text: root.options[root.current];
+                            color: Theme.fg;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.pan-down;
+                            size: 12px;
+                            colorize: Theme.dim;
+                        }
+                    }
+                    box-ta := TouchArea {
+                        clicked => { root.open(); }
+                    }
+                }
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 270px;
+        y: root.height - 8px;
+        width: 262px;
+        Popover {
+            width: parent.width;
+            arrow-x: parent.width - 20px;
+            inset: 6px;
+            for option[i] in root.options: Rectangle {
+                height: 32px;
+                border-radius: Theme.r-btn;
+                background: item-ta.pressed ? Theme.a(0.19) : item-ta.has-hover ? Theme.a(0.1) : transparent;
+                accessible-role: list-item;
+                accessible-label: option;
+                accessible-item-selected: i == root.current;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: option;
+                        color: Theme.fg;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.object-select;
+                        size: 16px;
+                        colorize: Theme.fg;
+                        opacity: i == root.current ? 1 : 0;
+                    }
+                }
+                item-ta := TouchArea {
+                    clicked => {
+                        root.picked(i);
+                        menu.close();
+                    }
+                }
+            }
+        }
+    }
+
+    // The ComboBox's list: a choice every 36px, its end lined up with the box's, placed so the
+    // current choice lies over the box, and kept inside the window.
+    win-menu := PopupWindow {
+        width: 240px;
+        x: root.width - 12px - self.width;
+        y: max((root.height - 34px) / 2 - 4px - root.current * 36px, 8px - root.absolute-position.y);
+        Popover {
+            width: parent.width;
+            inset: 4px;
+            for option[i] in root.options: Rectangle {
+                height: 34px;
+                border-radius: 4px;
+                background: item-wta.pressed ? Theme.win.subtle-fill-tertiary
+                    : item-wta.has-hover || i == root.current ? Theme.win.subtle-fill-secondary : transparent;
+                accessible-role: list-item;
+                accessible-label: option;
+                accessible-item-selected: i == root.current;
+                if i == root.current: Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: 3px;
+                    height: 16px;
+                    border-radius: 1.5px;
+                    background: Theme.ac;
+                }
+                Text {
+                    x: 11px;
+                    width: parent.width - 22px;
+                    text: option;
+                    color: Theme.fg;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                item-wta := TouchArea {
+                    clicked => {
+                        root.picked(i);
+                        win-menu.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A scrolled area. Adwaita: GTK's overlay scrollbar, 3px while the content scrolls, 8px on a
+// trough while hovered; the top bar casts a shade once the content scrolls beneath it. WinUI:
+// the ScrollBar's 2px panning indicator, which expands while hovered to a 6px thumb on an
+// acrylic track with its arrows.
 export component ScrollArea inherits Rectangle {
     in property <length> content-height;
     in property <bool> undershoot: true;
@@ -947,7 +1404,7 @@ export component ScrollArea inherits Rectangle {
     }
 
     private property <color> shade: Theme.headerbar-shade.transparentize(0.5);
-    if root.undershoot && fl.content-y < -1px: Rectangle {
+    if !Theme.winui && root.undershoot && fl.content-y < -1px: Rectangle {
         y: 0;
         height: 5px;
         background: @linear-gradient(180deg, root.shade 0%, root.shade.transparentize(1) 100%);
@@ -958,10 +1415,12 @@ export component ScrollArea inherits Rectangle {
         }
     }
 
+    private property <length> range: max(1px, root.content-height - root.height);
+    private property <bool> overflows: root.content-height > root.height + 1px;
+
     private property <length> track: root.height - 8px;
     private property <length> thumb-h: max(40px, self.track * self.height / max(1px, root.content-height));
-    private property <length> range: max(1px, root.content-height - root.height);
-    if root.content-height > root.height + 1px: bar := Rectangle {
+    if !Theme.winui && root.overflows: bar := Rectangle {
         x: root.width - self.width;
         width: 16px;
         property <bool> wide: bar-ta.has-hover || thumb-ta.has-hover || thumb-ta.pressed;
@@ -1012,19 +1471,85 @@ export component ScrollArea inherits Rectangle {
             }
         }
     }
+
+    // WinUI: the thumb runs between the arrows, 16px from each end.
+    private property <length> win-track: root.height - 36px;
+    private property <length> win-thumb-h: max(32px, self.win-track * self.height / max(1px, root.content-height));
+    if Theme.winui && root.overflows: wbar := Rectangle {
+        x: root.width - self.width;
+        width: 16px;
+        property <bool> wide: wbar-ta.has-hover || wthumb-ta.has-hover || wthumb-ta.pressed;
+        property <bool> shown: self.wide || root.scrolling;
+        wbar-ta := TouchArea { }
+        if wbar.wide: Rectangle {
+            x: wbar.width - 14px;
+            y: 2px;
+            width: 12px;
+            height: root.height - 4px;
+            border-radius: 6px;
+            background: Theme.win.acrylic;
+            border-width: 1px;
+            border-color: Theme.win.flyout-stroke;
+            Path {
+                x: 3px;
+                y: 6px;
+                width: 6px;
+                height: 4px;
+                viewbox-width: 6;
+                viewbox-height: 4;
+                commands: "M 0 4 L 3 0 L 6 4 Z";
+                fill: Theme.win.control-strong-fill;
+            }
+            Path {
+                x: 3px;
+                y: parent.height - 10px;
+                width: 6px;
+                height: 4px;
+                viewbox-width: 6;
+                viewbox-height: 4;
+                commands: "M 0 0 L 3 4 L 6 0 Z";
+                fill: Theme.win.control-strong-fill;
+            }
+        }
+        Rectangle {
+            x: wbar.width - 8px - self.width / 2;
+            y: 18px + (root.win-track - root.win-thumb-h) * clamp(-fl.content-y / root.range, 0, 1);
+            width: wbar.wide ? 6px : 2px;
+            height: root.win-thumb-h;
+            border-radius: self.width / 2;
+            background: Theme.win.control-strong-fill;
+            opacity: wbar.shown ? 1 : 0;
+            animate opacity { duration: 167ms; }
+            animate width { duration: 100ms; }
+            wthumb-ta := TouchArea {
+                private property <length> start-y;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        self.start-y = fl.content-y;
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        fl.content-y = clamp(self.start-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.win-track - root.win-thumb-h), -root.range, 0);
+                    }
+                }
+            }
+        }
+    }
 }
 
-// The centered column of a page (AdwClamp, at most 600px), with the page's margins: 24px above
-// and below, 12px at the sides. Stretching gaps on both sides center it, so its width never
-// depends on its own size.
+// The column of a page. Adwaita: AdwClamp, at most 600px and centered, 24px above and below and
+// 12px at the sides. WinUI: a page's content, at most 1000px, 36px from the sides, its sections
+// 30px apart. Stretching gaps on both sides center it, so its width never depends on its own
+// size.
 export component Clamp inherits HorizontalLayout {
-    in property <length> maximum: 600px;
-    in property <length> margin-top: 24px;
-    in property <length> margin-bottom: 24px;
+    in property <length> maximum: Theme.winui ? 1000px : 600px;
+    in property <length> margin-top: Theme.winui ? 4px : 24px;
+    in property <length> margin-bottom: Theme.winui ? 36px : 24px;
     // Spreads the children over the whole height, for a page that doesn't scroll.
     in property <bool> fill;
-    padding-left: 12px;
-    padding-right: 12px;
+    padding-left: Theme.winui ? 36px : 12px;
+    padding-right: Theme.winui ? 36px : 12px;
     Rectangle {
         horizontal-stretch: 1;
     }
@@ -1035,7 +1560,7 @@ export component Clamp inherits HorizontalLayout {
         alignment: root.fill ? LayoutAlignment.stretch : LayoutAlignment.start;
         padding-top: root.margin-top;
         padding-bottom: root.margin-bottom;
-        spacing: 24px;
+        spacing: Theme.winui ? 30px : 24px;
         @children
     }
     Rectangle {

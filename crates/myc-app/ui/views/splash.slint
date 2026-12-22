@@ -11,7 +11,7 @@ import { Icon, Spinner, ScrollArea, Clamp, ProgressBar, StatusPage, Note as Note
 global Grid {
     out property <length> gap: 14px;
     out property <length> caption: 24px;
-    out property <length> radius: 10px;
+    out property <length> radius: Theme.winui ? 8px : 10px;
 }
 
 component Thumb inherits Rectangle {
@@ -81,7 +81,7 @@ component Thumb inherits Rectangle {
         badge := Text {
             text: T.tx.lib-current;
             font-size: Theme.fs-caption;
-            font-weight: 700;
+            font-weight: Theme.bold;
             color: #ffffff;
         }
     }
@@ -130,7 +130,7 @@ component Thumb inherits Rectangle {
         text: root.tile.caption;
         font-size: Theme.fs-caption;
         color: root.tile.selected ? Theme.fg : Theme.dim;
-        font-weight: root.tile.selected ? 700 : 400;
+        font-weight: root.tile.selected ? Theme.bold : 400;
         horizontal-alignment: center;
         overflow: elide;
     }
@@ -171,7 +171,7 @@ component AddTile inherits Rectangle {
             Text {
                 text: T.tx.lib-add;
                 font-size: Theme.fs-caption;
-                font-weight: 700;
+                font-weight: Theme.bold;
                 color: Theme.fg;
                 horizontal-alignment: center;
                 wrap: word-wrap;
@@ -200,8 +200,9 @@ export component SplashScreensView inherits VerticalLayout {
 
     private property <bool> captioned: root.tab == 0;
     private property <bool> has-tiles: root.counts[root.tab] > 0;
-    // Three previews fill the column, 16:9 like the 800 × 450 splash screen.
-    private property <length> column: min(600px, root.width - 24px);
+    // Three previews fill the column (as wide as the Clamp's: at most 600px in Adwaita, 1000px in
+    // WinUI, inside 12px or 36px at the sides), 16:9 like the 800 × 450 splash screen.
+    private property <length> column: Theme.winui ? min(1000px, root.width - 72px) : min(600px, root.width - 24px);
     private property <length> col-w: (self.column - 2 * Grid.gap) / 3;
     private property <length> col-h: self.col-w * 9 / 16;
     private property <length> row-h: self.col-h + (self.captioned ? Grid.caption : 0);
@@ -314,7 +315,7 @@ export component SplashScreensView inherits VerticalLayout {
         }
         if !root.busy: StatusPage {
             vertical-stretch: 1;
-            icon: Icons.image-x-generic;
+            icon: Icons.image-x-generic-large;
             compact: true;
             description: T.tx.lib-official-empty;
         }

@@ -1,79 +1,100 @@
-// Adwaita design tokens: libadwaita 1.10's named colors (light and dark), opacities, type scale
-// and radii, plus the accent the app computes.
+// The design tokens every widget and view reads: colors, type and shape for the design language
+// in use (Adwaita or WinUI 3) and the theme (light or dark).
+//
+// Each design keeps its own palette in design/: Theme picks the one in use and maps it onto the
+// shared names below (fg, dim, card-bg…), so the views never ask which design is on. Widgets
+// whose structure differs per design read `winui`, and the palette of their own design through
+// `adw` or `win`.
+
+import { Adwaita, AdwPalette } from "design/adwaita.slint";
+import { WinUI, WinPalette } from "design/winui.slint";
+
+// The design languages the window can take. Rust resolves the System choice: WinUI on Windows,
+// Adwaita elsewhere.
+export enum Design { adwaita, winui }
 
 export global Theme {
     in-out property <bool> dark: false;
+    in-out property <Design> design: Design.adwaita;
+    out property <bool> winui: design == Design.winui;
     // Windows draws the border, rounded corners and shadow of our frameless windows; Linux
     // compositors don't, so there the windows draw a 1px edge themselves.
     in-out property <bool> window-border: false;
 
-    // Accent: the fill (accent-bg-color), its soft tint, and the standalone color for text and
-    // icons (accent-color), per theme. Rust computes these from the system accent or Slate.
-    in-out property <color> ac: #3584e4;
-    in-out property <color> acs-light: #dbe8fa;
-    in-out property <color> acs-dark: #23344a;
-    in-out property <color> acx-light: #0461be;
-    in-out property <color> acx-dark: #81b8f5;
+    // Each design's palette for the current theme.
+    out property <AdwPalette> adw: dark ? Adwaita.dark : Adwaita.light;
+    out property <WinPalette> win: dark ? WinUI.dark : WinUI.light;
 
-    out property <color> acs: dark ? acs-dark : acs-light;
-    out property <color> acx: dark ? acx-dark : acx-light;
-    // accent-fg-color: text on the accent fill.
-    out property <color> act: #ffffff;
+    // Accent, which Rust computes from the system accent or Slate. Adwaita: one fill
+    // (accent-bg-color), and per theme a soft tint and a standalone color for text and icons
+    // (accent-color). WinUI: per theme the fill (SystemAccentColorDark1, Light2) and the text
+    // color (Dark2, Light3).
+    in-out property <color> adw-ac: #3584e4;
+    in-out property <color> adw-acs-light: #dbe8fa;
+    in-out property <color> adw-acs-dark: #23344a;
+    in-out property <color> adw-acx-light: #0461be;
+    in-out property <color> adw-acx-dark: #81b8f5;
+    in-out property <color> win-ac-light: #005fb8;
+    in-out property <color> win-ac-dark: #60cdff;
+    in-out property <color> win-acx-light: #003e92;
+    in-out property <color> win-acx-dark: #99ebff;
 
-    // currentColor before its alpha: every hover, pressed and selected tint is this at some
-    // opacity, so they suit any surface.
-    out property <color> ink: dark ? #ffffff : #000006;
-    // color-mix(in srgb, currentColor x, transparent): the foreground is 80% opaque in the light
-    // theme.
+    // The accent fill, a soft tint of it, the accent for text and icons, and text on the fill.
+    out property <color> ac: winui ? (dark ? win-ac-dark : win-ac-light) : adw-ac;
+    out property <color> acs: winui ? ac.with-alpha(dark ? 0.18 : 0.12) : (dark ? adw-acs-dark : adw-acs-light);
+    out property <color> acx: winui ? (dark ? win-acx-dark : win-acx-light) : (dark ? adw-acx-dark : adw-acx-light);
+    out property <color> act: winui ? win.text-on-accent : #ffffff;
+
+    // Hover, pressed and selected tints: the foreground at some opacity, so they suit any
+    // surface. Adwaita mixes currentColor (80% opaque in the light theme); WinUI's subtle fills
+    // are fainter.
+    out property <color> ink: winui ? (dark ? #ffffff : #000000) : adw.ink;
     public pure function a(x: float) -> color {
-        return ink.with-alpha(dark ? x : x * 0.8);
+        return ink.with-alpha(winui ? x * 0.6 : dark ? x : x * 0.8);
     }
 
     // Surfaces
-    out property <color> window-bg: dark ? #222226 : #fafafb;
-    out property <color> view-bg: dark ? #1d1d20 : #ffffff;
-    out property <color> headerbar-bg: dark ? #2e2e32 : #ffffff;
-    out property <color> headerbar-shade: dark ? #0000065c : #0000061f;
-    out property <color> sidebar-bg: dark ? #2e2e32 : #ebebed;
-    out property <color> sidebar-border: dark ? #0000065c : #00000612;
-    // Cards are white at 8% in the dark theme: here solid, as they look on the window and in
-    // dialogs and popovers.
-    out property <color> card-bg: dark ? #343437 : #ffffff;
-    out property <color> card-shade: dark ? #0000065c : #00000612;
-    out property <color> dialog-bg: dark ? #36363a : #fafafb;
-    out property <color> dialog-card-bg: dark ? #46464a : #ffffff;
-    out property <color> popover-bg: dark ? #36363a : #ffffff;
-    out property <color> thumbnail-bg: dark ? #39393d : #ffffff;
-    // What dims the window behind a dialog: the shade color at twice its alpha.
-    out property <color> scrim: dark ? #00000680 : #00000624;
-    // AdwBanner: #7d7d83 at 30% over the window.
-    out property <color> banner-bg: dark ? #3d3d42 : #d5d5d7;
-    // The knob of a switch: white at 80% over the view.
-    out property <color> slider: dark ? #d2d2d2 : #ffffff;
-    // A 1px light line just inside dialogs, which shows on dark surfaces.
-    out property <color> window-outline: #ffffff12;
+    out property <color> window-bg: winui ? win.mica : adw.window-bg;
+    out property <color> view-bg: winui ? win.layer-alt : adw.view-bg;
+    out property <color> headerbar-bg: winui ? win.layer-alt : adw.headerbar-bg;
+    out property <color> headerbar-shade: winui ? win.divider : adw.headerbar-shade;
+    out property <color> sidebar-bg: winui ? win.mica : adw.sidebar-bg;
+    out property <color> sidebar-border: winui ? win.card-stroke : adw.sidebar-border;
+    out property <color> card-bg: winui ? win.card-fill : adw.card-bg;
+    out property <color> card-shade: winui ? win.divider : adw.card-shade;
+    // ContentDialog: its content area is a light layer; its command area is the base color.
+    out property <color> dialog-bg: winui ? (dark ? #2b2b2b : #ffffff) : adw.dialog-bg;
+    out property <color> dialog-card-bg: winui ? win.card-fill : adw.dialog-card-bg;
+    out property <color> popover-bg: winui ? win.acrylic : adw.popover-bg;
+    out property <color> thumbnail-bg: winui ? (dark ? #2d2d2d : #fbfbfb) : adw.thumbnail-bg;
+    out property <color> scrim: winui ? win.smoke : adw.scrim;
+    out property <color> banner-bg: winui ? win.attention-bg : adw.banner-bg;
+    out property <color> slider: adw.slider;
+    // A 1px light line just inside Adwaita dialogs, which shows on dark surfaces.
+    out property <color> window-outline: winui ? win.surface-stroke : #ffffff12;
 
-    // Text: the foreground, dimmed (55%), dimmer (30%), and borders (15%).
-    out property <color> fg: dark ? #ffffff : #000006cc;
-    out property <color> dim: dark ? #ffffff8c : #00000670;
-    out property <color> faint: dark ? #ffffff4d : #0000063d;
-    out property <color> border: dark ? #ffffff26 : #0000061f;
+    // Text: the foreground, dimmed, dimmer, and borders.
+    out property <color> fg: winui ? win.text-primary : adw.fg;
+    out property <color> dim: winui ? win.text-secondary : adw.dim;
+    out property <color> faint: winui ? win.text-tertiary : adw.faint;
+    out property <color> border: winui ? win.control-stroke-secondary : adw.border;
 
-    // Semantic colors: the fills, and the standalone variants for text and icons.
-    out property <color> success-bg: dark ? #26a269 : #2ec27e;
-    out property <color> success: dark ? #78e9ab : #007c3d;
-    out property <color> warning-bg: dark ? #cd9309 : #e5a50a;
-    out property <color> warning: dark ? #ffc252 : #905400;
-    out property <color> error-bg: dark ? #c01c28 : #e01b24;
-    out property <color> error: dark ? #ff938c : #c30000;
-    // A terrible ping: the palette's purple.
-    out property <color> purple: dark ? #dc8add : #9141ac;
+    // Semantic colors: the fills, and the standalone variants for text and icons. WinUI's
+    // system colors serve as both.
+    out property <color> success-bg: winui ? win.success : adw.success-bg;
+    out property <color> success: winui ? win.success : adw.success;
+    out property <color> warning-bg: winui ? win.caution : adw.warning-bg;
+    out property <color> warning: winui ? win.caution : adw.warning;
+    out property <color> error-bg: winui ? win.critical : adw.error-bg;
+    out property <color> error: winui ? win.critical : adw.error;
+    out property <color> purple: winui ? win.purple : adw.purple;
 
-    // Tints behind status icons and tags: the standalone color at 15%, like a tinted button.
-    out property <color> success-tint: success.with-alpha(0.15);
-    out property <color> warning-tint: warning.with-alpha(0.15);
-    out property <color> error-tint: error.with-alpha(0.15);
-    out property <color> neutral-tint: a(0.1);
+    // Tints behind status icons and tags. Adwaita: the standalone color at 15%, like a tinted
+    // button. WinUI: the InfoBar backgrounds.
+    out property <color> success-tint: winui ? win.success-bg : success.with-alpha(0.15);
+    out property <color> warning-tint: winui ? win.caution-bg : warning.with-alpha(0.15);
+    out property <color> error-tint: winui ? win.critical-bg : error.with-alpha(0.15);
+    out property <color> neutral-tint: winui ? win.subtle-fill-secondary : a(0.1);
 
     // Old names the shared status helpers still read.
     out property <color> tx: fg;
@@ -86,25 +107,31 @@ export global Theme {
     out property <color> bd: border;
 
     // Type. The windows' font family: Rust switches it to a copy of Zürich Sans with the
-    // alternative letterforms when the Russian UI has them on.
+    // alternative letterforms when the Russian UI has them on. Both designs keep Zürich Sans.
     in-out property <string> font: "Zürich Sans";
     out property <string> mono: "Consolas";
-    // GNOME's 11pt body text and its scale: "smaller" for subtitles, .caption (82%), .title-4
-    // (118%), .title-2 and .title-3 (136%) and .title-1 (181%).
-    out property <length> fs: 14.67px;
-    out property <length> fs-small: 12.2px;
+    // Adwaita: GNOME's 11pt body text and its scale (smaller, .caption, .title-4, .title-2,
+    // .title-1). WinUI: the Fluent type ramp (Body 14, Caption 12, Body Large 18, Subtitle 20,
+    // Title 28).
+    out property <length> fs: winui ? 14px : 14.67px;
+    out property <length> fs-small: winui ? 12px : 12.2px;
     out property <length> fs-caption: 12px;
-    out property <length> fs-title-4: 17.3px;
-    out property <length> fs-title-2: 19.95px;
-    out property <length> fs-title-1: 26.55px;
+    out property <length> fs-title-4: winui ? 18px : 17.3px;
+    out property <length> fs-title-2: winui ? 20px : 19.95px;
+    out property <length> fs-title-1: winui ? 28px : 26.55px;
+    // Headings: GNOME's bold and .title heavy; WinUI's semibold for both.
+    out property <int> bold: winui ? 600 : 700;
+    out property <int> heavy: winui ? 600 : 800;
 
     // Shape: buttons and menu items, cards and boxed lists, toggles, popovers, dialogs, alert
-    // dialogs.
-    out property <length> r-btn: 9px;
-    out property <length> r-card: 12px;
-    out property <length> r-panel: 12px;
-    out property <length> r-small: 6px;
-    out property <length> r-popover: 15px;
-    out property <length> r-dialog: 15px;
-    out property <length> r-alert: 18px;
+    // dialogs. WinUI: ControlCornerRadius (4) and OverlayCornerRadius (8).
+    out property <length> r-btn: winui ? 4px : 9px;
+    out property <length> r-card: winui ? 8px : 12px;
+    out property <length> r-panel: winui ? 8px : 12px;
+    out property <length> r-small: winui ? 4px : 6px;
+    out property <length> r-popover: winui ? 8px : 15px;
+    out property <length> r-dialog: winui ? 8px : 15px;
+    out property <length> r-alert: winui ? 8px : 18px;
+    // The height of buttons and other controls.
+    out property <length> control-h: winui ? 32px : 34px;
 }

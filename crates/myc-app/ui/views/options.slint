@@ -1,120 +1,12 @@
-// Preferences: an Adwaita preferences page, in the Preferences dialog. Switch rows, the style
-// swatches, a toggle group for the accent and a combo row for the language.
+// Preferences. Adwaita: a preferences page in the Preferences dialog, with the style swatches of
+// the main menu. WinUI: the Settings page, its rows settings cards with header icons, the
+// appearance a combo box, and About at the end.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { Note } from "../structs.slint";
-import { Icon, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ActionRow, SwitchRow, ButtonRow, Toggle, ToggleGroup, StyleSwitcher, Tag, Popover } from "../widgets.slint";
-
-// AdwComboRow: the value at the row's end; the row opens a list of the choices.
-component ComboRow inherits Rectangle {
-    in property <string> title;
-    in property <string> subtitle;
-    in property <[string]> options;
-    in property <int> current;
-    in property <bool> line;
-    callback picked(int);
-    min-height: 50px;
-    background: ta.pressed ? Theme.a(0.08) : ta.has-hover ? Theme.a(0.03) : transparent;
-
-    accessible-role: combobox;
-    accessible-label: root.title;
-    accessible-description: root.subtitle;
-    accessible-value: root.options[root.current];
-    accessible-action-default => { menu.show(); }
-
-    if root.line: Rectangle {
-        y: 0;
-        height: 1px;
-        background: Theme.card-shade;
-    }
-    ta := TouchArea {
-        clicked => { menu.show(); }
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 8px;
-            padding-bottom: 8px;
-            spacing: 12px;
-            VerticalLayout {
-                alignment: center;
-                spacing: 2px;
-                horizontal-stretch: 1;
-                Text {
-                    text: root.title;
-                    color: Theme.fg;
-                    wrap: word-wrap;
-                }
-                if root.subtitle != "": Text {
-                    text: root.subtitle;
-                    font-size: Theme.fs-caption;
-                    color: Theme.dim;
-                    wrap: word-wrap;
-                }
-            }
-            HorizontalLayout {
-                horizontal-stretch: 0;
-                spacing: 8px;
-                Text {
-                    text: root.options[root.current];
-                    color: Theme.dim;
-                    vertical-alignment: center;
-                }
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    source: Icons.pan-down;
-                    size: 16px;
-                    colorize: Theme.fg;
-                }
-            }
-        }
-    }
-
-    menu := PopupWindow {
-        x: root.width - 270px;
-        y: root.height - 8px;
-        width: 262px;
-        Popover {
-            width: parent.width;
-            arrow-x: parent.width - 20px;
-            inset: 6px;
-            for option[i] in root.options: Rectangle {
-                height: 32px;
-                border-radius: Theme.r-btn;
-                background: item-ta.pressed ? Theme.a(0.19) : item-ta.has-hover ? Theme.a(0.1) : transparent;
-                accessible-role: list-item;
-                accessible-label: option;
-                accessible-item-selected: i == root.current;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
-                    Text {
-                        text: option;
-                        color: Theme.fg;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        source: Icons.object-select;
-                        size: 16px;
-                        colorize: Theme.fg;
-                        opacity: i == root.current ? 1 : 0;
-                    }
-                }
-                item-ta := TouchArea {
-                    clicked => {
-                        root.picked(i);
-                        menu.close();
-                    }
-                }
-            }
-        }
-    }
-}
+import { Icon, Dot, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ListRow, ActionRow, SwitchRow, ButtonRow, ComboRow, Toggle, ToggleGroup, StyleSwitcher, Tag } from "../widgets.slint";
 
 export component OptionsView inherits ScrollArea {
     // The cards' color: in a dialog, the dialog's card color.
@@ -123,6 +15,8 @@ export component OptionsView inherits ScrollArea {
     in property <bool> strict-pending;
     in property <string> strict-desc;
     in property <int> theme-mode;
+    in property <int> design-mode;
+    in property <string> design-hint;
     in property <int> accent-mode;
     in property <color> system-accent;
     in property <string> accent-hint;
@@ -137,9 +31,14 @@ export component OptionsView inherits ScrollArea {
     in property <bool> notify;
     in property <string> folder-path;
     in property <Note> folder-note;
+    // WinUI's About card: the version, and a dot while an update needs attention.
+    in property <string> version;
+    in property <bool> update-flag;
+    in property <color> update-flag-color;
     callback toggle-strict();
     callback go-servers();
     callback set-theme(int);
+    callback set-design(int);
     callback set-accent(int);
     callback set-lang(int);
     callback toggle-letterforms();
@@ -148,6 +47,7 @@ export component OptionsView inherits ScrollArea {
     callback toggle-notify();
     callback change-folder();
     callback restore-defaults();
+    callback open-about();
 
     content-height: body.preferred-height;
 
@@ -161,9 +61,11 @@ export component OptionsView inherits ScrollArea {
             fill: root.card;
             title: T.tx.sec-connection;
             // Strict mode, with its tag beside the title.
-            Rectangle {
-                min-height: 50px;
-                background: strict-ta.pressed ? Theme.a(0.08) : strict-ta.has-hover ? Theme.a(0.03) : transparent;
+            ListRow {
+                min-height: Theme.winui ? 68px : 50px;
+                activatable: !Theme.winui;
+                hot: strict-ta.has-hover;
+                down: strict-ta.pressed;
                 accessible-role: switch;
                 accessible-checkable: true;
                 accessible-checked: root.strict;
@@ -171,13 +73,23 @@ export component OptionsView inherits ScrollArea {
                 accessible-description: root.strict-desc;
                 accessible-action-default => { root.toggle-strict(); }
                 strict-ta := TouchArea {
+                    enabled: !Theme.winui;
                     clicked => { root.toggle-strict(); }
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        padding-top: 10px;
-                        padding-bottom: 10px;
-                        spacing: 12px;
+                        padding-left: Theme.winui ? 16px : 12px;
+                        padding-right: Theme.winui ? 16px : 12px;
+                        padding-top: Theme.winui ? 12px : 10px;
+                        padding-bottom: Theme.winui ? 12px : 10px;
+                        spacing: Theme.winui ? 16px : 12px;
+                        if Theme.winui: HorizontalLayout {
+                            padding-left: 2px;
+                            padding-right: 4px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.card-strict;
+                                size: 20px;
+                            }
+                        }
                         VerticalLayout {
                             alignment: center;
                             spacing: 4px;
@@ -197,37 +109,47 @@ export component OptionsView inherits ScrollArea {
                             }
                             Text {
                                 text: root.strict-desc;
-                                font-size: Theme.fs-caption;
+                                font-size: Theme.fs-small;
                                 color: Theme.dim;
                                 wrap: word-wrap;
                             }
                         }
-                        Switch {
-                            y: (parent.height - self.height) / 2;
-                            label: T.tx.strict-t;
-                            checked: root.strict;
-                            toggled => { root.toggle-strict(); }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            if Theme.winui: Text {
+                                text: root.strict ? T.tx.switch-on : T.tx.switch-off;
+                                color: Theme.fg;
+                                vertical-alignment: center;
+                            }
+                            Switch {
+                                y: (parent.height - self.height) / 2;
+                                label: T.tx.strict-t;
+                                checked: root.strict;
+                                toggled => { root.toggle-strict(); }
+                            }
                         }
                     }
                 }
             }
-            if root.strict-pending: Rectangle {
-                background: Theme.acs;
+            // The change takes effect once applied. Adwaita: a tinted strip in the group's
+            // card. WinUI: an informational InfoBar.
+            if root.strict-pending: ListRow {
+                background: Theme.winui ? Theme.win.attention-bg : Theme.acs;
                 HorizontalLayout {
-                    padding-left: 12px;
+                    padding-left: Theme.winui ? 15px : 12px;
                     padding-right: 8px;
                     padding-top: 8px;
                     padding-bottom: 8px;
                     spacing: 12px;
                     Icon {
                         y: (parent.height - self.height) / 2;
-                        source: Icons.dialog-information;
+                        source: Theme.winui ? Icons.info-filled : Icons.dialog-information;
                         size: 16px;
-                        colorize: Theme.acx;
+                        colorize: Theme.winui ? Theme.ac : Theme.acx;
                     }
                     Text {
                         text: T.tx.strict-changed;
-                        font-size: Theme.fs-caption;
+                        font-size: Theme.winui ? Theme.fs : Theme.fs-caption;
                         color: Theme.fg;
                         vertical-alignment: center;
                         wrap: word-wrap;
@@ -235,10 +157,10 @@ export component OptionsView inherits ScrollArea {
                     }
                     Button {
                         y: (parent.height - self.height) / 2;
-                        kind: ButtonKind.suggested;
-                        height: 30px;
-                        pad: 12px;
-                        font-size: Theme.fs-caption;
+                        kind: Theme.winui ? ButtonKind.regular : ButtonKind.suggested;
+                        height: Theme.winui ? 32px : 30px;
+                        pad: Theme.winui ? 11px : 12px;
+                        font-size: Theme.winui ? Theme.fs : Theme.fs-caption;
                         text: T.tx.go-servers;
                         clicked => { root.go-servers(); }
                     }
@@ -249,19 +171,38 @@ export component OptionsView inherits ScrollArea {
         Group {
             fill: root.card;
             title: T.tx.sec-display;
-            ActionRow {
+            // Adwaita: the same swatches as the main menu. WinUI: a combo box, as in Windows'
+            // own settings.
+            if !Theme.winui: ActionRow {
                 title: T.tx.appearance-t;
-                // The same swatches as the main menu: follow the system, light, dark.
                 StyleSwitcher {
                     mode: root.theme-mode;
                     labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
                     picked(i) => { root.set-theme(i); }
                 }
             }
+            if Theme.winui: ComboRow {
+                title: T.tx.appearance-t;
+                card-icon: Icons.card-appearance;
+                options: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+                current: root.theme-mode;
+                picked(i) => { root.set-theme(i); }
+            }
+            // The design names are the same in every language.
+            ComboRow {
+                line: true;
+                title: T.tx.design-t;
+                subtitle: root.design-hint;
+                card-icon: Icons.card-design;
+                options: [T.tx.design-system, "Adwaita", "WinUI"];
+                current: root.design-mode;
+                picked(i) => { root.set-design(i); }
+            }
             ActionRow {
                 line: true;
                 title: T.tx.accent-t;
                 subtitle: root.accent-hint;
+                card-icon: Icons.card-accent;
                 ToggleGroup {
                     Toggle {
                         text: T.tx.accent-system;
@@ -283,6 +224,7 @@ export component OptionsView inherits ScrollArea {
                 line: true;
                 title: T.tx.lang-t;
                 subtitle: root.lang-hint;
+                card-icon: Icons.card-language;
                 options: root.lang-options;
                 current: root.lang-index;
                 picked(i) => { root.set-lang(i); }
@@ -290,6 +232,7 @@ export component OptionsView inherits ScrollArea {
             if root.letterforms-shown: SwitchRow {
                 line: true;
                 title: root.letterforms-t;
+                card-icon: Icons.card-letterforms;
                 checked: root.alt-letterforms;
                 toggled => { root.toggle-letterforms(); }
             }
@@ -301,6 +244,7 @@ export component OptionsView inherits ScrollArea {
             SwitchRow {
                 title: T.tx.start-t;
                 subtitle: T.tx.start-d;
+                card-icon: Icons.card-startup;
                 checked: root.start-login;
                 toggled => { root.toggle-start(); }
             }
@@ -308,6 +252,7 @@ export component OptionsView inherits ScrollArea {
                 line: true;
                 title: T.tx.tray-t;
                 subtitle: T.tx.tray-d;
+                card-icon: Icons.card-tray;
                 checked: root.to-tray;
                 toggled => { root.toggle-tray(); }
             }
@@ -315,6 +260,7 @@ export component OptionsView inherits ScrollArea {
                 line: true;
                 title: T.tx.notify-t;
                 subtitle: T.tx.notify-d;
+                card-icon: Icons.card-notify;
                 checked: root.notify;
                 toggled => { root.toggle-notify(); }
             }
@@ -326,6 +272,7 @@ export component OptionsView inherits ScrollArea {
             ActionRow {
                 icon: Icons.folder-open;
                 icon-color: Theme.dim;
+                card-icon: Icons.card-folder;
                 title: root.folder-path;
                 title-mono: true;
                 subtitle: root.folder-note.text;
@@ -341,7 +288,31 @@ export component OptionsView inherits ScrollArea {
             fill: root.card;
             ButtonRow {
                 text: T.tx.restore;
+                icon: Theme.winui ? Icons.card-reset : @image-url("");
                 clicked => { root.restore-defaults(); }
+            }
+        }
+
+        // WinUI: About opens from the end of Settings, as in Windows' own apps.
+        if Theme.winui: Group {
+            title: T.tx.about;
+            ActionRow {
+                title: T.tx.about-app;
+                subtitle: root.version;
+                card-icon: Icons.card-about;
+                activatable: true;
+                activated => { root.open-about(); }
+                accessible-role: button;
+                accessible-label: T.tx.about-app;
+                accessible-action-default => { root.open-about(); }
+                if root.update-flag: Dot {
+                    tint: root.update-flag-color;
+                }
+                Icon {
+                    source: Icons.go-next;
+                    size: 14px;
+                    colorize: Theme.dim;
+                }
             }
         }
     }

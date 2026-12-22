@@ -15,7 +15,7 @@ use myc_core::i18n::{Lang, Texts};
 use myc_core::matches::{Check, History, Record};
 use myc_core::plan::{self, Firewall, Health, Observed, Status};
 use myc_core::regions::{Catalog, Group};
-use myc_core::settings::{Accent, GAME_SPLASH, Settings, Theme as ThemeMode};
+use myc_core::settings::{Accent, Design as DesignMode, GAME_SPLASH, Settings, Theme as ThemeMode};
 use myc_core::update::{Release, Version};
 use myc_platform::appearance::Appearance;
 use slint::SharedString;
@@ -257,6 +257,46 @@ impl State {
             ThemeMode::System => self.appearance.dark,
             ThemeMode::Light => false,
             ThemeMode::Dark => true,
+        }
+    }
+
+    /// Whether the window takes WinUI's design. System: WinUI on Windows, Adwaita elsewhere.
+    pub fn winui(&self) -> bool {
+        match self.settings.design {
+            DesignMode::System => cfg!(windows),
+            DesignMode::Adwaita => false,
+            DesignMode::Winui => true,
+        }
+    }
+
+    /// The Design language row's choice: 0 System, 1 Adwaita, 2 WinUI.
+    pub fn design_index(&self) -> i32 {
+        match self.settings.design {
+            DesignMode::System => 0,
+            DesignMode::Adwaita => 1,
+            DesignMode::Winui => 2,
+        }
+    }
+
+    /// Under System: the design language that it stands for.
+    pub fn design_hint(&self) -> String {
+        if self.settings.design != DesignMode::System {
+            return String::new();
+        }
+        self.tx().fill("design_hint", &[("name", if self.winui() { "WinUI" } else { "Adwaita" })])
+    }
+
+    /// WinUI's accent fills and text: the system's own shades of its accent on Windows, else
+    /// derived from the accent in use.
+    pub fn win_accent(&self) -> crate::accent::WinTokens {
+        match (self.settings.accent, self.appearance.shades) {
+            (Accent::System, Some(s)) => crate::accent::WinTokens {
+                ac_light: s.dark1,
+                acx_light: s.dark2,
+                ac_dark: s.light2,
+                acx_dark: s.light3,
+            },
+            _ => crate::accent::winui(self.accent_base()),
         }
     }
 

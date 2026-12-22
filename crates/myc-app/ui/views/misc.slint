@@ -1,4 +1,5 @@
-// Misc: the game's launch trailer and the hosts file, as an Adwaita preferences page.
+// Misc: the game's launch trailer and the hosts file, as a preferences page (Adwaita) or settings
+// cards (WinUI).
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
@@ -26,6 +27,7 @@ export component MiscView inherits ScrollArea {
                 title: T.tx.sec-game;
                 SwitchRow {
                     title: T.tx.trailer-t;
+                    card-icon: Icons.card-trailer;
                     subtitle: T.tx.trailer-d;
                     checked: root.trailer-skipped;
                     enabled: root.has-folder;
@@ -44,6 +46,7 @@ export component MiscView inherits ScrollArea {
                 title: T.tx.sec-hosts;
                 ActionRow {
                     title: T.tx.open-hosts-t;
+                    card-icon: Icons.card-hosts;
                     subtitle: T.tx.open-hosts-d;
                     Button {
                         icon: Icons.folder-open;
@@ -54,10 +57,12 @@ export component MiscView inherits ScrollArea {
                 ActionRow {
                     line: true;
                     title: T.tx.reset-t;
+                    card-icon: Icons.card-reset;
                     subtitle: T.tx.reset-d;
                     Button {
                         text: T.tx.reset;
-                        text-color: Theme.error;
+                        // Adwaita marks it in red; WinUI has no red buttons.
+                        text-color: Theme.winui ? Theme.fg : Theme.error;
                         clicked => { root.reset-hosts(); }
                     }
                 }
