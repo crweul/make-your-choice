@@ -1742,13 +1742,13 @@ export component AppWindow inherits Window {
 
     // ── Status popover ─────────────────────────────────
     // Adwaita: a popover over the status button, its arrow pointing down at it. WinUI: a flyout
-    // above the status item.
+    // 4px above the status item.
     if root.popover-open: TouchArea {
         clicked => { root.popover-open = false; }
     }
     if root.popover-open: Popover {
         x: Theme.winui ? root.edge + 8px : 6px;
-        y: Theme.winui ? root.height - root.edge - 104px - self.height : root.height - root.edge - root.banner-h - 62px - self.height;
+        y: Theme.winui ? root.height - root.edge - 64px - self.height : root.height - root.edge - root.banner-h - 62px - self.height;
         width: 352px;
         arrow-x: (root.sidebar-w - 1px) / 2 - 6px;
         arrow-down: true;
