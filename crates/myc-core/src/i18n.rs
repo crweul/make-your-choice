@@ -265,6 +265,7 @@ pub fn fill(template: &str, args: &[(&str, &str)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::regions::Catalog;
     use std::collections::BTreeSet;
 
     fn placeholders(s: &str) -> BTreeSet<String> {
@@ -293,6 +294,19 @@ mod tests {
             for (k, v) in en.keys() {
                 assert_eq!(placeholders(t.get(k)), placeholders(v), "{k} in {}", lang.code());
                 assert!(!t.get(k).trim().is_empty(), "{k} is empty in {}", lang.code());
+            }
+        }
+    }
+
+    /// Zürich Sans joins i and j itself only in text marked as Dutch, and Slint can't mark text.
+    /// The single letters have the same joined glyphs.
+    #[test]
+    fn dutch_and_flemish_write_ij_as_one_letter() {
+        for lang in [Lang::Nl, Lang::Vl] {
+            let texts = Texts::of(lang).keys().map(|(_, text)| text);
+            let regions = Catalog::get().regions.iter().map(|r| r.name.get(lang));
+            for text in texts.chain(regions) {
+                assert!(!text.to_lowercase().contains("ij"), "write ĳ or Ĳ in {}: {text}", lang.code());
             }
         }
     }
