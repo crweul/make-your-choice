@@ -18,7 +18,8 @@ global Cols {
 component RegionItem inherits ListRow {
     in property <RegionRow> region;
     callback toggle();
-    min-height: Theme.winui ? 60px : 54px;
+    private property <bool> queued: root.region.connected && root.region.queue != "";
+    min-height: Theme.winui ? (root.queued ? 77px : 60px) : 54px;
     activatable: true;
     hot: ta.has-hover;
     down: ta.pressed;
@@ -63,9 +64,13 @@ component RegionItem inherits ListRow {
                         color: Theme.dim;
                         vertical-alignment: center;
                     }
-                    if root.region.connected && root.region.queue != "": QueueLine {
+                    if root.queued && !Theme.winui: QueueLine {
                         text: root.region.queue;
                     }
+                }
+                // WinUI's sidebar leaves no room for them next to the code.
+                if root.queued && Theme.winui: QueueLine {
+                    text: root.region.queue;
                 }
             }
             Text {

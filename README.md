@@ -62,7 +62,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 <table>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/servers.png" alt="The Servers view"><br><b>Servers.</b> Pick your regions and see each one's ping and status.</td>
-    <td width="50%"><img src="assets/readme/screenshots/status.png" alt="The status menu in the header"><br><b>Status.</b> Which regions are allowed, and the match you're in.</td>
+    <td width="50%"><img src="assets/readme/screenshots/status.png" alt="The status menu"><br><b>Status.</b> Which regions are allowed, and the match you're in.</td>
   </tr>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/matches.png" alt="The Matches view"><br><b>Matches.</b> Your current match and your match history.</td>
@@ -70,7 +70,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
   </tr>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/misc.png" alt="The Misc view"><br><b>Misc.</b> Skip the launch trailer, and open or reset the hosts file.</td>
-    <td width="50%"><img src="assets/readme/screenshots/options.png" alt="The Options view"><br><b>Options.</b> Enforced mode, theme, accent color, language and startup.</td>
+    <td width="50%"><img src="assets/readme/screenshots/options.png" alt="The Settings view"><br><b>Settings.</b> Enforced mode, theme, design language, accent color, language and startup.</td>
   </tr>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/tray.png" alt="The tray menu"><br><b>Tray menu.</b> Your status and the region you're on, one click away.</td>
