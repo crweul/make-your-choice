@@ -21,7 +21,7 @@ use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-use crate::netinfo::NetInfo;
+use crate::netinfo::{NetInfo, routed_v4};
 
 /// Process creation flag that keeps console tools (schtasks, ipconfig) from flashing a window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -279,6 +279,9 @@ pub fn netinfo() -> NetInfo {
             break;
         }
     }
+    // With several adapters, only the routing knows which one the internet goes through; a VPN's may
+    // not even have a gateway. Without an answer, the first adapter with a gateway has to do.
+    info.primary_v4 = routed_v4().filter(|ip| info.local_v4.contains(ip)).or(info.primary_v4);
     info
 }
 
@@ -341,5 +344,22 @@ unsafe fn sockaddr(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
         Some(IpAddr::V6(Ipv6Addr::from(bytes)))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captures_on_the_address_used_for_the_internet() {
+        let info = netinfo();
+        // Offline there may be neither address.
+        if let Some(ip) = info.primary_v4 {
+            assert!(info.local_v4.contains(&ip));
+        }
+        if let Some(ip) = routed_v4().filter(|ip| info.local_v4.contains(ip)) {
+            assert_eq!(info.primary_v4, Some(ip));
+        }
     }
 }
