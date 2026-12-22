@@ -9,10 +9,10 @@
 // at the bottom of the window.
 //
 // WinUI follows Windows 11's apps: a 48px title bar across the window with its caption buttons,
-// a NavigationView pane on the Mica (the pages, then the connection status and Settings at its
-// foot) and the page on the content layer under its title. Settings is a page, About and
-// confirmations are ContentDialogs, and a downloaded update is an InfoBar at the bottom of the
-// page.
+// a NavigationView pane on the Mica (the pages, then the connection status at its foot) and the
+// page on the content layer under its title. The title bar's More button opens the main menu.
+// Settings is a page, About and confirmations are ContentDialogs, and a downloaded update is an
+// InfoBar at the bottom of the page.
 //
 // Each page exists once and is placed where the design puts it, so switching designs keeps the
 // page, its scroll position and anything typed.
@@ -933,7 +933,7 @@ export component AppWindow inherits Window {
     // width after its text changes, so text-sized buttons are rebuilt (and measured afresh) then.
     in property <int> text-epoch;
     // About is marked while an update is ready (accent) or couldn't be downloaded (red): in
-    // Adwaita's main menu, on WinUI's Settings item and About card.
+    // the main menu (both designs: on its button and on About) and on WinUI's About card.
     private property <bool> update-flag: (root.upd.state == 2 && !root.upd.banner) || root.upd.state == 4 || root.upd.state == 5;
     private property <color> update-flag-color: root.upd.state == 4 ? Theme.error-bg : Theme.ac;
 
@@ -1241,38 +1241,52 @@ export component AppWindow inherits Window {
                 open: root.popover-open;
                 clicked => { root.popover-open = !root.popover-open; }
             }
-            nav-settings := NavItem {
-                text: T.tx.settings;
-                icon: Icons.preferences-system;
-                current: root.page == 2;
-                dot: root.update-flag;
-                dot-color: root.update-flag-color;
-                clicked => { root.navigate(2); }
-            }
         }
 
         // NavigationView's selection pill, 3 × 16px, at the start of the selected item. Moving to
         // another item takes 600ms: its leading end stretches to the new item in the first 200ms
         // (speeding up), and its trailing end follows in the other 400ms (slowing down). It
-        // squeezes to 10px while the selected item is pressed.
-        // The slot of the open page: 0 to 3 the items at the top, 4 Settings at the foot.
-        property <float> slot: root.page == 0 ? 0 : root.page == 4 ? 1 : root.page == 5 ? 2 : root.page == 1 ? 3 : 4;
-        property <float> lead: self.slot;
-        animate lead { duration: 200ms; easing: cubic-bezier(0.9, 0.1, 1, 0.2); }
-        property <float> trail: self.slot;
-        animate trail { delay: 200ms; duration: 400ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+        // squeezes to 10px while the selected item is pressed. Settings, opened from the main
+        // menu, selects no item: the pill goes at once, and comes back at once on the item opened
+        // next.
+        property <bool> on-item: root.page == 0 || root.page == 4 || root.page == 5 || root.page == 1;
+        // The slot of the open item: 0 to 3, top to bottom.
+        property <float> slot: root.page == 0 ? 0 : root.page == 4 ? 1 : root.page == 5 ? 2 : 3;
+        property <int> at: root.page;
+        property <bool> was-on-item;
+        property <bool> glide;
+        property <float> lead;
+        animate lead { duration: self.glide ? 200ms : 0ms; easing: cubic-bezier(0.9, 0.1, 1, 0.2); }
+        property <float> trail;
+        animate trail {
+            delay: self.glide ? 200ms : 0ms;
+            duration: self.glide ? 400ms : 0ms;
+            easing: cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+        init => {
+            self.was-on-item = self.on-item;
+            self.lead = self.slot;
+            self.trail = self.slot;
+        }
+        changed at => {
+            if (self.on-item) {
+                self.glide = self.was-on-item;
+                self.lead = self.slot;
+                self.trail = self.slot;
+            }
+            self.was-on-item = self.on-item;
+        }
         property <length> squeeze: (root.page == 0 && nav-servers.down) || (root.page == 4 && nav-matches.down)
-            || (root.page == 5 && nav-splash.down) || (root.page == 1 && nav-misc.down) || (root.page == 2 && nav-settings.down)
+            || (root.page == 5 && nav-splash.down) || (root.page == 1 && nav-misc.down)
             ? 3px : 0;
         animate squeeze { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
         // An item's top, from its slot; between two slots, in proportion.
         function slot-y(s: float) -> length {
             return s <= 1 ? nav.y + nav-servers.y + (nav-matches.y - nav-servers.y) * s
                 : s <= 2 ? nav.y + nav-matches.y + (nav-splash.y - nav-matches.y) * (s - 1)
-                : s <= 3 ? nav.y + nav-splash.y + (nav-misc.y - nav-splash.y) * (s - 2)
-                : nav.y + nav-misc.y + (nav-settings.y - nav.y - nav-misc.y) * (s - 3);
+                : nav.y + nav-splash.y + (nav-misc.y - nav-splash.y) * (s - 2);
         }
-        Rectangle {
+        if self.on-item: Rectangle {
             x: 4px;
             y: pane.slot-y(min(pane.lead, pane.trail)) + 10px + pane.squeeze;
             width: 3px;
