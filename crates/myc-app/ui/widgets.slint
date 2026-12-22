@@ -1487,44 +1487,48 @@ export component ComboRow inherits ListRow {
         }
     }
 
+    // Both lists sit in a layout. Once a popup is open, Slint sizes it from its content's layout
+    // and passes it only the clicks inside that size: without one, the popup is 0 px tall, every
+    // click on the list closes it instead, and the list is centred on its top edge.
     menu := PopupWindow {
         x: root.width - 270px;
         y: root.height - 8px;
         width: 262px;
-        Popover {
-            width: parent.width;
-            arrow-x: parent.width - 20px;
-            inset: 6px;
-            for option[i] in root.options: Rectangle {
-                height: 32px;
-                border-radius: Theme.r-btn;
-                background: item-ta.pressed ? Theme.a(0.19) : item-ta.has-hover ? Theme.a(0.1) : transparent;
-                accessible-role: list-item;
-                accessible-label: option;
-                accessible-item-selected: i == root.current;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
-                    Text {
-                        text: option;
-                        color: Theme.fg;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
+        VerticalLayout {
+            Popover {
+                arrow-x: self.width - 20px;
+                inset: 6px;
+                for option[i] in root.options: Rectangle {
+                    height: 32px;
+                    border-radius: Theme.r-btn;
+                    background: item-ta.pressed ? Theme.a(0.19) : item-ta.has-hover ? Theme.a(0.1) : transparent;
+                    accessible-role: list-item;
+                    accessible-label: option;
+                    accessible-item-selected: i == root.current;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text {
+                            text: option;
+                            color: Theme.fg;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.object-select;
+                            size: 16px;
+                            colorize: Theme.fg;
+                            opacity: i == root.current ? 1 : 0;
+                        }
                     }
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        source: Icons.object-select;
-                        size: 16px;
-                        colorize: Theme.fg;
-                        opacity: i == root.current ? 1 : 0;
-                    }
-                }
-                item-ta := TouchArea {
-                    clicked => {
-                        root.picked(i);
-                        menu.close();
+                    item-ta := TouchArea {
+                        clicked => {
+                            root.picked(i);
+                            menu.close();
+                        }
                     }
                 }
             }
@@ -1537,37 +1541,38 @@ export component ComboRow inherits ListRow {
         width: 240px;
         x: root.width - 12px - self.width;
         y: max((root.height - 34px) / 2 - 4px - root.current * 36px, 8px - root.absolute-position.y);
-        Popover {
-            width: parent.width;
-            inset: 4px;
-            for option[i] in root.options: Rectangle {
-                height: 34px;
-                border-radius: 4px;
-                background: item-wta.pressed ? Theme.win.subtle-fill-tertiary
-                    : item-wta.has-hover || i == root.current ? Theme.win.subtle-fill-secondary : transparent;
-                accessible-role: list-item;
-                accessible-label: option;
-                accessible-item-selected: i == root.current;
-                if i == root.current: Rectangle {
-                    x: 0;
-                    y: (parent.height - self.height) / 2;
-                    width: 3px;
-                    height: 16px;
-                    border-radius: 1.5px;
-                    background: Theme.ac;
-                }
-                Text {
-                    x: 11px;
-                    width: parent.width - 22px;
-                    text: option;
-                    color: Theme.fg;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                item-wta := TouchArea {
-                    clicked => {
-                        root.picked(i);
-                        win-menu.close();
+        VerticalLayout {
+            Popover {
+                inset: 4px;
+                for option[i] in root.options: Rectangle {
+                    height: 34px;
+                    border-radius: 4px;
+                    background: item-wta.pressed ? Theme.win.subtle-fill-tertiary
+                        : item-wta.has-hover || i == root.current ? Theme.win.subtle-fill-secondary : transparent;
+                    accessible-role: list-item;
+                    accessible-label: option;
+                    accessible-item-selected: i == root.current;
+                    if i == root.current: Rectangle {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        width: 3px;
+                        height: 16px;
+                        border-radius: 1.5px;
+                        background: Theme.ac;
+                    }
+                    Text {
+                        x: 11px;
+                        width: parent.width - 22px;
+                        text: option;
+                        color: Theme.fg;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    item-wta := TouchArea {
+                        clicked => {
+                            root.picked(i);
+                            win-menu.close();
+                        }
                     }
                 }
             }
