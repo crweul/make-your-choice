@@ -5,7 +5,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
-import { Note } from "../structs.slint";
+import { Choice, Note } from "../structs.slint";
 import { Icon, Dot, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ListRow, ActionRow, SwitchRow, ButtonRow, ComboRow, Toggle, ToggleGroup, StyleSwitcher, DesktopPicker, Tag } from "../widgets.slint";
 
 export component OptionsView inherits ScrollArea {
@@ -20,10 +20,10 @@ export component OptionsView inherits ScrollArea {
     in property <int> accent-mode;
     in property <color> system-accent;
     in property <string> accent-hint;
-    in property <[string]> lang-options;
+    in property <[Choice]> lang-options;
     in property <int> lang-index;
     in property <string> lang-hint;
-    // Alternative letterforms: an option of the Russian UI only.
+    // Alternative letterforms: an option of the languages written in Cyrillic only.
     in property <bool> letterforms-shown;
     in property <bool> alt-letterforms;
     in property <bool> start-login;
@@ -52,9 +52,6 @@ export component OptionsView inherits ScrollArea {
     callback open-about();
 
     content-height: body.preferred-height;
-
-    // Shown only in Russian, so it is written here and not in lang/.
-    private property <string> letterforms-t: "Альтернативные формы букв";
 
     body := Clamp {
         width: parent.width;
@@ -202,7 +199,7 @@ export component OptionsView inherits ScrollArea {
                 title: T.tx.design-t;
                 subtitle: root.design-hint;
                 card-icon: Icons.card-design;
-                options: [T.tx.design-system, "Adwaita", "WinUI"];
+                options: [{ text: T.tx.design-system }, { text: "Adwaita" }, { text: "WinUI" }];
                 current: root.design-mode;
                 picked(i) => { root.set-design(i); }
             }
@@ -243,7 +240,7 @@ export component OptionsView inherits ScrollArea {
             }
             if root.letterforms-shown: SwitchRow {
                 line: true;
-                title: root.letterforms-t;
+                title: T.tx.letterforms-t;
                 card-icon: Icons.card-letterforms;
                 checked: root.alt-letterforms;
                 toggled => { root.toggle-letterforms(); }

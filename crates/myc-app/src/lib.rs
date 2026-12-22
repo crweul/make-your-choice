@@ -14,6 +14,7 @@ pub mod cli;
 mod controller;
 pub mod fonts;
 pub mod gamefiles;
+mod languages;
 mod letterforms;
 mod licenses;
 mod logging;

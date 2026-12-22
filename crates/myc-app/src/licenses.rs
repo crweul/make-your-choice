@@ -3,7 +3,8 @@
 pub const COMPONENTS: &[(&str, &str)] = &[
     ("Slint", "GPL-3.0"),
     ("Zürich Sans (based on Inter)", "OFL-1.1"),
-    ("Noto Sans SC", "OFL-1.1"),
+    ("Noto Sans SC, Noto Sans JP", "OFL-1.1"),
+    ("Twemoji flags (recolored)", "CC-BY-4.0"),
     ("Adwaita icons", "LGPL-3.0 / CC-BY-SA-3.0"),
     ("Fluent UI System Icons", "MIT"),
     ("Skia / skia-safe", "BSD-3-Clause / MIT"),

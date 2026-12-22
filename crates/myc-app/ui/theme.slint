@@ -107,7 +107,7 @@ export global Theme {
     out property <color> bd: border;
 
     // Type. The windows' font family: Rust switches it to a copy of Zürich Sans with the
-    // alternative letterforms when the Russian UI has them on. Both designs keep Zürich Sans.
+    // alternative letterforms when a language written in Cyrillic has them on. Both designs keep Zürich Sans.
     in-out property <string> font: "Zürich Sans";
     out property <string> mono: "Consolas";
     // Adwaita: GNOME's 11pt body text and its scale (smaller, .caption, .title-4, .title-2,
@@ -132,6 +132,8 @@ export global Theme {
     out property <length> r-popover: winui ? 8px : 15px;
     out property <length> r-dialog: winui ? 8px : 15px;
     out property <length> r-alert: winui ? 8px : 18px;
+    // The window's height, which lists that open over it have to fit in.
+    out property <length> window-h: 640px;
     // The height of buttons and other controls.
     out property <length> control-h: winui ? 32px : 34px;
 }
