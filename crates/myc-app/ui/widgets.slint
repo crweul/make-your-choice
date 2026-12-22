@@ -1127,8 +1127,9 @@ export component DesktopPicker inherits HorizontalLayout {
 }
 
 // A surface that opens over the window. Adwaita: GtkPopover, borderless and rounded, ringed by
-// a faint line and two soft shadows, with a 24 × 12 arrow pointing at what opened it. WinUI:
-// a Flyout or MenuFlyout, acrylic with a 1px stroke, 8px corners and a deep shadow, no arrow.
+// a faint line and two soft shadows, with a 24 × 12 arrow, its tip slightly rounded, pointing at
+// what opened it. WinUI: a Flyout or MenuFlyout, acrylic with a 1px stroke, 8px corners and a
+// deep shadow, no arrow.
 export component Popover inherits Rectangle {
     // The arrow tip's distance from the popover's left edge.
     in property <length> arrow-x: self.width / 2;
@@ -1205,7 +1206,8 @@ export component Popover inherits Rectangle {
             }
         }
     }
-    // The arrow overlaps the surface by 1px, so no seam shows where they meet.
+    // The arrow overlaps the surface by 1px, so no seam shows where they meet. Its sides would
+    // meet 1.8px past its height; the curve between them ends right at it.
     if !Theme.winui: Path {
         x: clamp(root.arrow-x - 12px, 18px, root.width - 42px);
         y: root.arrow-down ? root.height - root.tip - 1px : 0;
@@ -1213,7 +1215,7 @@ export component Popover inherits Rectangle {
         height: root.tip + 1px;
         viewbox-width: 24;
         viewbox-height: 13;
-        commands: root.arrow-down ? "M 0 0 L 12 13 L 24 0 Z" : "M 0 13 L 12 0 L 24 13 Z";
+        commands: root.arrow-down ? "M 0 0 L 9 11.1 Q 12 14.8 15 11.1 L 24 0 Z" : "M 0 13 L 9 1.9 Q 12 -1.8 15 1.9 L 24 13 Z";
         fill: Theme.popover-bg;
     }
 }
