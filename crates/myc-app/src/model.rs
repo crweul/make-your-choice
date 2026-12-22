@@ -327,7 +327,7 @@ impl State {
         }
     }
 
-    /// Edits on Servers or a Strict mode change that aren't applied yet.
+    /// Edits on Servers or a Enforced mode change that aren't applied yet.
     pub fn dirty(&self) -> bool {
         let status = self.status();
         let Some(applied) = &status.allowed else { return false };

@@ -1,4 +1,4 @@
-//! Strict mode on Windows: outbound UDP block rules in Windows Defender Firewall, scoped to the
+//! Enforced mode on Windows: outbound UDP block rules in Windows Defender Firewall, scoped to the
 //! game's executables, through the firewall's COM interface (no PowerShell, no console window).
 //!
 //! The rule group and names match v2, so v3 cleans up rules v2 left behind.

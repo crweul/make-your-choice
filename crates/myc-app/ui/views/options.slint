@@ -60,7 +60,7 @@ export component OptionsView inherits ScrollArea {
         Group {
             fill: root.card;
             title: T.tx.sec-connection;
-            // Strict mode, with its tag beside the title.
+            // Enforced mode, with its tag beside the title.
             ListRow {
                 min-height: Theme.winui ? 68px : 50px;
                 activatable: !Theme.winui;
@@ -226,8 +226,12 @@ export component OptionsView inherits ScrollArea {
                     }
                 }
             }
+        }
+
+        Group {
+            fill: root.card;
+            title: T.tx.sec-general;
             ComboRow {
-                line: true;
                 title: T.tx.lang-t;
                 subtitle: root.lang-hint;
                 card-icon: Icons.card-language;

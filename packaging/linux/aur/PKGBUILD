@@ -11,7 +11,7 @@ url="https://github.com/crweul/make-your-choice"
 license=('GPL-3.0-or-later')
 depends=('polkit' 'fontconfig' 'freetype2')
 makedepends=('cargo' 'git')
-optdepends=('nftables: Strict mode, which adds firewall rules so the game can’t fall back to a region you didn’t pick')
+optdepends=('nftables: Enforced mode, which adds firewall rules so the game can’t fall back to a region you didn’t pick')
 options=('!lto')
 install=make-your-choice.install
 source=("git+https://github.com/crweul/make-your-choice.git#tag=v$pkgver")

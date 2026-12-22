@@ -1,6 +1,6 @@
 //! Apply, disable, reset and read back: the same steps on every system.
 //!
-//! 1. Strict mode: work out the firewall ranges first. If that fails, nothing has been touched.
+//! 1. Enforced mode: work out the firewall ranges first. If that fails, nothing has been touched.
 //! 2. Write the hosts block.
 //! 3. Replace (or remove) the firewall rules.
 //! 4. Flush the DNS cache.

@@ -41,7 +41,7 @@ pub enum Accent {
 pub struct Settings {
     /// The regions ticked on Servers (applied or not).
     pub selected: Vec<String>,
-    /// Strict mode: firewall rules on top of the hosts file.
+    /// Enforced mode: firewall rules on top of the hosts file.
     pub strict: bool,
     /// How the last Apply & Enable went; `None` after Disable.
     pub last_apply: Option<LastApply>,
@@ -161,8 +161,8 @@ const V2_NAMES: [(&str, &str); 15] = [
     ("Asia Pacific (Sydney)", "ap-southeast-2"),
 ];
 
-/// Settings from v2's `config.yaml`. Only the keys v3 still has are read; Strict mode comes from
-/// v2's Enforced mode (or its older hard-lock flag).
+/// Settings from v2's `config.yaml`. Only the keys v3 still has are read; Enforced mode comes from
+/// v2's Strict mode (or its older hard-lock flag).
 pub fn import_v2(yaml: &str) -> Settings {
     let mut s = Settings::default();
     let mut in_regions = false;
