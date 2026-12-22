@@ -24,11 +24,24 @@ Open an issue that describes the problem, not a finished implementation. If the 
 
 ## Opening a PR
 
-- Work on a branch in your fork, not on your fork's `main`.
+- Work on a branch in your fork, not on your fork's `main`, and name it `{type}/{name}` (see [Branch names](#branch-names)).
 - Run `cargo fmt --all`, `cargo clippy --workspace --all-targets` and `cargo test --workspace` before you push. CI runs the same checks, and any warning fails them.
 - Give the PR a title that says what it does, for example "Fix GLOBAL shown as the connected region".
 - Fill in the PR template.
 - PRs are squash-merged, so your commit history inside the PR doesn't need to be perfect.
+
+## Branch names
+
+Every branch is named `{type}/{name}`. The name says in a few words what the branch does, in lowercase with hyphens.
+
+| Type | Use it for | Example |
+| --- | --- | --- |
+| `feature` | Something new in the app, or a change to how it works | `feature/queue-times` |
+| `fix` | A bug fix | `fix/scroll-view-twitching` |
+| `docs` | Text, such as the README or this guide | `docs/branch-names` |
+| `patch` | Small upkeep that fits none of the other types, such as screenshots, dependencies or cleanup | `patch/update-screenshots` |
+
+If a change fits more than one type, pick the one that matches the PR's title.
 
 ## Security issues
 
