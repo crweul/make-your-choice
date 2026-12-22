@@ -543,6 +543,20 @@ fn main() {
             busy.presets_fetch = PresetFetch::Downloading { done: 12, total: 69 };
             fill(&ui, &busy);
             library(&ui, &window, 0, &out.join(format!("library-official-downloading-{}-{mode}.png", lang.code())));
+            // The update banner: its title wraps, its buttons follow their text.
+            let mut ready = sample_state(Some(lang), dark);
+            ready.update = Some(Release {
+                version: Version::new(3, 2, 0),
+                tag: "v3.2".into(),
+                page_url: String::new(),
+                prerelease: false,
+                assets: Vec::new(),
+            });
+            ready.update_phase = UpdatePhase::Ready;
+            ready.staged = Some(Staged::preview(Version::new(3, 2, 0)));
+            fill(&ui, &ready);
+            ui.set_view(0);
+            snapshot(&window, &out.join(format!("update-ready-{}-{mode}.png", lang.code())));
             // The longest header pill: disabled and not in a match.
             let mut off = sample_state(Some(lang), dark);
             off.observed = Some(Observed { hosts: None, firewall: Firewall::Absent });

@@ -199,8 +199,8 @@ component SwitcherButton inherits Rectangle {
     }
 }
 
-// AdwBanner, under the header bar once a new version is downloaded: a bold centered title and a
-// suggested button, on gray.
+// AdwBanner, at the bottom of the window once a new version is downloaded: a bold centered title,
+// Close and the suggested Restart now, on gray.
 component UpdateBanner inherits Rectangle {
     in property <bool> restarting;
     callback restart();
@@ -212,7 +212,7 @@ component UpdateBanner inherits Rectangle {
 
     HorizontalLayout {
         padding: 6px;
-        padding-left: 46px;
+        padding-left: 12px;
         spacing: 6px;
         HorizontalLayout {
             horizontal-stretch: 1;
@@ -230,21 +230,18 @@ component UpdateBanner inherits Rectangle {
                 wrap: word-wrap;
             }
         }
+        // Close, then the suggested action at the end, in GNOME's order.
+        if !root.restarting: Button {
+            y: (parent.height - self.height) / 2;
+            text: T.tx.close;
+            clicked => { root.close(); }
+        }
         if !root.restarting: Button {
             y: (parent.height - self.height) / 2;
             kind: ButtonKind.suggested;
             text: T.tx.restart-now;
             clicked => { root.restart(); }
         }
-        if !root.restarting: Button {
-            y: (parent.height - self.height) / 2;
-            kind: ButtonKind.flat;
-            circular: true;
-            icon: Icons.window-close;
-            label: T.tx.close;
-            clicked => { root.close(); }
-        }
-        if root.restarting: Rectangle { width: 34px; }
     }
 }
 
@@ -565,7 +562,7 @@ export component AppWindow inherits Window {
                         accessible-label: T.tx.main-nav;
                         SidebarRow {
                             text: T.tx.servers;
-                            icon: Icons.network-workgroup;
+                            icon: Icons.server-rack;
                             current: root.page == 0;
                             clicked => { root.navigate(0); }
                         }

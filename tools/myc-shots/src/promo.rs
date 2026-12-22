@@ -201,7 +201,7 @@ slint::slint! {
                         HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            Chip { icon: @image-url("../../assets/icons/network-workgroup-symbolic.svg"); text: "Region selection"; }
+                            Chip { icon: @image-url("../../assets/icons/server-rack-symbolic.svg"); text: "Region selection"; }
                             Chip { icon: @image-url("../../assets/icons/preferences-system-time-symbolic.svg"); text: "Queue times"; }
                         }
                         HorizontalLayout {
