@@ -6,11 +6,11 @@ pub mod nft;
 use std::ffi::CStr;
 use std::fs;
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::netinfo::NetInfo;
+use crate::netinfo::{NetInfo, routed_v4};
 
 /// Runtime state the helper leaves for the app (cleared on reboot, like the nftables rules).
 pub const STATE_DIR: &str = "/run/make-your-choice";
@@ -55,16 +55,7 @@ pub fn flush_dns() {
 }
 
 pub fn netinfo() -> NetInfo {
-    let mut info = NetInfo { local_v4: local_addresses(), ..NetInfo::default() };
-    // The address the kernel would use for the internet. Connecting a UDP socket sends nothing.
-    info.primary_v4 = UdpSocket::bind("0.0.0.0:0")
-        .and_then(|s| s.connect("1.1.1.1:53").map(|_| s))
-        .and_then(|s| s.local_addr())
-        .ok()
-        .and_then(|a| match a.ip() {
-            IpAddr::V4(v4) if !v4.is_unspecified() => Some(v4),
-            _ => None,
-        });
+    let mut info = NetInfo { local_v4: local_addresses(), primary_v4: routed_v4(), ..NetInfo::default() };
     let stub = parse_nameservers(&fs::read_to_string("/etc/resolv.conf").unwrap_or_default());
     // systemd-resolved's stub (127.0.0.53) reads /etc/hosts; ask the real upstream servers instead.
     let upstream = parse_nameservers(&fs::read_to_string("/run/systemd/resolve/resolv.conf").unwrap_or_default());
