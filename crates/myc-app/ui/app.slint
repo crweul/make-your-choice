@@ -260,9 +260,9 @@ component CaptionButton inherits Rectangle {
     }
 }
 
-// A NavigationViewItem: 36px, 4px corners, a subtle fill while hovered or selected, and an
-// accent pill at the start of the selected one. A dot on the icon (an InfoBadge) asks for
-// attention.
+// A NavigationViewItem: 36px, 4px corners, a subtle fill while hovered or selected (at once, as
+// WinUI's items change). The pane draws the accent pill at the start of the selected one. A dot
+// on the icon (an InfoBadge) asks for attention.
 component NavItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -279,15 +279,8 @@ component NavItem inherits Rectangle {
     accessible-label: text;
     accessible-item-selected: current;
     accessible-action-default => { root.clicked(); }
-    if root.current: Rectangle {
-        x: 0;
-        y: (parent.height - self.height) / 2;
-        width: 3px;
-        height: ta.pressed ? 10px : 16px;
-        border-radius: 1.5px;
-        background: Theme.ac;
-        animate height { duration: 167ms; }
-    }
+    // Pressed: the pane's selection pill squeezes while the selected item is.
+    out property <bool> down: ta.pressed;
     Icon {
         x: 12px;
         y: (parent.height - self.height) / 2;
@@ -389,13 +382,19 @@ component SelectorItem inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    if root.selected: Rectangle {
+    // When the item is picked, the pill grows in place from a quarter of its width and fades in,
+    // 167ms (fast out, slow in). It goes at once, and shows at once in a new item. Hover and
+    // press change at once.
+    Rectangle {
+        property <float> grown: root.selected ? 1 : 0;
+        animate grown { duration: root.selected ? 167ms : 0ms; easing: cubic-bezier(0, 0, 0, 1); }
         x: (parent.width - self.width) / 2;
         y: parent.height - 3px;
-        width: 16px;
+        width: 16px * (0.25 + 0.75 * self.grown);
         height: 3px;
         border-radius: 1.5px;
         background: Theme.ac;
+        opacity: self.grown;
     }
     ta := TouchArea {
         clicked => { root.clicked(); }
@@ -415,6 +414,8 @@ component UpdateBanner inherits Rectangle {
     // Its height: one row of buttons, more while the message wraps.
     out property <length> want-h: max(Theme.winui ? 64px : 46px, lay.preferred-height);
     background: Theme.banner-bg;
+    // While it slides in or out, only its top shows.
+    clip: true;
     accessible-role: text;
     accessible-label: msg.text;
 
@@ -424,6 +425,8 @@ component UpdateBanner inherits Rectangle {
         background: Theme.win.card-stroke;
     }
     lay := HorizontalLayout {
+        y: 0;
+        height: root.want-h;
         padding: Theme.winui ? 16px : 6px;
         padding-left: Theme.winui ? 16px : 12px;
         padding-right: Theme.winui ? 16px : 6px;
@@ -481,6 +484,29 @@ component UpdateBanner inherits Rectangle {
     }
 }
 
+// How a dialog comes and goes, while `open` changes; the dialog stays while `shown`, scaled by
+// `scale` and faded by `fade`, with the dimming under it. Adwaita: AdwDialog's floating sheet, a
+// spring (damping ratio 0.62, stiffness 500, mass 1: Slint's spring with a 281ms period and 0.38
+// bounce) that scales it from 80% with a slight overshoot and fades it in. Closing, it's clamped:
+// the dialog goes once the spring first reaches its end, after about 126ms. (The spring's next
+// swing back peaks at 0.7%, under the 1% at which it goes.) WinUI: ContentDialog, scaled from
+// 105% in 250ms and back out in 167ms (fast out, slow in), faded in and out in 83ms (linear).
+component DialogMotion {
+    in property <bool> open;
+    private property <float> adw: root.open ? 1 : 0;
+    animate adw { duration: 281ms; easing: spring(0.38); }
+    private property <float> grow: root.open ? 1 : 0;
+    animate grow { duration: root.open ? 250ms : 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+    private property <float> appear: root.open ? 1 : 0;
+    animate appear { duration: 83ms; easing: linear; }
+    // Reads `grow` too: Slint starts an animation from a binding's last computed value, so it is
+    // computed all the way back, also while the dialog is gone.
+    out property <bool> shown: root.grow >= 0 && (Theme.winui ? root.appear > 0 : root.adw > 0.01);
+    // For `transform-scale`: 1 is the dialog's own size.
+    out property <float> scale: Theme.winui ? 1.05 - 0.05 * root.grow : 0.8 + 0.2 * root.adw;
+    out property <float> fade: Theme.winui ? root.appear : clamp(root.adw, 0, 1);
+}
+
 // The surface of a dialog. Adwaita: AdwDialog's floating sheet, three soft shadows and a 1px
 // light line just inside, which shows on the dark theme. WinUI: a ContentDialog, 8px corners,
 // a 1px surface stroke and a deep shadow.
@@ -525,7 +551,10 @@ component AlertDialog inherits Rectangle {
     in property <string> confirm;
     callback cancel();
     callback confirmed();
-    background: Theme.scrim;
+    // From its DialogMotion.
+    in property <float> scale: 1;
+    in property <float> fade: 1;
+    background: Theme.scrim.transparentize(1 - root.fade);
     TouchArea {
         clicked => { root.cancel(); }
     }
@@ -535,11 +564,15 @@ component AlertDialog inherits Rectangle {
         width: root.sheet-w;
         height: root.sheet-h;
         radius: Theme.r-alert;
+        transform-scale: root.scale;
+        opacity: root.fade;
     }
     DialogSheet {
         width: root.sheet-w;
         height: root.sheet-h;
         radius: Theme.r-alert;
+        transform-scale: root.scale;
+        opacity: root.fade;
         clip: true;
         accessible-role: groupbox;
         accessible-label: root.heading;
@@ -754,6 +787,50 @@ export component AppWindow inherits Window {
         if (!root.winui && root.page == 2) {
             root.page = 0;
         }
+        // No transition: the preferences stay as they are.
+        page-swap.running = false;
+        root.content-page = root.page;
+        root.leaving = false;
+        root.leave-p = 0;
+        root.enter-p = 1;
+    }
+
+    // The page whose content shows, which follows `page`. Adwaita: at once, as AdwViewStack
+    // switches without a transition. WinUI: a Frame's default (Entrance) transition. The old page
+    // fades out in 150ms (speeding up); then the new one is there at once and rises 140px into
+    // place in 300ms (fast at first, slowing down). The values are set, not bound, so that each
+    // animation starts from where the last one left off.
+    private property <int> content-page: 0;
+    private property <bool> leaving;
+    private property <bool> entering;
+    private property <float> leave-p: 0;
+    animate leave-p { duration: root.leaving ? 150ms : 0ms; easing: cubic-bezier(0.7, 0, 1, 0.5); }
+    private property <float> enter-p: 1;
+    animate enter-p { duration: root.entering ? 300ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    private property <length> page-shift: Theme.winui ? 140px * (1 - root.enter-p) : 0;
+    private property <float> page-fade: Theme.winui ? 1 - root.leave-p : 1;
+    changed page => {
+        if (Theme.winui && root.content-page != root.page) {
+            root.leaving = true;
+            root.leave-p = 1;
+            page-swap.running = true;
+        } else {
+            root.content-page = root.page;
+        }
+    }
+    page-swap := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.content-page = root.page;
+            root.leaving = false;
+            root.leave-p = 0;
+            root.entering = false;
+            root.enter-p = 0;
+            root.entering = true;
+            root.enter-p = 1;
+        }
     }
     private property <[string]> titles: [T.tx.servers, T.tx.misc, Theme.winui ? T.tx.settings : T.tx.preferences, T.tx.about, T.tx.matches, T.tx.lib-title];
     // Bumped when the language or the letterforms change. The Skia renderer can keep a text's old
@@ -770,8 +847,11 @@ export component AppWindow inherits Window {
     private property <length> edge: Theme.window-border ? 1px : 0px;
     private property <length> sidebar-w: Theme.winui ? 260px : 236px;
     private property <length> title-h: 48px;
-    private property <length> header-h: Theme.winui ? (root.page == 5 ? 116px : 76px) : 47px;
+    private property <length> header-h: Theme.winui ? (root.content-page == 5 ? 116px : 76px) : 47px;
+    // Motion: Adwaita's banner slides in and out (a GtkRevealer, 250ms, ease-out-cubic); WinUI's
+    // InfoBar shows and hides at once.
     private property <length> banner-h: root.upd.banner ? banner.want-h : 0;
+    animate banner-h { duration: Theme.winui ? 0ms : 250ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
     // WinUI's content layer, and the open page: in WinUI inside the layer's 1px stroke.
     private property <length> layer-x: root.edge + root.sidebar-w;
     private property <length> page-x: root.layer-x + (Theme.winui ? 1px : 0);
@@ -1006,58 +1086,90 @@ export component AppWindow inherits Window {
         }
     }
 
-    if Theme.winui: VerticalLayout {
+    if Theme.winui: pane := Rectangle {
         x: root.edge;
         y: root.edge + root.title-h;
         width: root.sidebar-w;
         height: root.height - 2 * root.edge - root.title-h;
-        padding: 4px;
-        spacing: 4px;
         VerticalLayout {
+            padding: 4px;
             spacing: 4px;
-            accessible-role: list;
-            accessible-label: T.tx.main-nav;
-            NavItem {
-                text: T.tx.servers;
-                icon: Icons.server-rack;
-                current: root.page == 0;
-                clicked => { root.navigate(0); }
-            }
-            NavItem {
-                text: T.tx.matches;
-                icon: Icons.document-open-recent;
-                current: root.page == 4;
-                clicked => { root.navigate(4); }
-            }
-            NavItem {
-                text: T.tx.lib-title;
-                icon: Icons.image-x-generic;
-                current: root.page == 5;
-                clicked => {
-                    root.library-tab = root.splash-tab;
-                    root.navigate(5);
+            nav := VerticalLayout {
+                spacing: 4px;
+                accessible-role: list;
+                accessible-label: T.tx.main-nav;
+                nav-servers := NavItem {
+                    text: T.tx.servers;
+                    icon: Icons.server-rack;
+                    current: root.page == 0;
+                    clicked => { root.navigate(0); }
+                }
+                nav-matches := NavItem {
+                    text: T.tx.matches;
+                    icon: Icons.document-open-recent;
+                    current: root.page == 4;
+                    clicked => { root.navigate(4); }
+                }
+                nav-splash := NavItem {
+                    text: T.tx.lib-title;
+                    icon: Icons.image-x-generic;
+                    current: root.page == 5;
+                    clicked => {
+                        root.library-tab = root.splash-tab;
+                        root.navigate(5);
+                    }
+                }
+                nav-misc := NavItem {
+                    text: T.tx.misc;
+                    icon: Icons.view-grid;
+                    current: root.page == 1;
+                    clicked => { root.navigate(1); }
                 }
             }
-            NavItem {
-                text: T.tx.misc;
-                icon: Icons.view-grid;
-                current: root.page == 1;
-                clicked => { root.navigate(1); }
+            Rectangle { vertical-stretch: 1; }
+            StatusNavItem {
+                status: root.status;
+                open: root.popover-open;
+                clicked => { root.popover-open = !root.popover-open; }
+            }
+            nav-settings := NavItem {
+                text: T.tx.settings;
+                icon: Icons.preferences-system;
+                current: root.page == 2;
+                dot: root.update-flag;
+                dot-color: root.update-flag-color;
+                clicked => { root.navigate(2); }
             }
         }
-        Rectangle { vertical-stretch: 1; }
-        StatusNavItem {
-            status: root.status;
-            open: root.popover-open;
-            clicked => { root.popover-open = !root.popover-open; }
+
+        // NavigationView's selection pill, 3 × 16px, at the start of the selected item. Moving to
+        // another item takes 600ms: its leading end stretches to the new item in the first 200ms
+        // (speeding up), and its trailing end follows in the other 400ms (slowing down). It
+        // squeezes to 10px while the selected item is pressed.
+        // The slot of the open page: 0 to 3 the items at the top, 4 Settings at the foot.
+        property <float> slot: root.page == 0 ? 0 : root.page == 4 ? 1 : root.page == 5 ? 2 : root.page == 1 ? 3 : 4;
+        property <float> lead: self.slot;
+        animate lead { duration: 200ms; easing: cubic-bezier(0.9, 0.1, 1, 0.2); }
+        property <float> trail: self.slot;
+        animate trail { delay: 200ms; duration: 400ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+        property <length> squeeze: (root.page == 0 && nav-servers.down) || (root.page == 4 && nav-matches.down)
+            || (root.page == 5 && nav-splash.down) || (root.page == 1 && nav-misc.down) || (root.page == 2 && nav-settings.down)
+            ? 3px : 0;
+        animate squeeze { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+        // An item's top, from its slot; between two slots, in proportion.
+        function slot-y(s: float) -> length {
+            return s <= 1 ? nav.y + nav-servers.y + (nav-matches.y - nav-servers.y) * s
+                : s <= 2 ? nav.y + nav-matches.y + (nav-splash.y - nav-matches.y) * (s - 1)
+                : s <= 3 ? nav.y + nav-splash.y + (nav-misc.y - nav-splash.y) * (s - 2)
+                : nav.y + nav-misc.y + (nav-settings.y - nav.y - nav-misc.y) * (s - 3);
         }
-        NavItem {
-            text: T.tx.settings;
-            icon: Icons.preferences-system;
-            current: root.page == 2;
-            dot: root.update-flag;
-            dot-color: root.update-flag-color;
-            clicked => { root.navigate(2); }
+        Rectangle {
+            x: 4px;
+            y: pane.slot-y(min(pane.lead, pane.trail)) + 10px + pane.squeeze;
+            width: 3px;
+            height: pane.slot-y(max(pane.lead, pane.trail)) + 26px - pane.squeeze - self.y;
+            border-radius: 1.5px;
+            background: Theme.ac;
         }
     }
 
@@ -1082,46 +1194,52 @@ export component AppWindow inherits Window {
         // The page's title (Title), and on Splash art the SelectorBar under it.
         Text {
             x: 36px;
-            y: 28px;
+            y: 28px + root.page-shift;
             width: parent.width - 72px;
-            text: root.titles[root.page];
+            text: root.titles[root.content-page];
+            opacity: root.page-fade;
             font-size: Theme.fs-title-1;
             font-weight: Theme.bold;
             color: Theme.fg;
             overflow: elide;
             accessible-role: none;
         }
-        if root.page == 5: HorizontalLayout {
+        if root.content-page == 5: Rectangle {
             x: 24px;
-            y: 72px;
+            y: 72px + root.page-shift;
             height: 40px;
-            width: self.preferred-width;
-            accessible-role: tab-list;
-            for epoch in [root.text-epoch]: HorizontalLayout {
-                spacing: 4px;
-                SelectorItem {
-                    text: T.tx.lib-official;
-                    icon: Icons.image-x-generic;
-                    selected: root.library-tab == 0;
-                    clicked => { root.library-tab = 0; }
-                }
-                SelectorItem {
-                    text: T.tx.lib-custom;
-                    icon: Icons.avatar-default;
-                    selected: root.library-tab == 1;
-                    clicked => { root.library-tab = 1; }
+            width: selector.preferred-width;
+            opacity: root.page-fade;
+            selector := HorizontalLayout {
+                accessible-role: tab-list;
+                for epoch in [root.text-epoch]: HorizontalLayout {
+                    spacing: 4px;
+                    SelectorItem {
+                        text: T.tx.lib-official;
+                        icon: Icons.image-x-generic;
+                        selected: root.library-tab == 0;
+                        clicked => { root.library-tab = 0; }
+                    }
+                    SelectorItem {
+                        text: T.tx.lib-custom;
+                        icon: Icons.avatar-default;
+                        selected: root.library-tab == 1;
+                        clicked => { root.library-tab = 1; }
+                    }
                 }
             }
         }
     }
 
     // ── The open page ──────────────────────────────────
+    // WinUI: it moves and fades with the page transition.
     Rectangle {
         x: root.page-x;
-        y: root.page-y;
+        y: root.page-y + root.page-shift;
         width: root.page-w;
         height: root.page-h;
-        if root.page == 0: ServersView {
+        opacity: root.page-fade;
+        if root.content-page == 0: ServersView {
             width: parent.width;
             height: parent.height;
             groups: root.groups;
@@ -1135,7 +1253,7 @@ export component AppWindow inherits Window {
             disable => { root.disable(); }
             undo => { root.undo(); }
         }
-        if root.page == 1: MiscView {
+        if root.content-page == 1: MiscView {
             width: parent.width;
             height: parent.height;
             trailer-skipped: root.trailer-skipped;
@@ -1146,7 +1264,7 @@ export component AppWindow inherits Window {
             open-hosts-folder => { root.open-hosts-folder(); }
             reset-hosts => { root.reset-dialog-open = true; }
         }
-        if root.page == 5: SplashScreensView {
+        if root.content-page == 5: SplashScreensView {
             width: parent.width;
             height: parent.height;
             tiles: root.splash-tiles;
@@ -1160,7 +1278,7 @@ export component AppWindow inherits Window {
             remove(id) => { root.remove-splash(id); }
             add => { root.add-splash(); }
         }
-        if root.page == 4: MatchesView {
+        if root.content-page == 4: MatchesView {
             width: parent.width;
             height: parent.height;
             current: root.match-now;
@@ -1172,7 +1290,7 @@ export component AppWindow inherits Window {
 
     // A new version is downloaded: across the window's foot (Adwaita) or the page's (WinUI).
     banner := UpdateBanner {
-        visible: root.upd.banner;
+        visible: root.banner-h > 0;
         x: Theme.winui ? root.page-x : root.edge;
         y: root.height - root.edge - root.banner-h;
         width: Theme.winui ? root.page-w : root.width - 2 * root.edge;
@@ -1236,8 +1354,9 @@ export component AppWindow inherits Window {
 
     // ── Preferences ────────────────────────────────────
     // Adwaita: AdwPreferencesDialog, opened from the main menu, over the page that was open.
-    if root.view == 2 && !Theme.winui: Rectangle {
-        background: Theme.scrim;
+    prefs-motion := DialogMotion { open: root.view == 2 && !Theme.winui; }
+    if (root.view == 2 || prefs-motion.shown) && !Theme.winui: Rectangle {
+        background: Theme.scrim.transparentize(1 - prefs-motion.fade);
         TouchArea {
             clicked => { root.navigate(root.page); }
         }
@@ -1246,12 +1365,16 @@ export component AppWindow inherits Window {
             y: root.prefs-y;
             width: root.prefs-w;
             height: root.prefs-h;
+            transform-scale: prefs-motion.scale;
+            opacity: prefs-motion.fade;
         }
         DialogSheet {
             x: root.prefs-x;
             y: root.prefs-y;
             width: root.prefs-w;
             height: root.prefs-h;
+            transform-scale: prefs-motion.scale;
+            opacity: prefs-motion.fade;
             accessible-role: groupbox;
             accessible-label: T.tx.preferences;
             // Swallows clicks, so they don't close the dialog.
@@ -1265,15 +1388,19 @@ export component AppWindow inherits Window {
     }
     // The preferences themselves: in Adwaita's dialog under its header bar, clipped to its round
     // corners, or as WinUI's Settings page. The same instance stays while the design changes, so
-    // the Design language row stays in view.
-    if Theme.winui ? root.page == 2 : root.view == 2: Rectangle {
+    // the Design language row stays in view. In Adwaita it moves with the dialog, scaled around
+    // the dialog's middle.
+    if Theme.winui ? root.content-page == 2 : root.view == 2 || prefs-motion.shown: Rectangle {
         x: Theme.winui ? root.page-x : root.prefs-x + 1px;
-        y: Theme.winui ? root.page-y : root.prefs-y + 47px;
+        y: Theme.winui ? root.page-y + root.page-shift : root.prefs-y + 47px;
         width: Theme.winui ? root.page-w : root.prefs-w - 2px;
         height: Theme.winui ? root.page-h : root.prefs-h - 47px - 1px;
         border-bottom-left-radius: Theme.winui ? 0 : Theme.r-dialog - 1px;
         border-bottom-right-radius: Theme.winui ? 0 : Theme.r-dialog - 1px;
         clip: true;
+        transform-scale: Theme.winui ? 1 : prefs-motion.scale;
+        transform-origin: { x: root.prefs-x + root.prefs-w / 2 - self.x, y: root.prefs-y + root.prefs-h / 2 - self.y };
+        opacity: Theme.winui ? root.page-fade : prefs-motion.fade;
         OptionsView {
             width: parent.width;
             height: parent.height;
@@ -1346,8 +1473,9 @@ export component AppWindow inherits Window {
     }
 
     // ── About ──────────────────────────────────────────
-    if root.view == 3: Rectangle {
-        background: Theme.scrim;
+    about-motion := DialogMotion { open: root.view == 3; }
+    if root.view == 3 || about-motion.shown: Rectangle {
+        background: Theme.scrim.transparentize(1 - about-motion.fade);
         TouchArea {
             clicked => {
                 root.about-page = 0;
@@ -1357,8 +1485,12 @@ export component AppWindow inherits Window {
         DialogShadow {
             width: about.width;
             height: about.height;
+            transform-scale: about-motion.scale;
+            opacity: about-motion.fade;
         }
         about := AboutDialog {
+            transform-scale: about-motion.scale;
+            opacity: about-motion.fade;
             width: Theme.winui ? min(448px, root.width - 48px) : 360px;
             height: min(Theme.winui ? 600px : 560px, root.height - 88px);
             version: root.version;
@@ -1384,7 +1516,10 @@ export component AppWindow inherits Window {
     }
 
     // ── Reset hosts dialog ─────────────────────────────
-    if root.reset-dialog-open: AlertDialog {
+    reset-motion := DialogMotion { open: root.reset-dialog-open; }
+    if root.reset-dialog-open || reset-motion.shown: AlertDialog {
+        scale: reset-motion.scale;
+        fade: reset-motion.fade;
         heading: T.tx.dlg-t;
         body: T.tx.dlg-d;
         confirm: T.tx.reset-confirm;
@@ -1396,7 +1531,10 @@ export component AppWindow inherits Window {
     }
 
     // ── Clear match history dialog ─────────────────────
-    if root.clear-dialog-open: AlertDialog {
+    clear-motion := DialogMotion { open: root.clear-dialog-open; }
+    if root.clear-dialog-open || clear-motion.shown: AlertDialog {
+        scale: clear-motion.scale;
+        fade: clear-motion.fade;
         heading: T.tx.clear-t;
         body: T.tx.clear-d;
         confirm: T.tx.clear-confirm;

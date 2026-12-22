@@ -26,10 +26,27 @@ export component Spinner inherits Rectangle {
     width: self.size;
     height: self.size;
     accessible-role: none;
-    private property <angle> turn: Math.mod(animation-tick() / (Theme.winui ? 1000ms : 1200ms), 1) * 360deg;
+    // Adwaita: AdwSpinnerPaintable's arc, in degrees. Its base turns once every 1200ms. Over each
+    // 477° of the base, the arc's head eases (in and out, a sine) from 2.7° to 162° long within
+    // the first 198°, its tail follows from 72° to 315°, and both drift back by 162°. The pattern
+    // repeats every 53 turns.
+    private property <float> adw-base: Math.mod(animation-tick() / 1200ms, 53) * 360;
+    private property <float> adw-a: Math.mod(self.adw-base, 477);
+    private property <float> adw-head: self.adw-a > 198 ? 1 : (1 - Math.cos(180deg * self.adw-a / 198)) / 2;
+    private property <float> adw-tail: self.adw-a < 72 ? 0
+        : self.adw-a > 315 ? 1 : (1 - Math.cos(180deg * (self.adw-a - 72) / 243)) / 2;
+    // WinUI: ProgressRing's animation, a 2s loop in which the ring turns 900°: the arc's end runs to
+    // half the ring in the first second, and its start follows it there in the second.
+    private property <float> win-t: Math.mod(animation-tick() / 2000ms, 1);
+    private property <float> win-start: max(0, self.win-t - 0.5);
+    private property <float> win-end: min(self.win-t, 0.5);
+    // Where the arc starts (its tail), and how far it reaches.
+    private property <angle> turn: Theme.winui
+        ? (900 * self.win-t + 360 * self.win-start) * 1deg
+        : (self.adw-base + 159.3 * self.adw-tail - self.adw-a * 162 / 477 + 63) * 1deg;
     private property <angle> sweep: Theme.winui
-        ? 40deg + 220deg * (0.5 - 0.5 * Math.cos(Math.mod(animation-tick() / 1500ms, 1) * 360deg))
-        : 150deg;
+        ? 360deg * (self.win-end - self.win-start)
+        : (2.7 + 159.3 * (self.adw-head - self.adw-tail)) * 1deg;
     private property <angle> end: self.turn + self.sweep;
     if !Theme.winui: Rectangle {
         border-radius: root.size / 2;
@@ -123,7 +140,7 @@ export component Button inherits Rectangle {
     background: Theme.winui ? root.win-fill : root.adw-fill;
     border-width: root.win-border && !(root.accented && !root.enabled) ? 1px : 0;
     border-color: root.accented ? Theme.win.on-accent-stroke : Theme.win.control-stroke;
-    animate background { duration: Theme.winui ? 83ms : 200ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    animate background { duration: Theme.winui ? 83ms : 200ms; easing: Theme.winui ? linear : cubic-bezier(0.25, 0.46, 0.45, 0.94); }
 
     private property <color> adw-fill: kind == ButtonKind.suggested ? Theme.ac
         : kind == ButtonKind.destructive ? Theme.error.with-alpha(down ? 0.35 : hot ? 0.2 : 0.15)
@@ -216,7 +233,13 @@ export component Switch inherits Rectangle {
     border-width: Theme.winui && !checked ? 1px : 0;
     border-color: Theme.win.control-strong-stroke;
     opacity: enabled ? 1 : Theme.winui ? 0.4 : 0.5;
-    animate background { duration: Theme.winui ? 83ms : 200ms; }
+    // Motion. Adwaita: the trough's colors 200ms (ease-out-quad), the knob's travel 100ms (GTK's
+    // ease-out-cubic), its color at once. WinUI: the track's colors 83ms (linear), the knob's size
+    // 83ms (fast out, slow in), and its travel 167ms.
+    animate background {
+        duration: Theme.winui ? 83ms : 200ms;
+        easing: Theme.winui ? linear : cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
 
     accessible-role: switch;
     accessible-checkable: true;
@@ -224,9 +247,11 @@ export component Switch inherits Rectangle {
     accessible-label: label;
     accessible-action-default => { if (enabled) { root.toggled(); } }
 
-    if !Theme.winui && root.checked: Rectangle {
+    // The checked trough's tint while hovered or pressed, faded like the trough.
+    if !Theme.winui: Rectangle {
         border-radius: 13px;
-        background: root.down ? #00000633 : root.hot ? #ffffff1a : transparent;
+        background: !root.checked ? #ffffff00 : root.down ? #00000633 : root.hot ? #ffffff1a : #ffffff00;
+        animate background { duration: 200ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
     }
     if !Theme.winui: Rectangle {
         x: root.checked ? 23px : 3px;
@@ -238,19 +263,22 @@ export component Switch inherits Rectangle {
         drop-shadow-offset-y: 2px;
         drop-shadow-blur: 4px;
         drop-shadow-color: root.enabled ? #00000633 : transparent;
-        animate x { duration: 200ms; easing: ease-out; }
+        animate x { duration: 100ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
     }
-    // The knob's left edge stays put while it stretches when off, its right edge when on.
+    // The knob's left edge stays put while it stretches when off, its right edge when on. Its
+    // travel and its size move at their own pace.
     if Theme.winui: Rectangle {
         property <length> h: root.hot || root.down ? 14px : 12px;
         property <length> w: root.down ? 17px : self.h;
-        x: root.checked ? 30px + self.h / 2 - self.w : 10px - self.h / 2;
+        property <float> on: root.checked ? 1 : 0;
+        animate h, w { duration: 83ms; easing: cubic-bezier(0, 0, 0, 1); }
+        animate on { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+        x: (1 - self.on) * (10px - self.h / 2) + self.on * (30px + self.h / 2 - self.w);
         y: (root.height - self.h) / 2;
         width: self.w;
         height: self.h;
         border-radius: self.h / 2;
         background: root.checked ? Theme.win.text-on-accent : Theme.win.control-strong-fill;
-        animate x, width, height { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
     }
 
     ta := TouchArea {
@@ -274,15 +302,39 @@ export component Checkbox inherits Rectangle {
         : checked ? Theme.ac : pressed ? Theme.a(0.25) : transparent;
     border-width: Theme.winui ? (checked ? 0 : 1px) : checked || pressed ? 0 : 2px;
     border-color: Theme.winui ? (pressed ? Theme.win.control-strong-stroke-disabled : Theme.win.control-strong-stroke) : Theme.a(hover ? 0.2 : 0.15);
-    animate background { duration: Theme.winui ? 83ms : 200ms; }
-    if !Theme.winui && checked && (hover || pressed): Rectangle {
-        border-radius: 6px;
-        background: root.pressed ? #00000633 : #ffffff1a;
+    // Motion. Adwaita: the box's colors 200ms (ease-out-quad), the check at once. WinUI: the box's
+    // colors at once, and the check draws itself in from its start, 317ms.
+    animate background {
+        duration: Theme.winui ? 0ms : 200ms;
+        easing: cubic-bezier(0.25, 0.46, 0.45, 0.94);
     }
-    if checked: Icon {
+    if !Theme.winui: Rectangle {
+        border-radius: 6px;
+        background: !root.checked ? #ffffff00 : root.pressed ? #00000633 : root.hover ? #ffffff1a : #ffffff00;
+        animate background { duration: 200ms; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    }
+    if checked && !Theme.winui: Icon {
         source: Icons.object-select;
-        size: Theme.winui ? 12px : 14px;
-        colorize: Theme.winui && root.pressed ? Theme.win.text-on-accent-secondary : Theme.act;
+        size: 14px;
+        colorize: Theme.act;
+    }
+    // The check, uncovered from its left end as its stroke is drawn when it is ticked, taken back
+    // in 67ms when it is unticked. A box that is ticked when it is made shows its check at once.
+    if Theme.winui: Rectangle {
+        property <float> drawn: root.checked ? 1 : 0;
+        animate drawn { duration: root.checked ? 317ms : 67ms; easing: cubic-bezier(0.55, 0, 0, 1); }
+        x: 4px;
+        y: 4px;
+        width: 12px * self.drawn;
+        height: 12px;
+        clip: true;
+        Icon {
+            x: 0;
+            y: 0;
+            source: Icons.object-select;
+            size: 12px;
+            colorize: root.pressed ? Theme.win.text-on-accent-secondary : Theme.act;
+        }
     }
 }
 
@@ -371,6 +423,13 @@ export component ListRow inherits Rectangle {
             : root.activatable && root.hot ? (root.bare ? Theme.win.subtle-fill-secondary : Theme.win.control-fill-secondary)
             : root.own-card ? Theme.win.card-fill : transparent)
         : root.activatable && root.down ? Theme.a(0.08) : root.activatable && root.hot ? Theme.a(0.03) : transparent;
+    // Motion. Adwaita: a boxed list's row fades its tint, 200ms (ease-out-quad). WinUI: a settings
+    // card fades its fill, 83ms (linear); a row inside a card, like a list view's item, changes at
+    // once.
+    animate background {
+        duration: Theme.winui ? (root.bare ? 0ms : 83ms) : 200ms;
+        easing: Theme.winui ? linear : cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
     border-radius: Theme.winui ? Theme.r-btn : 0;
     border-width: root.own-card ? 1px : 0;
     border-color: Theme.win.card-stroke;
@@ -705,10 +764,16 @@ export component Toggle inherits Rectangle {
         : ta.has-hover ? (Theme.winui ? Theme.win.subtle-fill-secondary : Theme.a(0.07)) : transparent;
     border-width: Theme.winui && selected ? 1px : 0;
     border-color: Theme.win.control-stroke;
-    drop-shadow-offset-y: !Theme.winui && selected ? 1px : 0;
-    drop-shadow-blur: !Theme.winui && selected ? 4px : 0;
-    drop-shadow-color: #00000612;
-    animate background { duration: Theme.winui ? 83ms : 200ms; }
+    drop-shadow-offset-y: Theme.winui ? 0 : 1px;
+    drop-shadow-blur: Theme.winui ? 0 : 4px;
+    drop-shadow-color: !Theme.winui && selected ? #00000612 : #00000600;
+    // Motion. Adwaita: the active toggle's fill and shadow cross-fade in place, 200ms
+    // (ease-out-quad); nothing slides. WinUI: the segments change at once, and the selected one's
+    // pill grows in place.
+    animate background, drop-shadow-color {
+        duration: Theme.winui ? 0ms : 200ms;
+        easing: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
     accessible-role: button;
     accessible-label: text;
     accessible-checkable: true;
@@ -738,13 +803,18 @@ export component Toggle inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    if Theme.winui && root.selected: Rectangle {
+    // SelectorBar's pill: when the segment is picked, it grows from a quarter of its width and
+    // fades in, 167ms (fast out, slow in). It goes at once, and shows at once in a new segment.
+    if Theme.winui: Rectangle {
+        property <float> grown: root.selected ? 1 : 0;
+        animate grown { duration: root.selected ? 167ms : 0ms; easing: cubic-bezier(0, 0, 0, 1); }
         x: (root.width - self.width) / 2;
         y: root.height - self.height;
-        width: 16px;
+        width: 16px * (0.25 + 0.75 * self.grown);
         height: 3px;
         border-radius: 1.5px;
         background: Theme.ac;
+        opacity: self.grown;
     }
     ta := TouchArea {
         clicked => { root.picked(); }
@@ -1059,7 +1129,13 @@ export component Popover inherits Rectangle {
     // The padding around the content. Adwaita: 8px for a popover, 6px for a menu. WinUI: 16px
     // for a flyout, 4px for a menu.
     in property <length> inset: 8px;
+    // WinUI's ComboBox opens its list by uncovering it: from the half around its current choice
+    // (`split` 0.5, around `split-from`) to the whole of it (1).
+    in property <float> split: 1;
+    in property <length> split-from: self.height / 2;
     private property <length> tip: Theme.winui ? 0 : 12px;
+    private property <length> shown-y: (2 - 2 * root.split) * clamp(root.split-from - root.height / 4, 0, root.height / 2);
+    private property <length> shown-h: root.height * root.split;
     height: box.preferred-height + self.tip;
 
     // Swallows clicks, so they don't reach the layer that closes the popover.
@@ -1093,24 +1169,32 @@ export component Popover inherits Rectangle {
         border-color: #0000000d;
     }
     if Theme.winui: Rectangle {
+        y: root.shown-y;
+        height: root.shown-h;
         border-radius: Theme.r-popover;
         background: Theme.popover-bg;
         drop-shadow-offset-y: 8px;
         drop-shadow-blur: 24px;
         drop-shadow-color: Theme.dark ? #00000061 : #00000024;
     }
-    box := Rectangle {
-        y: root.arrow-down ? 0 : root.tip;
-        height: root.height - root.tip;
-        preferred-height: content.preferred-height;
-        background: Theme.popover-bg;
-        border-radius: Theme.r-popover;
-        border-width: Theme.winui ? 1px : 0;
-        border-color: Theme.win.flyout-stroke;
-        content := VerticalLayout {
-            padding: root.inset;
-            spacing: Theme.winui ? 2px : 0;
-            @children
+    // The part that shows; the content stays where it is inside it.
+    Rectangle {
+        y: root.shown-y;
+        height: root.shown-h;
+        clip: root.split < 1;
+        box := Rectangle {
+            y: (root.arrow-down ? 0 : root.tip) - root.shown-y;
+            height: root.height - root.tip;
+            preferred-height: content.preferred-height;
+            background: Theme.popover-bg;
+            border-radius: Theme.r-popover;
+            border-width: Theme.winui ? 1px : 0;
+            border-color: Theme.win.flyout-stroke;
+            content := VerticalLayout {
+                padding: root.inset;
+                spacing: Theme.winui ? 2px : 0;
+                @children
+            }
         }
     }
     // The arrow overlaps the surface by 1px, so no seam shows where they meet.
@@ -1536,13 +1620,19 @@ export component ComboRow inherits ListRow {
     }
 
     // The ComboBox's list: a choice every 36px, its end lined up with the box's, placed so the
-    // current choice lies over the box, and kept inside the window.
+    // current choice lies over the box, and kept inside the window. It opens from the half around
+    // the current choice to the whole list, 250ms (fast out, slow in); its choices change at once.
     win-menu := PopupWindow {
         width: 240px;
         x: root.width - 12px - self.width;
         y: max((root.height - 34px) / 2 - 4px - root.current * 36px, 8px - root.absolute-position.y);
         VerticalLayout {
             Popover {
+                property <float> opened: 0.5;
+                init => { self.opened = 1; }
+                animate opened { duration: 250ms; easing: cubic-bezier(0, 0, 0, 1); }
+                split: self.opened;
+                split-from: 4px + root.current * 36px + 17px;
                 inset: 4px;
                 for option[i] in root.options: Rectangle {
                     height: 34px;
@@ -1552,13 +1642,15 @@ export component ComboRow inherits ListRow {
                     accessible-role: list-item;
                     accessible-label: option;
                     accessible-item-selected: i == root.current;
+                    // The current choice's pill, which squeezes while it's pressed.
                     if i == root.current: Rectangle {
                         x: 0;
                         y: (parent.height - self.height) / 2;
                         width: 3px;
-                        height: 16px;
+                        height: item-wta.pressed ? 10px : 16px;
                         border-radius: 1.5px;
                         background: Theme.ac;
+                        animate height { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
                     }
                     Text {
                         x: 11px;
@@ -1590,20 +1682,20 @@ export component ScrollArea inherits Rectangle {
     out property <length> viewport-y: fl.content-y;
     clip: true;
 
-    // The scrollbar shows for a second or two after the last scroll.
+    // The scrollbar shows while the content scrolls, and hides once it has been still for 2s
+    // (GTK looks every 500ms, so up to 2.5s).
     private property <bool> scrolling;
-    private property <bool> fresh;
+    private property <int> still;
     changed viewport-y => {
         root.scrolling = true;
-        root.fresh = true;
+        root.still = 0;
     }
     Timer {
-        interval: 1s;
+        interval: 500ms;
         running: root.scrolling;
         triggered => {
-            if (root.fresh) {
-                root.fresh = false;
-            } else {
+            root.still += 1;
+            if (root.still >= 4) {
                 root.scrolling = false;
             }
         }
@@ -1638,13 +1730,17 @@ export component ScrollArea inherits Rectangle {
         property <bool> wide: bar-ta.has-hover || thumb-ta.has-hover || thumb-ta.pressed;
         property <bool> shown: self.wide || root.scrolling;
         bar-ta := TouchArea { }
-        if bar.wide: Rectangle {
+        // Motion: the slider fades in and out over 1s (GTK's ease-out-cubic); widening, with its
+        // trough and colors, takes 200ms (linear).
+        Rectangle {
             x: bar.width - 12px;
             y: 4px;
             width: 8px;
             height: root.track;
             border-radius: 4px;
             background: Theme.a(0.1);
+            opacity: bar.wide ? 1 : 0;
+            animate opacity { duration: 200ms; easing: linear; }
         }
         Rectangle {
             x: bar.width - self.width - 3px;
@@ -1652,8 +1748,8 @@ export component ScrollArea inherits Rectangle {
             width: (bar.wide ? 8px : 3px) + 2px;
             height: root.thumb-h + 2px;
             opacity: bar.shown ? 1 : 0;
-            animate opacity { duration: 200ms; }
-            animate width { duration: 120ms; }
+            animate opacity { duration: 1000ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            animate width { duration: 200ms; easing: linear; }
             // The 1px outline that keeps the slider visible on any content.
             Rectangle {
                 border-radius: self.width / 2;
@@ -1667,6 +1763,7 @@ export component ScrollArea inherits Rectangle {
                 height: parent.height - 2px;
                 border-radius: self.width / 2;
                 background: Theme.a(thumb-ta.pressed ? 0.6 : bar.wide ? 0.4 : 0.2);
+                animate background { duration: 200ms; easing: linear; }
             }
             thumb-ta := TouchArea {
                 private property <length> start-y;
@@ -1693,7 +1790,10 @@ export component ScrollArea inherits Rectangle {
         property <bool> wide: wbar-ta.has-hover || wthumb-ta.has-hover || wthumb-ta.pressed;
         property <bool> shown: self.wide || root.scrolling;
         wbar-ta := TouchArea { }
-        if wbar.wide: Rectangle {
+        // Motion: 400ms after the pointer comes, the track and its arrows fade in (83ms, linear)
+        // and the thumb widens (167ms, fast out, slow in); 500ms after it leaves, they go back.
+        // The indicator fades out (83ms) 2s after the last scroll.
+        Rectangle {
             x: wbar.width - 14px;
             y: 2px;
             width: 12px;
@@ -1702,6 +1802,8 @@ export component ScrollArea inherits Rectangle {
             background: Theme.win.acrylic;
             border-width: 1px;
             border-color: Theme.win.flyout-stroke;
+            opacity: wbar.wide ? 1 : 0;
+            animate opacity { delay: wbar.wide ? 400ms : 500ms; duration: 83ms; easing: linear; }
             Path {
                 x: 3px;
                 y: 6px;
@@ -1731,8 +1833,8 @@ export component ScrollArea inherits Rectangle {
             border-radius: self.width / 2;
             background: Theme.win.control-strong-fill;
             opacity: wbar.shown ? 1 : 0;
-            animate opacity { duration: 167ms; }
-            animate width { duration: 100ms; }
+            animate opacity { duration: 83ms; easing: linear; }
+            animate width { delay: wbar.wide ? 400ms : 500ms; duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
             wthumb-ta := TouchArea {
                 private property <length> start-y;
                 pointer-event(ev) => {
