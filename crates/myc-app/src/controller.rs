@@ -140,18 +140,21 @@ fn unix_now() -> u64 {
 
 /// Starts the window (or hands over to a running copy) and runs until Quit.
 pub fn run(autostart: bool) -> Result<(), String> {
+    // Before anything else: the log and an update still downloading belong to the running copy, so
+    // a second one has to leave without touching them.
+    let on_show = || {
+        log::info!("started again; showing the window");
+        post(|app| app.show_window());
+    };
+    let mut instance = match instance::acquire(on_show) {
+        instance::Instance::Primary(guard) => Some(guard),
+        instance::Instance::Secondary => return Ok(()),
+    };
+
     let paths = paths();
     crate::logging::init(&paths.log_file());
     log::info!("Make Your Choice {} starting", myc_core::VERSION);
     updater::clean_up();
-
-    let mut instance = match instance::acquire(|| post(|app| app.show_window())) {
-        instance::Instance::Primary(guard) => Some(guard),
-        instance::Instance::Secondary => {
-            log::info!("already running; asked it to show itself");
-            return Ok(());
-        }
-    };
 
     // An update downloaded earlier and not installed when the app last closed (Windows shut
     // down, say) is installed now, and the new version starts in this one's place.
