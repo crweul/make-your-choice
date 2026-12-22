@@ -176,7 +176,7 @@ Coming from version 2? Version 3 takes over from it and keeps your regions and s
 <details>
   <summary><b>What is Enforced mode?</b></summary>
   <br>
-  The hosts file alone steers matchmaking, but the game can sometimes still fall back to another region. Enforced mode also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default, and you can turn it off in Options.
+  The hosts file alone steers matchmaking, but the game can sometimes still fall back to another region. Enforced mode also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default, and you can turn it off in Settings, or in Preferences if you use the Adwaita design.
   <br><br>
 </details>
 
