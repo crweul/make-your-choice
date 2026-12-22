@@ -26,6 +26,8 @@ pub enum EngineError {
     NeedsAdmin(String),
     #[error("hosts file: {0}")]
     Hosts(String),
+    #[error("hosts file blocked: {0}")]
+    HostsBlocked(String),
     #[error("firewall: {0}")]
     Firewall(String),
     #[error("AWS IP ranges: {0}")]
@@ -40,6 +42,7 @@ impl EngineError {
             EngineError::Cancelled => "err_cancelled",
             EngineError::NeedsAdmin(_) => "err_admin",
             EngineError::Hosts(_) => "err_hosts",
+            EngineError::HostsBlocked(_) => "err_hosts_blocked",
             EngineError::Firewall(_) => "err_firewall",
             EngineError::Ranges(_) => "err_ranges",
             EngineError::Update(_) => "update_failed",
@@ -48,10 +51,35 @@ impl EngineError {
 }
 
 fn hosts_err(e: std::io::Error) -> EngineError {
-    if e.kind() == std::io::ErrorKind::PermissionDenied {
+    hosts_err_with(has_rights(), e)
+}
+
+/// Access denied only means missing rights if the process lacks them. If it has them, something else
+/// blocks the file: on Windows typically an antivirus, or changed file permissions.
+fn hosts_err_with(has_rights: bool, e: std::io::Error) -> EngineError {
+    let denied = e.kind() == std::io::ErrorKind::PermissionDenied;
+    if denied && !has_rights {
         EngineError::NeedsAdmin(e.to_string())
+    } else if denied && cfg!(windows) {
+        EngineError::HostsBlocked(e.to_string())
     } else {
         EngineError::Hosts(e.to_string())
+    }
+}
+
+/// Whether this process may change system files.
+fn has_rights() -> bool {
+    #[cfg(windows)]
+    {
+        crate::windows::is_elevated()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::is_root()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        false
     }
 }
 
@@ -180,5 +208,20 @@ fn firewall_remove() -> Result<(), String> {
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn access_denied_only_means_missing_rights_without_them() {
+        let key = |has_rights, kind| hosts_err_with(has_rights, Error::from(kind)).text_key();
+        assert_eq!(key(false, ErrorKind::PermissionDenied), "err_admin");
+        let blocked = if cfg!(windows) { "err_hosts_blocked" } else { "err_hosts" };
+        assert_eq!(key(true, ErrorKind::PermissionDenied), blocked);
+        assert_eq!(key(true, ErrorKind::StorageFull), "err_hosts");
     }
 }
