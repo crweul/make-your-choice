@@ -1,12 +1,12 @@
 // Preferences. Adwaita: a preferences page in the Preferences dialog, with the style swatches of
 // the main menu. WinUI: the Settings page, its rows settings cards with header icons, the
-// appearance a combo box, and About at the end.
+// appearance picked on small desktops, and About at the end.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { Note } from "../structs.slint";
-import { Icon, Dot, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ListRow, ActionRow, SwitchRow, ButtonRow, ComboRow, Toggle, ToggleGroup, StyleSwitcher, Tag } from "../widgets.slint";
+import { Icon, Dot, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ListRow, ActionRow, SwitchRow, ButtonRow, ComboRow, Toggle, ToggleGroup, StyleSwitcher, DesktopPicker, Tag } from "../widgets.slint";
 
 export component OptionsView inherits ScrollArea {
     // The cards' color: in a dialog, the dialog's card color.
@@ -171,22 +171,28 @@ export component OptionsView inherits ScrollArea {
         Group {
             fill: root.card;
             title: T.tx.sec-display;
-            // Adwaita: the same swatches as the main menu. WinUI: a combo box, as in Windows'
-            // own settings.
+            // Adwaita: the same swatches as the main menu. WinUI: a small desktop for each choice.
             if !Theme.winui: ActionRow {
                 title: T.tx.appearance-t;
                 StyleSwitcher {
+                    // Further apart than in the menu, and with room above and below, so that
+                    // they don't crowd the row.
+                    spacing: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
                     mode: root.theme-mode;
                     labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
                     picked(i) => { root.set-theme(i); }
                 }
             }
-            if Theme.winui: ComboRow {
+            if Theme.winui: ActionRow {
                 title: T.tx.appearance-t;
                 card-icon: Icons.card-appearance;
-                options: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
-                current: root.theme-mode;
-                picked(i) => { root.set-theme(i); }
+                DesktopPicker {
+                    mode: root.theme-mode;
+                    labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+                    picked(i) => { root.set-theme(i); }
+                }
             }
             // The design names are the same in every language.
             ComboRow {

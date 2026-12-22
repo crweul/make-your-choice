@@ -491,11 +491,13 @@ export component ActionRow inherits ListRow {
     private property <length> line-gap: Theme.winui ? 1px : 3px;
     // As tall as the title and the subtitle are at the width of their column, measured on copies
     // of them that aren't drawn: Slint 1.19 at times measures a wrapping text in a row like this
-    // one too wide, and the row came out too short for its subtitle.
+    // one too wide, and the row came out too short for its subtitle. And as tall as what is at
+    // the end of the row.
     private property <length> text-w:
         max(0, root.width - 2 * root.pad-x - root.lead-w - root.trail-gap - trail.preferred-width);
-    min-height: max(root.min-row-height, 2 * root.pad-y + title-copy.preferred-height
-        + (root.subtitle == "" ? 0 : root.line-gap + subtitle-copy.preferred-height));
+    min-height: max(root.min-row-height, 2 * root.pad-y + trail.preferred-height,
+        2 * root.pad-y + title-copy.preferred-height
+            + (root.subtitle == "" ? 0 : root.line-gap + subtitle-copy.preferred-height));
     title-copy := Text {
         x: 0;
         y: 0;
@@ -834,6 +836,211 @@ export component StyleSwitcher inherits HorizontalLayout {
         picked => { root.picked(1); }
     }
     StyleSwatch {
+        style: 2;
+        label: root.labels[2];
+        selected: root.mode == 2;
+        picked => { root.picked(2); }
+    }
+}
+
+// WinUI's light/dark picker: a small desktop for each choice, a plain one, light or dark, with
+// the top-right corner of a WinUI app's window on it. The system's choice is split along the
+// diagonal from the top-right corner to the bottom-left one: light above it, dark below.
+global DesktopColors {
+    out property <color> desktop-light: #cfd6e0;
+    out property <color> desktop-dark: #2b313b;
+    // WinUI's Mica, content layer and window stroke.
+    out property <color> mica-light: #f3f3f3;
+    out property <color> mica-dark: #202020;
+    out property <color> layer-light: #fbfbfb;
+    out property <color> layer-dark: #2c2c2c;
+    out property <color> stroke-light: #0000001f;
+    out property <color> stroke-dark: #ffffff1f;
+}
+
+// The window, in the desktop's 80 × 50: from past its left edge to x 70, and from y 16 to past its
+// bottom. Its title bar, 10 tall, holds the caption buttons; below it, the content layer starts
+// at x 22, right of the navigation pane.
+component DesktopWindow inherits Rectangle {
+    in property <bool> dark;
+    Rectangle {
+        x: -6px;
+        y: 16px;
+        width: 76px;
+        height: 40px;
+        border-radius: 4px;
+        background: root.dark ? DesktopColors.mica-dark : DesktopColors.mica-light;
+        border-width: 1px;
+        border-color: root.dark ? DesktopColors.stroke-dark : DesktopColors.stroke-light;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #00000040;
+        Rectangle {
+            x: 28px;
+            y: 10px;
+            width: parent.width - 29px;
+            height: parent.height - 10px;
+            border-top-left-radius: 3px;
+            background: root.dark ? DesktopColors.layer-dark : DesktopColors.layer-light;
+        }
+        // Minimize, maximize and close.
+        Path {
+            x: 0;
+            y: 0;
+            width: 76px;
+            height: 10px;
+            viewbox-width: 76;
+            viewbox-height: 10;
+            commands: "M 54 5 L 58 5 M 62 3 L 66 3 L 66 7 L 62 7 Z M 69.5 3 L 73.5 7 M 73.5 3 L 69.5 7";
+            stroke: root.dark ? #ffffff : #1a1a1a;
+            stroke-width: 0.6px;
+        }
+    }
+}
+
+// The dark half of the system's choice, over the light window: below the diagonal, the window's
+// frame, its content layer and its caption buttons, which all lie below it. The same window as
+// DesktopWindow's, in the desktop's coordinates.
+component DesktopDarkHalf inherits Rectangle {
+    Path {
+        x: 0;
+        y: 0;
+        width: 80px;
+        height: 50px;
+        viewbox-width: 80;
+        viewbox-height: 50;
+        commands: "M 54.4 16 L 66 16 A 4 4 0 0 1 70 20 L 70 50 L 0 50 Z";
+        fill: DesktopColors.mica-dark;
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: 80px;
+        height: 50px;
+        viewbox-width: 80;
+        viewbox-height: 50;
+        commands: "M 38.4 26 L 69 26 L 69 50 L 22 50 L 22 36.25 Z";
+        fill: DesktopColors.layer-dark;
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: 80px;
+        height: 50px;
+        viewbox-width: 80;
+        viewbox-height: 50;
+        commands: "M 54.4 16.5 L 66 16.5 A 3.5 3.5 0 0 1 69.5 20 L 69.5 50";
+        stroke: DesktopColors.stroke-dark;
+        stroke-width: 1px;
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: 80px;
+        height: 50px;
+        viewbox-width: 80;
+        viewbox-height: 50;
+        commands: "M 48 21 L 52 21 M 56 19 L 60 19 L 60 23 L 56 23 Z M 63.5 19 L 67.5 23 M 67.5 19 L 63.5 23";
+        stroke: #ffffff;
+        stroke-width: 0.6px;
+    }
+}
+
+component DesktopOption inherits Rectangle {
+    // 0 follows the system (half light, half dark), 1 light, 2 dark.
+    in property <int> style;
+    in property <bool> selected;
+    in property <string> label;
+    callback picked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.picked(); }
+
+    VerticalLayout {
+        spacing: 6px;
+        Rectangle {
+            width: 88px;
+            height: 58px;
+            // The selection ring, 2px out from the desktop.
+            Rectangle {
+                border-radius: 8px;
+                border-width: 2px;
+                border-color: root.selected ? Theme.ac : ta.has-hover ? Theme.a(0.2) : transparent;
+            }
+            Rectangle {
+                x: 4px;
+                y: 4px;
+                width: 80px;
+                height: 50px;
+                border-radius: 4px;
+                clip: true;
+                background: root.style == 2 ? DesktopColors.desktop-dark : DesktopColors.desktop-light;
+                // The system's choice: the desktop's dark half, under the window's shadow.
+                if root.style == 0: Path {
+                    x: 0;
+                    y: 0;
+                    width: 80px;
+                    height: 50px;
+                    viewbox-width: 80;
+                    viewbox-height: 50;
+                    commands: "M 80 0 L 80 50 L 0 50 Z";
+                    fill: DesktopColors.desktop-dark;
+                }
+                DesktopWindow {
+                    x: 0;
+                    y: 0;
+                    width: 80px;
+                    height: 50px;
+                    dark: root.style == 2;
+                }
+                if root.style == 0: DesktopDarkHalf {
+                    x: 0;
+                    y: 0;
+                    width: 80px;
+                    height: 50px;
+                }
+                // A faint edge, so that the desktop ends visibly on a page of its own shade.
+                Rectangle {
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Theme.dark ? #ffffff14 : #0000001a;
+                }
+            }
+        }
+        Text {
+            text: root.label;
+            horizontal-alignment: center;
+            font-size: Theme.fs-caption;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? Theme.fg : Theme.dim;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.picked(); }
+    }
+}
+
+export component DesktopPicker inherits HorizontalLayout {
+    in property <int> mode;
+    in property <[string]> labels;
+    callback picked(int);
+    spacing: 8px;
+    DesktopOption {
+        style: 0;
+        label: root.labels[0];
+        selected: root.mode == 0;
+        picked => { root.picked(0); }
+    }
+    DesktopOption {
+        style: 1;
+        label: root.labels[1];
+        selected: root.mode == 1;
+        picked => { root.picked(1); }
+    }
+    DesktopOption {
         style: 2;
         label: root.labels[2];
         selected: root.mode == 2;
