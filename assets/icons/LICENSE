@@ -3,7 +3,9 @@ GNOME Project (https://gitlab.gnome.org/GNOME/adwaita-icon-theme), except
 external-link-symbolic.svg and server-rack-symbolic.svg, which were drawn for
 Make Your Choice in the same style.
 brick-wall-globe-20-regular.svg was drawn for Make Your Choice in the style of
-the Fluent UI System Icons in fluent/, which has no wall.
+the Fluent UI System Icons in fluent/, which has no wall. more-horizontal-16-regular.svg,
+three dots, was drawn for Make Your Choice after the More glyph of Windows' Segoe
+Fluent Icons font.
 github.svg and kofi.svg are the marks of GitHub and Ko-fi.
 
 The Adwaita icon theme's licence notice:

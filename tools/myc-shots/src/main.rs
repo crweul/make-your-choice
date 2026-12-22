@@ -358,6 +358,20 @@ fn fill(ui: &AppWindow, s: &State) {
     view::splash(ui, s);
 }
 
+/// The main menu, saved as `menu-<name>.png`. In WinUI also its Appearance submenu, which opens
+/// while the pointer rests on its item: `menu-appearance-<name>.png`.
+fn menu(ui: &AppWindow, window: &MinimalSoftwareWindow, design: DesignMode, out: &Path, name: &str) {
+    ui.set_menu_open(true);
+    snapshot(window, &out.join(format!("menu-{name}.png")));
+    if design == DesignMode::Winui {
+        let position = slint::LogicalPosition::new(740.0, 66.0);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        snapshot(window, &out.join(format!("menu-appearance-{name}.png")));
+        window.dispatch_event(WindowEvent::PointerExited);
+    }
+    ui.set_menu_open(false);
+}
+
 /// The Splash screens view on `tab`.
 fn library(ui: &AppWindow, window: &MinimalSoftwareWindow, tab: i32, out: &Path) {
     ui.set_view(5);
@@ -423,12 +437,8 @@ fn main() {
         snapshot(&window, &out.join(format!("popover-{mode}.png")));
         ui.set_popover_open(false);
 
-        // The main menu (Adwaita: WinUI has none), and the about dialog with each of its pages.
-        if design == DesignMode::Adwaita {
-            ui.set_menu_open(true);
-            snapshot(&window, &out.join(format!("menu-{mode}.png")));
-            ui.set_menu_open(false);
-        }
+        // The main menu, then the about dialog with each of its pages.
+        menu(&ui, &window, design, &out, mode);
         ui.set_view(3);
         for (page, name) in ["about", "about-contributors", "about-build", "about-licenses"].iter().enumerate() {
             ui.set_about_page(page as i32);
@@ -635,6 +645,7 @@ fn main() {
             ui.set_popover_open(true);
             snapshot(&window, &out.join(format!("unknown-region-{}-{mode}.png", lang.code())));
             ui.set_popover_open(false);
+            menu(&ui, &window, design, &out, &format!("{}-{mode}", lang.code()));
         }
 
         // Russian with the alternative letterforms.

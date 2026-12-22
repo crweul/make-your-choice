@@ -260,6 +260,102 @@ component CaptionButton inherits Rectangle {
     }
 }
 
+// A subtle button in the title bar, the size of NavigationView's pane button: 40 × 36px, 4px
+// corners, a 16px icon. A dot on the icon (an InfoBadge) asks for attention.
+component TitleBarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> dot;
+    in property <color> dot-color: Theme.ac;
+    callback clicked;
+    width: 40px;
+    height: 36px;
+    border-radius: Theme.r-btn;
+    background: ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover ? Theme.win.subtle-fill-secondary : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        source: root.icon;
+        colorize: ta.pressed ? Theme.dim : Theme.fg;
+    }
+    if root.dot: Rectangle {
+        x: 22px;
+        y: 6px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.dot-color;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A MenuFlyout: 8px corners, a 1px flyout stroke and the flyout shadow, 2px inside the stroke
+// above and below its items, at least 96px wide. It opens like WinUI's (MenuPopupThemeTransition):
+// its surface grows down to its full height in 250ms (fast out, slow in), from `closed-ratio` of
+// that height short of it, and its items ride the surface's bottom edge.
+component MenuFlyout inherits Rectangle {
+    in property <float> closed-ratio: 0.5;
+    // The pointer is over the menu, its items included.
+    out property <bool> hovered: ta.has-hover;
+    private property <float> opened: 0;
+    init => { self.opened = 1; }
+    animate opened { duration: 250ms; easing: cubic-bezier(0, 0, 0, 1); }
+    private property <length> full-h: lay.preferred-height;
+    private property <length> cut: root.full-h * root.closed-ratio * (1 - root.opened);
+    width: max(96px, lay.preferred-width);
+    height: root.full-h;
+    accessible-role: list;
+    // Takes the clicks between the items, so they don't close the menu.
+    ta := TouchArea {
+        Rectangle {
+            y: 0;
+            height: root.full-h - root.cut;
+            border-radius: Theme.r-popover;
+            background: Theme.popover-bg;
+            border-width: 1px;
+            border-color: Theme.win.flyout-stroke;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.dark ? #00000061 : #00000024;
+        }
+        Rectangle {
+            y: 0;
+            height: root.full-h - root.cut;
+            clip: true;
+            lay := VerticalLayout {
+                y: -root.cut;
+                width: root.width;
+                height: root.full-h;
+                padding: 1px;
+                padding-top: 3px;
+                padding-bottom: 3px;
+                @children
+            }
+        }
+    }
+}
+
+// The room around a menu item: 4px at its sides, 2px above and below.
+component MenuSlot inherits HorizontalLayout {
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+}
+
+// A MenuFlyoutSeparator: in an item's room, a 1px line across the menu with 1px above and below.
+component MenuSeparator inherits Rectangle {
+    height: 7px;
+    Rectangle {
+        y: 3px;
+        height: 1px;
+        background: Theme.win.divider;
+    }
+}
+
 // A NavigationViewItem: 36px, 4px corners, a subtle fill while hovered or selected (at once, as
 // WinUI's items change). The pane draws the accent pill at the start of the selected one. A dot
 // on the icon (an InfoBadge) asks for attention.
@@ -1060,7 +1156,7 @@ export component AppWindow inherits Window {
         }
         Text {
             x: 48px;
-            width: parent.width - 48px - 92px - 16px;
+            width: more.x - 16px - self.x;
             height: parent.height;
             text: "Make Your Choice";
             font-size: Theme.fs-caption;
@@ -1068,6 +1164,19 @@ export component AppWindow inherits Window {
             vertical-alignment: center;
             overflow: elide;
             accessible-role: none;
+        }
+        // The main menu's button, 4px before the caption buttons.
+        more := TitleBarButton {
+            x: parent.width - 92px - 4px - self.width;
+            y: (parent.height - self.height) / 2;
+            icon: Icons.open-menu;
+            label: T.tx.main-menu;
+            dot: root.update-flag;
+            dot-color: root.update-flag-color;
+            clicked => {
+                root.popover-open = false;
+                root.menu-open = !root.menu-open;
+            }
         }
         HorizontalLayout {
             x: parent.width - self.width;
@@ -1348,6 +1457,125 @@ export component AppWindow inherits Window {
                 root.menu-open = false;
                 root.about-page = 0;
                 root.navigate(3);
+            }
+        }
+    }
+
+    // ── Main menu (WinUI) ──────────────────────────────
+    // A MenuFlyout from the title bar's More button: edge-aligned to its right, 4px under it, the
+    // same entries as Adwaita's main menu. It closes when an item is picked or on a click outside,
+    // fading out in 83ms. Appearance opens a submenu of radio items: after 400ms over it (Windows'
+    // default menu delay), or at once on a click. The submenu opens at the item's right, 4px over
+    // the menu, or at its left where the window has no room; it closes 400ms after the pointer has
+    // left both. Its surface grows from a third of its height.
+    private property <float> win-menu-shown: root.menu-open ? 1 : 0;
+    animate win-menu-shown { duration: root.menu-open ? 0ms : 83ms; easing: linear; }
+    if Theme.winui && root.menu-open: TouchArea {
+        clicked => { root.menu-open = false; }
+    }
+    if Theme.winui && (root.menu-open || root.win-menu-shown > 0): menu-layer := Rectangle {
+        opacity: root.win-menu-shown;
+        property <bool> sub-open;
+        property <bool> on-appearance: appearance.hovered;
+        changed on-appearance => {
+            sub-show.running = self.on-appearance && !self.sub-open;
+        }
+        sub-show := Timer {
+            interval: 400ms;
+            running: false;
+            triggered => {
+                self.running = false;
+                menu-layer.sub-open = true;
+            }
+        }
+        sub-close := Timer {
+            interval: 400ms;
+            running: false;
+            triggered => {
+                self.running = false;
+                menu-layer.sub-open = false;
+            }
+        }
+        // The More button's right edge, and 4px under its bottom.
+        menu := MenuFlyout {
+            x: root.width - root.edge - 96px - self.width;
+            y: root.edge + 46px;
+            MenuSlot {
+                appearance := PopoverItem {
+                    text: T.tx.appearance-t;
+                    submenu: true;
+                    opened: menu-layer.sub-open;
+                    clicked => {
+                        sub-show.running = false;
+                        menu-layer.sub-open = true;
+                    }
+                }
+            }
+            MenuSeparator { }
+            MenuSlot {
+                PopoverItem {
+                    text: "GitHub";
+                    clicked => {
+                        root.menu-open = false;
+                        root.open-url("https://github.com/crweul/make-your-choice");
+                    }
+                }
+            }
+            MenuSlot {
+                PopoverItem {
+                    text: "Discord";
+                    clicked => {
+                        root.menu-open = false;
+                        root.open-url("https://discord.gg/xEMyAA8gn8");
+                    }
+                }
+            }
+            MenuSeparator { }
+            MenuSlot {
+                PopoverItem {
+                    text: T.tx.settings;
+                    clicked => {
+                        root.menu-open = false;
+                        root.navigate(2);
+                    }
+                }
+            }
+            MenuSlot {
+                PopoverItem {
+                    text: T.tx.about-app;
+                    dot: root.update-flag;
+                    dot-color: root.update-flag-color;
+                    clicked => {
+                        root.menu-open = false;
+                        root.about-page = 0;
+                        root.navigate(3);
+                    }
+                }
+            }
+        }
+        if self.sub-open: MenuFlyout {
+            closed-ratio: 0.67;
+            // Appearance's item: 5px into the menu (the stroke and its room), 5px below its top edge.
+            property <length> item-x: menu.x + 5px;
+            property <length> item-w: menu.width - 10px;
+            property <length> right-room: root.width - root.edge - 4px - (self.item-x + self.item-w);
+            x: self.width <= self.right-room + 4px ? self.item-x + self.item-w - 4px : self.item-x - self.width + 4px;
+            y: menu.y + 5px;
+            // Closes 400ms after the pointer has left both it and Appearance's item.
+            property <bool> kept: appearance.hovered || self.hovered;
+            changed kept => {
+                sub-close.running = !self.kept;
+            }
+            for mode[i] in [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark]: MenuSlot {
+                PopoverItem {
+                    text: mode;
+                    radio: true;
+                    checked: root.theme-mode == i;
+                    clicked => {
+                        root.menu-open = false;
+                        root.set-theme(i);
+                    }
+                }
             }
         }
     }

@@ -20,7 +20,8 @@ export global Icons {
     out property <image> image-x-generic: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_image_16_regular.svg") : @image-url("../../../assets/icons/image-x-generic-symbolic.svg");
     out property <image> list-add: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_add_16_regular.svg") : @image-url("../../../assets/icons/list-add-symbolic.svg");
     out property <image> object-select: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_checkmark_16_regular.svg") : @image-url("../../../assets/icons/object-select-symbolic.svg");
-    out property <image> open-menu: @image-url("../../../assets/icons/open-menu-symbolic.svg");
+    // The main menu's button: Adwaita's open-menu, WinUI's More (three dots).
+    out property <image> open-menu: Theme.winui ? @image-url("../../../assets/icons/more-horizontal-16-regular.svg") : @image-url("../../../assets/icons/open-menu-symbolic.svg");
     out property <image> pan-down: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_chevron_down_16_regular.svg") : @image-url("../../../assets/icons/pan-down-symbolic.svg");
     out property <image> preferences-system-time: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_history_16_regular.svg") : @image-url("../../../assets/icons/preferences-system-time-symbolic.svg");
     out property <image> server-rack: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_server_multiple_20_regular.svg") : @image-url("../../../assets/icons/server-rack-symbolic.svg");

@@ -1211,21 +1211,30 @@ export component Popover inherits Rectangle {
 }
 
 // A menu item. Adwaita: a modelbutton, 32px, the menu radius, its icon at the end. WinUI:
-// MenuFlyoutItem, 32px, 4px corners, its icon in front.
+// MenuFlyoutItem, 32px, 4px corners, its icon in front. Also WinUI's MenuFlyoutSubItem
+// (`submenu`: a chevron at its end, and the hovered fill while its submenu is `opened`) and
+// RadioMenuFlyoutItem (`radio`: a 12px column in front, with a bullet when `checked`; the text
+// starts 28px further in).
 export component PopoverItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> dot: false;
     in property <color> dot-color: Theme.ac;
     in property <bool> enabled: true;
+    in property <bool> submenu;
+    in property <bool> opened;
+    in property <bool> radio;
+    in property <bool> checked;
+    out property <bool> hovered: ta.has-hover;
     callback clicked;
     height: 32px;
     border-radius: Theme.r-btn;
     background: !root.enabled ? transparent
         : ta.pressed ? (Theme.winui ? Theme.win.subtle-fill-tertiary : Theme.a(0.19))
-        : ta.has-hover ? (Theme.winui ? Theme.win.subtle-fill-secondary : Theme.a(0.1)) : transparent;
+        : ta.has-hover || root.opened ? (Theme.winui ? Theme.win.subtle-fill-secondary : Theme.a(0.1)) : transparent;
     accessible-role: button;
     accessible-label: root.text;
+    accessible-checked: root.checked;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     HorizontalLayout {
         padding-left: Theme.winui ? 11px : 12px;
@@ -1234,6 +1243,18 @@ export component PopoverItem inherits Rectangle {
         if Theme.winui && root.icon.width > 0: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
+        }
+        // The bullet: Segoe Fluent Icons' RadioBullet at 12px, a dot 4.5px across.
+        if root.radio: Rectangle {
+            width: 16px;
+            if root.checked: Rectangle {
+                x: 6px - self.width / 2;
+                y: (parent.height - self.height) / 2;
+                width: 4.5px;
+                height: 4.5px;
+                border-radius: 2.25px;
+                background: ta.pressed ? Theme.faint : Theme.dim;
+            }
         }
         Text {
             text: root.text;
@@ -1250,6 +1271,17 @@ export component PopoverItem inherits Rectangle {
         if !Theme.winui && root.icon.width > 0: Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
+        }
+        // The chevron, 24px after the text.
+        if root.submenu: Rectangle {
+            width: 24px;
+            Icon {
+                x: parent.width - 12px;
+                y: (parent.height - self.height) / 2;
+                source: Icons.go-next;
+                size: 12px;
+                colorize: ta.pressed ? Theme.faint : Theme.dim;
+            }
         }
     }
     ta := TouchArea {
