@@ -47,14 +47,16 @@ use slint::platform::{Platform, PlatformError, PointerEventButton, WindowAdapter
 
 const SCALE: f32 = 2.0;
 
-/// The previews' clock: Friday, Dec 18, 2026, 8:26 PM in UTC+1.
+/// The previews' clock: Monday, Mar 1, 2027, 5:35 PM in UTC+1.
 fn shot_now() -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(3600).and_then(|tz| tz.with_ymd_and_hms(2026, 12, 18, 20, 26, 0).single()).expect("time")
+    FixedOffset::east_opt(3600).and_then(|tz| tz.with_ymd_and_hms(2027, 3, 1, 17, 35, 0).single()).expect("time")
 }
 
-fn shot_unix(day: u32, hour: u32, minute: u32) -> u64 {
-    let t = shot_now().timezone().with_ymd_and_hms(2026, 12, day, hour, minute, 0).single().expect("time");
-    u64::try_from(t.timestamp()).expect("after 1970")
+/// A time on the previews' day, or `days_ago` days before it.
+fn shot_unix(days_ago: u64, hour: u32, minute: u32) -> u64 {
+    let day = shot_now().date_naive() - chrono::Days::new(days_ago);
+    let t = day.and_hms_opt(hour, minute, 0).and_then(|t| t.and_local_timezone(shot_now().timezone()).single());
+    u64::try_from(t.expect("time").timestamp()).expect("after 1970")
 }
 
 /// A few evenings of matches, like the mockup's.
@@ -69,16 +71,16 @@ fn sample_history() -> History {
         check,
     };
     for r in [
-        rec((18, 19, 51), 17, [3, 120, 18, 4], Some("eu-central-1"), Some(29), Check::Yours),
-        rec((18, 19, 22), 22, [3, 120, 18, 9], Some("eu-central-1"), Some(31), Check::Yours),
-        rec((18, 18, 58), 9, [18, 130, 2, 7], Some("eu-west-2"), Some(14), Check::Yours),
-        rec((17, 23, 40), 14, [3, 80, 1, 1], Some("us-east-1"), Some(88), Check::NotYours),
-        rec((17, 23, 2), 31, [3, 120, 18, 4], Some("eu-central-1"), Some(30), Check::Yours),
-        rec((17, 22, 31), 12, [52, 16, 0, 3], Some("eu-west-1"), Some(24), Check::LockOff),
-        rec((16, 21, 15), 18, [54, 115, 203, 219], None, None, Check::Unknown),
-        rec((16, 20, 47), 26, [3, 120, 18, 4], Some("eu-central-1"), Some(32), Check::Yours),
-        rec((15, 22, 10), 19, [3, 120, 18, 4], Some("eu-central-1"), Some(30), Check::Yours),
-        rec((15, 21, 44), 21, [18, 130, 2, 7], Some("eu-west-2"), Some(15), Check::Yours),
+        rec((0, 17, 0), 17, [3, 120, 18, 4], Some("eu-central-1"), Some(29), Check::Yours),
+        rec((0, 16, 31), 22, [3, 120, 18, 9], Some("eu-central-1"), Some(31), Check::Yours),
+        rec((0, 16, 7), 9, [18, 130, 2, 7], Some("eu-west-2"), Some(14), Check::Yours),
+        rec((1, 20, 49), 14, [3, 80, 1, 1], Some("us-east-1"), Some(88), Check::NotYours),
+        rec((1, 20, 11), 31, [3, 120, 18, 4], Some("eu-central-1"), Some(30), Check::Yours),
+        rec((1, 19, 40), 12, [52, 16, 0, 3], Some("eu-west-1"), Some(24), Check::LockOff),
+        rec((2, 18, 24), 18, [54, 115, 203, 219], None, None, Check::Unknown),
+        rec((2, 17, 56), 26, [3, 120, 18, 4], Some("eu-central-1"), Some(32), Check::Yours),
+        rec((3, 19, 19), 19, [3, 120, 18, 4], Some("eu-central-1"), Some(30), Check::Yours),
+        rec((3, 18, 53), 21, [18, 130, 2, 7], Some("eu-west-2"), Some(15), Check::Yours),
     ] {
         h.add(r);
     }
@@ -222,7 +224,7 @@ fn sample_state(lang: Option<Lang>, look: Look) -> State {
     s.current = Some(CurrentMatch {
         server: SocketAddrV4::new(Ipv4Addr::new(3, 120, 18, 4), 7779),
         region: Some("eu-central-1".into()),
-        started: shot_unix(18, 20, 14),
+        started: shot_unix(0, 17, 23),
     });
     s.history = sample_history();
     s.queue = Some(("eu-central-1".into(), Queue { killer_secs: 624, survivor_secs: 12 }));
@@ -627,7 +629,7 @@ fn main() {
         edited.current = Some(CurrentMatch {
             server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
             region: Some("us-east-1".into()),
-            started: shot_unix(18, 20, 14),
+            started: shot_unix(0, 17, 23),
         });
         edited.servers_note = None;
         fill(&ui, &edited);
@@ -649,12 +651,12 @@ fn main() {
             outside.current = Some(CurrentMatch {
                 server: SocketAddrV4::new(Ipv4Addr::new(3, 80, 1, 1), 7777),
                 region: Some("us-east-1".into()),
-                started: shot_unix(18, 20, 23),
+                started: shot_unix(0, 17, 32),
             });
             let mut between = sample_state(None, look);
             between.current = None;
             between.history.add(Record {
-                start: shot_unix(18, 20, 14),
+                start: shot_unix(0, 17, 23),
                 secs: 24 * 60,
                 server: Ipv4Addr::new(3, 120, 18, 4),
                 region: Some("eu-central-1".into()),
@@ -667,7 +669,7 @@ fn main() {
             off.current = Some(CurrentMatch {
                 server: SocketAddrV4::new(Ipv4Addr::new(52, 16, 0, 3), 7781),
                 region: Some("eu-west-1".into()),
-                started: shot_unix(18, 20, 20),
+                started: shot_unix(0, 17, 29),
             });
             let mut empty = sample_state(None, look);
             empty.current = None;
@@ -791,7 +793,7 @@ fn main() {
             global.current = Some(CurrentMatch {
                 server: SocketAddrV4::new(Ipv4Addr::new(54, 115, 203, 219), 7786),
                 region: None,
-                started: shot_unix(18, 20, 14),
+                started: shot_unix(0, 17, 23),
             });
             fill(&ui, &global);
             ui.set_popover_open(true);
