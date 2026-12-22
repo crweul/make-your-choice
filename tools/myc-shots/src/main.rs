@@ -21,7 +21,8 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, TimeZone};
 use myc_app::avatars::Pixels;
 use myc_app::gamefiles::{Kind, Tile};
-use myc_app::model::{BuildInfo, CurrentMatch, FolderState, PresetFetch, State};
+use myc_app::model::{BuildInfo, CurrentMatch, FolderState, PresetFetch, State, UpdatePhase};
+use myc_app::updater::{Failure, Staged};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
 use myc_core::credits::Person as GhPerson;
 use myc_core::dbq::Queue;
@@ -33,6 +34,7 @@ use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
 use myc_core::settings::{GAME_SPLASH, Settings, Theme as ThemeMode};
 use myc_core::splashes::{Preset, Presets};
+use myc_core::update::{Release, Version};
 use myc_platform::appearance::Appearance;
 use slint::ComponentHandle;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
@@ -348,7 +350,7 @@ fn main() {
         let mode = if dark { "dark" } else { "light" };
         let ui = AppWindow::new().expect("window");
         let window = headless.windows.borrow().last().cloned().expect("adapter");
-        window.set_size(slint::PhysicalSize::new((800.0 * SCALE) as u32, (620.0 * SCALE) as u32));
+        window.set_size(slint::PhysicalSize::new((860.0 * SCALE) as u32, (640.0 * SCALE) as u32));
         ui.show().expect("show");
         let s = sample_state(None, dark);
         fill(&ui, &s);
@@ -362,6 +364,45 @@ fn main() {
         ui.set_popover_open(true);
         snapshot(&window, &out.join(format!("popover-{mode}.png")));
         ui.set_popover_open(false);
+
+        // The main menu, and the about dialog with each of its pages.
+        ui.set_menu_open(true);
+        snapshot(&window, &out.join(format!("menu-{mode}.png")));
+        ui.set_menu_open(false);
+        ui.set_view(3);
+        for (page, name) in ["about", "about-contributors", "about-build", "about-licenses"].iter().enumerate() {
+            ui.set_about_page(page as i32);
+            snapshot(&window, &out.join(format!("{name}-{mode}.png")));
+        }
+        ui.set_about_page(0);
+        ui.set_view(0);
+
+        // A new version: ready (the banner), failed, and one this copy can't install itself.
+        for (name, phase) in [
+            ("ready", UpdatePhase::Ready),
+            ("failed", UpdatePhase::Failed(Failure::Network)),
+            ("manual", UpdatePhase::Manual),
+        ] {
+            let mut s = sample_state(None, dark);
+            s.update = Some(Release {
+                version: Version::new(3, 2, 0),
+                tag: "v3.2".into(),
+                page_url: String::new(),
+                prerelease: false,
+                assets: Vec::new(),
+            });
+            s.update_phase = phase;
+            if phase == UpdatePhase::Ready {
+                s.staged = Some(Staged::preview(Version::new(3, 2, 0)));
+            }
+            fill(&ui, &s);
+            ui.set_view(0);
+            snapshot(&window, &out.join(format!("update-{name}-{mode}.png")));
+            ui.set_view(3);
+            snapshot(&window, &out.join(format!("about-update-{name}-{mode}.png")));
+            ui.set_view(0);
+        }
+        fill(&ui, &sample_state(None, dark));
 
         let mut edited = sample_state(None, dark);
         edited.settings.selected = vec!["eu-west-2".into()];
@@ -442,7 +483,7 @@ fn main() {
         ui.set_view(5);
         ui.set_library_tab(1);
         settle();
-        window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(470.0, 200.0) });
+        window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(540.0, 160.0) });
         snapshot(&window, &out.join(format!("library-custom-hover-{mode}.png")));
         window.dispatch_event(WindowEvent::PointerExited);
         // The game's art isn't in the repository yet, and new official art downloads.

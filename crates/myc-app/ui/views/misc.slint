@@ -1,95 +1,71 @@
+// Misc: the game's launch trailer and the hosts file, as an Adwaita preferences page.
+
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
-import { Note } from "../structs.slint";
-import { Icon, Button, ButtonKind, Card, Switch, SettingRow, SectionTitle, ScrollArea } from "../widgets.slint";
+import { Note as NoteData } from "../structs.slint";
+import { Icon, Button, ButtonKind, ScrollArea, Clamp, Group, ActionRow, SwitchRow, Note } from "../widgets.slint";
 
 export component MiscView inherits ScrollArea {
     in property <bool> trailer-skipped;
     in property <bool> has-folder;
-    in property <Note> game-note;
-    in property <Note> hosts-note;
+    in property <NoteData> game-note;
+    in property <NoteData> hosts-note;
     callback toggle-trailer();
     callback open-hosts-folder();
     callback reset-hosts();
 
     content-height: body.preferred-height;
 
-    body := VerticalLayout {
+    body := Clamp {
         width: parent.width;
-        padding-left: 22px;
-        padding-right: 22px;
-        padding-top: 2px;
-        padding-bottom: 22px;
-        spacing: 18px;
-        alignment: start;
 
         VerticalLayout {
-            spacing: 8px;
-            SectionTitle { text: T.tx.sec-game.to-uppercase(); }
-            Card {
-                VerticalLayout {
-                    SettingRow {
-                        title: T.tx.trailer-t;
-                        desc: T.tx.trailer-d;
-                        Switch {
-                            label: T.tx.trailer-t;
-                            checked: root.trailer-skipped;
-                            enabled: root.has-folder;
-                            toggled => { root.toggle-trailer(); }
-                        }
-                    }
+            spacing: 12px;
+            Group {
+                title: T.tx.sec-game;
+                SwitchRow {
+                    title: T.tx.trailer-t;
+                    subtitle: T.tx.trailer-d;
+                    checked: root.trailer-skipped;
+                    enabled: root.has-folder;
+                    toggled => { root.toggle-trailer(); }
                 }
             }
-            if root.game-note.text != "": Text {
+            if root.game-note.text != "": Note {
                 text: root.game-note.text;
-                font-size: 12px;
-                color: root.game-note.kind == 1 ? Theme.ok : root.game-note.kind == 3 ? Theme.ba : root.game-note.kind == 2 ? Theme.wa : Theme.mu;
-                wrap: word-wrap;
+                kind: root.game-note.kind;
             }
         }
 
         VerticalLayout {
-            spacing: 8px;
-            SectionTitle { text: T.tx.sec-hosts.to-uppercase(); }
-            Card {
-                VerticalLayout {
-                    SettingRow {
-                        title: T.tx.open-hosts-t;
-                        desc: T.tx.open-hosts-d;
-                        Button {
-                            height: 32px;
-                            pad: 12px;
-                            icon: Icons.folder-open;
-                            text: T.tx.open;
-                            clicked => { root.open-hosts-folder(); }
-                        }
+            spacing: 12px;
+            Group {
+                title: T.tx.sec-hosts;
+                ActionRow {
+                    title: T.tx.open-hosts-t;
+                    subtitle: T.tx.open-hosts-d;
+                    Button {
+                        icon: Icons.folder-open;
+                        text: T.tx.open;
+                        clicked => { root.open-hosts-folder(); }
                     }
-                    SettingRow {
-                        line: true;
-                        title: T.tx.reset-t;
-                        desc: T.tx.reset-d;
-                        Button {
-                            height: 32px;
-                            pad: 12px;
-                            text: T.tx.reset;
-                            text-color: Theme.ba;
-                            font-weight: 600;
-                            clicked => { root.reset-hosts(); }
-                        }
+                }
+                ActionRow {
+                    line: true;
+                    title: T.tx.reset-t;
+                    subtitle: T.tx.reset-d;
+                    Button {
+                        text: T.tx.reset;
+                        text-color: Theme.error;
+                        clicked => { root.reset-hosts(); }
                     }
                 }
             }
-            if root.hosts-note.text != "": Text {
+            if root.hosts-note.text != "": Note {
                 text: root.hosts-note.text;
-                font-size: 12px;
-                color: root.hosts-note.kind == 1 ? Theme.ok : root.hosts-note.kind == 3 ? Theme.ba : Theme.mu;
-                wrap: word-wrap;
+                kind: root.hosts-note.kind;
             }
-        }
-
-        VerticalLayout {
-            spacing: 8px;
         }
     }
 }

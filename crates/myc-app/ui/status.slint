@@ -1,23 +1,23 @@
-// The status card shown in the header popover, and the colors and icons every status view shares.
+// The status popover's content, and the colors and icons every status view shares.
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T } from "tx.slint";
 import { StatusInfo, StatusKind, MatchKind } from "structs.slint";
-import { Icon, Spinner, Dot, Button, LinkButton } from "widgets.slint";
+import { Icon, Spinner, Dot, Button, ButtonKind, LinkButton } from "widgets.slint";
 
 export global StatusLook {
     public pure function bg(kind: StatusKind) -> color {
-        if (kind == StatusKind.ok) { return Theme.oks; }
-        if (kind == StatusKind.warn) { return Theme.was; }
+        if (kind == StatusKind.ok) { return Theme.success-tint; }
+        if (kind == StatusKind.warn) { return Theme.warning-tint; }
         if (kind == StatusKind.busy) { return Theme.acs; }
-        return Theme.sf2;
+        return Theme.neutral-tint;
     }
     public pure function fg(kind: StatusKind) -> color {
-        if (kind == StatusKind.ok) { return Theme.ok; }
-        if (kind == StatusKind.warn) { return Theme.wa; }
+        if (kind == StatusKind.ok) { return Theme.success; }
+        if (kind == StatusKind.warn) { return Theme.warning; }
         if (kind == StatusKind.busy) { return Theme.acx; }
-        return Theme.mu;
+        return Theme.dim;
     }
     public pure function icon(kind: StatusKind) -> image {
         if (kind == StatusKind.ok) { return Icons.circle-check; }
@@ -42,169 +42,197 @@ export component StatusIcon inherits Rectangle {
     }
 }
 
-// One line about the current match: green dot / warning / hollow dot.
+// The status icon on its tinted circle.
+export component StatusBadge inherits Rectangle {
+    in property <StatusKind> kind;
+    in property <length> size: 32px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: StatusLook.bg(kind);
+    StatusIcon {
+        kind: root.kind;
+        size: root.size * 0.5;
+    }
+}
+
+// One line about the current match: a green dot, a warning, or a hollow dot.
 export component MatchLine inherits HorizontalLayout {
     in property <StatusInfo> status;
-    in property <length> font-size: 12.5px;
-    spacing: 7px;
+    in property <length> font-size: Theme.fs-caption;
+    in property <color> idle-color: Theme.dim;
+    // The latency after the city; left out where there is little room.
+    in property <bool> show-ms: true;
+    spacing: 6px;
     if status.match-kind == MatchKind.ours: Dot {
         y: (parent.height - self.height) / 2;
-        tint: Theme.ok;
+        width: 7px;
+        height: 7px;
+        tint: Theme.success-bg;
     }
     if status.match-kind == MatchKind.foreign: Icon {
         y: (parent.height - self.height) / 2;
         source: Icons.triangle-alert;
-        size: 14px;
-        colorize: Theme.wa;
+        size: 13px;
+        colorize: Theme.warning;
     }
     if status.match-kind == MatchKind.idle: Dot {
         y: (parent.height - self.height) / 2;
+        width: 7px;
+        height: 7px;
         hollow: true;
-        tint: Theme.fa;
+        tint: Theme.dim;
     }
     if status.match-kind != MatchKind.idle: Text {
         text: status.match-city;
-        font-weight: 600;
+        horizontal-stretch: root.show-ms && status.match-ms != "" ? 0 : 1;
         font-size: root.font-size;
-        color: Theme.tx;
+        color: Theme.fg;
         vertical-alignment: center;
         overflow: elide;
     }
-    if status.match-kind != MatchKind.idle && status.match-ms != "": Text {
+    if root.show-ms && status.match-kind != MatchKind.idle && status.match-ms != "": Text {
         text: "· " + status.match-ms;
         font-size: root.font-size;
-        color: Theme.fa;
+        color: Theme.dim;
         vertical-alignment: center;
         horizontal-stretch: 1;
     }
     if status.match-kind == MatchKind.idle: Text {
         text: T.tx.no-match;
         font-size: root.font-size;
-        color: Theme.mu;
+        color: root.idle-color;
         vertical-alignment: center;
-        horizontal-stretch: 1;
-    }
-}
-
-export component QueueLine inherits HorizontalLayout {
-    in property <string> text;
-    in property <length> font-size: 12px;
-    spacing: 6px;
-    Icon {
-        y: (parent.height - self.height) / 2;
-        source: Icons.hourglass;
-        size: 12px;
-        colorize: Theme.fa;
-    }
-    Text {
-        text: root.text;
-        font-size: root.font-size;
-        color: Theme.mu;
         horizontal-stretch: 1;
         overflow: elide;
     }
 }
 
+export component QueueLine inherits HorizontalLayout {
+    in property <string> text;
+    in property <length> font-size: Theme.fs-caption;
+    spacing: 6px;
+    Icon {
+        y: (parent.height - self.height) / 2;
+        source: Icons.hourglass;
+        size: 12px;
+        colorize: Theme.dim;
+    }
+    Text {
+        text: root.text;
+        font-size: root.font-size;
+        color: Theme.dim;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+}
+
+// A label over a value, like AdwActionRow's .property style.
+component Property inherits VerticalLayout {
+    in property <string> label;
+    spacing: 3px;
+    Text {
+        text: root.label;
+        font-size: Theme.fs-caption;
+        color: Theme.dim;
+    }
+    @children
+}
+
+// What the status popover shows: the state, the allowed regions, the current match.
 export component StatusCard inherits VerticalLayout {
     in property <StatusInfo> status;
     callback disable();
     callback edit();
-    spacing: 12px;
+    spacing: 14px;
 
     HorizontalLayout {
-        spacing: 11px;
-        Rectangle {
-            width: 34px;
-            height: 34px;
-            border-radius: 17px;
-            background: StatusLook.bg(root.status.kind);
-            StatusIcon {
-                kind: root.status.kind;
-                size: 18px;
-            }
+        spacing: 12px;
+        StatusBadge {
+            y: 2px;
+            kind: root.status.kind;
+            size: 36px;
         }
         VerticalLayout {
             alignment: center;
+            spacing: 2px;
             Text {
                 text: root.status.title;
-                font-size: 14px;
-                font-weight: 650;
-                color: StatusLook.fg(root.status.kind);
+                font-size: Theme.fs-title-4;
+                font-weight: 700;
+                color: Theme.fg;
+                wrap: word-wrap;
             }
             Text {
                 text: root.status.detail;
-                font-size: 12px;
-                color: Theme.mu;
+                font-size: Theme.fs-caption;
+                color: Theme.dim;
                 wrap: word-wrap;
             }
         }
     }
 
-    VerticalLayout {
-        Rectangle { height: 1px; background: Theme.bd; }
-        HorizontalLayout {
-            min-height: 34px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 14px;
-            Text {
-                text: T.tx.your-regions;
-                font-size: 12.5px;
-                color: Theme.fa;
-                vertical-alignment: center;
-                width: 92px;
+    Rectangle {
+        border-radius: Theme.r-panel;
+        background: Theme.a(0.05);
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 12px;
+                padding-right: 8px;
+                spacing: 12px;
+                Property {
+                    horizontal-stretch: 1;
+                    label: T.tx.your-regions;
+                    Text {
+                        text: root.status.regions-text;
+                        color: root.status.regions-set ? Theme.fg : Theme.dim;
+                        wrap: word-wrap;
+                    }
+                }
+                LinkButton {
+                    y: (parent.height - self.height) / 2;
+                    text: T.tx.edit;
+                    font-size: Theme.fs - 0.5px;
+                    clicked => { root.edit(); }
+                }
             }
-            Text {
-                text: root.status.regions-text;
-                font-size: 12.5px;
-                font-weight: root.status.regions-set ? 600 : 400;
-                color: root.status.regions-set ? Theme.tx : Theme.mu;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                wrap: word-wrap;
+            Rectangle {
+                height: 1px;
+                background: Theme.a(0.08);
             }
-            LinkButton {
-                y: (parent.height - self.height) / 2;
-                text: T.tx.edit;
-                clicked => { root.edit(); }
-            }
-        }
-        Rectangle { height: 1px; background: Theme.bd; }
-        HorizontalLayout {
-            padding-top: 7px;
-            padding-bottom: 7px;
-            spacing: 14px;
-            Text {
-                text: T.tx.current-match;
-                font-size: 12.5px;
-                color: Theme.fa;
-                width: 92px;
-            }
-            VerticalLayout {
-                spacing: 3px;
-                horizontal-stretch: 1;
-                MatchLine { status: root.status; }
-                if root.status.queue-text != "": QueueLine { text: root.status.queue-text; }
+            HorizontalLayout {
+                padding: 12px;
+                Property {
+                    horizontal-stretch: 1;
+                    label: T.tx.current-match;
+                    MatchLine {
+                        status: root.status;
+                        font-size: Theme.fs;
+                        idle-color: Theme.fg;
+                    }
+                    if root.status.queue-text != "": QueueLine { text: root.status.queue-text; }
+                }
             }
         }
     }
 
     if root.status.mismatch-text != "": Rectangle {
-        border-radius: Theme.r-card;
-        background: Theme.was;
+        border-radius: Theme.r-panel;
+        background: Theme.warning-tint;
         HorizontalLayout {
-            padding: 9px;
-            padding-left: 11px;
-            spacing: 8px;
+            padding: 10px;
+            padding-left: 12px;
+            spacing: 10px;
             Icon {
+                y: 1px;
                 source: Icons.triangle-alert;
-                size: 15px;
-                colorize: Theme.wa;
+                size: 16px;
+                colorize: Theme.warning;
             }
             Text {
                 text: root.status.mismatch-text;
-                font-size: 12px;
-                color: Theme.tx;
+                font-size: Theme.fs-caption + 0.5px;
+                color: Theme.fg;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
             }

@@ -1,68 +1,127 @@
+// About: an AdwAboutDialog. The app's icon, name, developer and version, the update, links, and
+// subpages for the contributors, this build and the third-party licenses.
+
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { Person, KeyValue, Note, UpdateInfo } from "../structs.slint";
-import { Icon, Spinner, Button, ButtonKind, Panel, SectionTitle, ScrollArea, SettingRow, BrandButton } from "../widgets.slint";
+import { Icon, Spinner, Button, ButtonKind, Card, BoxedList, ScrollArea, ActionRow, LinkRow, ButtonRow, Avatar, GroupHeader } from "../widgets.slint";
 
 component Skeleton inherits Rectangle {
     border-radius: self.height / 2;
-    background: Theme.bd;
+    background: Theme.a(0.1);
 }
 
-component ThanksChip inherits Rectangle {
+// A person: their picture, name and GitHub handle. Opens their profile.
+component PersonRow inherits Rectangle {
     in property <Person> person;
+    in property <bool> line;
     callback open();
-    height: 32px;
-    preferred-width: lay.preferred-width;
-    border-radius: Theme.r-btn;
-    background: ta.has-hover && person.ready ? Theme.bd : Theme.sf2;
+    min-height: 56px;
+    background: ta.pressed && root.person.ready ? Theme.a(0.08) : ta.has-hover && root.person.ready ? Theme.a(0.03) : transparent;
     accessible-role: button;
-    accessible-label: person.name;
+    accessible-label: root.person.name;
+    accessible-description: T.tx.profile;
     accessible-action-default => { root.open(); }
-    lay := HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 12px;
-        spacing: 8px;
-        Rectangle {
-            y: 4px;
-            width: 24px;
-            height: 24px;
-            border-radius: 12px;
-            background: Theme.bd;
-            clip: true;
-            if !root.person.has-avatar: Text {
-                text: root.person.initial;
-                color: Theme.mu;
-                font-size: 11px;
-                font-weight: 650;
-            }
-            if root.person.has-avatar: Image {
-                width: parent.width;
-                height: parent.height;
-                source: root.person.avatar;
-                image-fit: cover;
-            }
-        }
-        if root.person.ready: Text {
-            text: root.person.name;
-            font-weight: 500;
-            color: Theme.tx;
-            vertical-alignment: center;
-        }
-        if !root.person.ready: Skeleton {
-            y: 11px;
-            width: 88px;
-            height: 10px;
-        }
+    if root.line: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.card-shade;
     }
     ta := TouchArea {
         enabled: root.person.ready;
-        mouse-cursor: pointer;
         clicked => { root.open(); }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 12px;
+            Avatar {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                picture: root.person.avatar;
+                has-picture: root.person.has-avatar;
+                initial: root.person.initial;
+            }
+            if root.person.ready: VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.person.name;
+                    color: Theme.fg;
+                    overflow: elide;
+                }
+                if root.person.handle != "": Text {
+                    text: root.person.handle;
+                    font-size: Theme.fs-caption;
+                    color: Theme.dim;
+                }
+            }
+            if !root.person.ready: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Skeleton { width: 110px; height: 11px; }
+                Skeleton { width: 70px; height: 9px; }
+            }
+            if !root.person.ready: Rectangle { horizontal-stretch: 1; }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                source: Icons.external-link;
+                size: 16px;
+                colorize: Theme.dim;
+            }
+        }
     }
 }
 
-export component AboutView inherits ScrollArea {
+// A rounded, tinted panel for the update's state, with its actions under the text.
+component UpdateCard inherits Rectangle {
+    in property <image> icon;
+    in property <color> ink;
+    in property <color> tint;
+    in property <string> title;
+    in property <string> detail;
+    border-radius: Theme.r-card;
+    background: root.tint;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            Icon {
+                y: 1px;
+                source: root.icon;
+                size: 18px;
+                colorize: root.ink;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.title;
+                    font-weight: 700;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                if root.detail != "": Text {
+                    text: root.detail;
+                    font-size: Theme.fs-caption + 0.5px;
+                    color: Theme.dim;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+            @children
+        }
+    }
+}
+
+export component AboutDialog inherits Rectangle {
     in property <string> version;
     in property <bool> checking;
     in property <bool> up-to-date;
@@ -71,439 +130,441 @@ export component AboutView inherits ScrollArea {
     in property <Person> creator;
     in property <[Person]> thanks;
     in property <[KeyValue]> build-rows;
+    in property <[KeyValue]> licenses;
+    // 0 the main page, 1 contributors, 2 this build, 3 third-party licenses.
+    in-out property <int> page: 0;
+    callback close();
     callback check-updates();
     callback restart-update();
     callback retry-update();
     callback release-notes();
     callback open-url(string);
-    callback show-licenses();
 
-    content-height: body.preferred-height;
+    private property <[string]> titles: ["", T.tx.thanks-title, T.tx.build-title, T.tx.licenses];
 
-    body := VerticalLayout {
-        width: parent.width;
-        padding-left: 22px;
-        padding-right: 22px;
-        padding-top: 2px;
-        padding-bottom: 22px;
-        spacing: 14px;
-        alignment: start;
+    background: Theme.dialog-bg;
+    border-radius: Theme.r-dialog;
+    border-width: 1px;
+    border-color: Theme.dark ? #ffffff14 : #00000614;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-blur: 40px;
+    drop-shadow-color: Theme.dark ? #00000099 : #0000064d;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: T.tx.about;
 
-        Panel {
+    // Swallows clicks, so they don't close the dialog.
+    TouchArea { }
+
+    VerticalLayout {
+        // The dialog's own header bar: back on a subpage, its title, and close.
+        Rectangle {
+            height: 47px;
             HorizontalLayout {
-                padding: 16px;
-                spacing: 16px;
-                Image {
-                    source: Icons.logo;
-                    width: 60px;
-                    height: 60px;
+                padding-left: 6px;
+                padding-right: 6px;
+                if root.page != 0: Button {
+                    y: (parent.height - self.height) / 2;
+                    kind: ButtonKind.flat;
+                    icon: Icons.chevron-left;
+                    label: T.tx.about;
+                    clicked => { root.page = 0; }
                 }
-                VerticalLayout {
-                    spacing: 3px;
-                    horizontal-stretch: 1;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Text {
-                            text: "Make Your Choice";
-                            font-size: 18px;
-                            font-weight: 650;
-                            color: Theme.tx;
-                            vertical-alignment: center;
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 34px;
+                    height: 34px;
+                    accessible-role: button;
+                    accessible-label: T.tx.close;
+                    accessible-action-default => { root.close(); }
+                    Rectangle {
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 12px;
+                        background: close-ta.pressed ? Theme.a(0.3) : close-ta.has-hover ? Theme.a(0.15) : Theme.a(0.1);
+                        Icon {
+                            source: Icons.window-close;
+                            size: 16px;
+                            colorize: Theme.fg;
                         }
-                        Rectangle {
-                            y: (parent.height - self.height) / 2;
-                            height: 19px;
-                            border-radius: Theme.r-small;
-                            background: root.upd.state == 4 ? Theme.bas : Theme.sf2;
-                            preferred-width: badge.preferred-width;
-                            badge := HorizontalLayout {
-                                padding-left: root.upd.state == 4 ? 6px : 8px;
-                                padding-right: 8px;
-                                spacing: 4px;
-                                if root.upd.state == 4: Icon {
-                                    y: (parent.height - self.height) / 2;
-                                    source: Icons.circle-alert;
-                                    size: 12px;
-                                    colorize: Theme.ba;
-                                }
-                                Text {
-                                    text: "v" + root.version;
-                                    color: root.upd.state == 4 ? Theme.ba : Theme.mu;
-                                    font-size: 11.5px;
-                                    font-weight: root.upd.state == 4 ? 650 : 600;
-                                    vertical-alignment: center;
-                                }
+                    }
+                    close-ta := TouchArea {
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+            Text {
+                x: 56px;
+                width: parent.width - 112px;
+                height: parent.height;
+                text: root.titles[root.page];
+                font-weight: 700;
+                color: Theme.fg;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // ── Main page ─────────────────────────────────────
+        if root.page == 0: ScrollArea {
+            vertical-stretch: 1;
+            content-height: main.preferred-height;
+            main := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 24px;
+                spacing: 0;
+
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 4px;
+                    Image {
+                        source: Icons.logo;
+                        width: 112px;
+                        height: 112px;
+                    }
+                }
+                Text {
+                    text: "Make Your Choice";
+                    font-size: Theme.fs-title-1;
+                    font-weight: 800;
+                    color: Theme.fg;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 6px;
+                    if root.creator.ready: Text {
+                        text: root.creator.name;
+                        color: Theme.fg;
+                    }
+                    if !root.creator.ready: Skeleton {
+                        y: 4px;
+                        width: 64px;
+                        height: 11px;
+                    }
+                }
+                // The version, as a pill.
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 12px;
+                    Rectangle {
+                        height: 26px;
+                        border-radius: 13px;
+                        background: root.upd.state == 4 ? Theme.error-tint : Theme.acs;
+                        preferred-width: pill.preferred-width;
+                        pill := HorizontalLayout {
+                            padding-left: root.upd.state == 4 ? 9px : 12px;
+                            padding-right: 12px;
+                            spacing: 5px;
+                            if root.upd.state == 4: Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.circle-alert;
+                                size: 14px;
+                                colorize: Theme.error;
+                            }
+                            Text {
+                                text: root.version;
+                                color: root.upd.state == 4 ? Theme.error : Theme.acx;
+                                font-size: Theme.fs - 0.5px;
+                                font-weight: 700;
+                                vertical-alignment: center;
                             }
                         }
                     }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 14px;
                     Text {
+                        max-width: 320px;
                         text: T.tx.tagline;
-                        font-size: 12.5px;
-                        color: Theme.mu;
+                        color: Theme.dim;
+                        horizontal-alignment: center;
                         wrap: word-wrap;
                     }
-                    // Nothing to do, or downloading in the background.
-                    if root.upd.state <= 1: HorizontalLayout {
-                        padding-top: 8px;
-                        spacing: 10px;
-                        alignment: start;
+                }
+
+                // The update: check, download, install.
+                if root.upd.state <= 1: VerticalLayout {
+                    padding-top: 20px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        alignment: center;
                         Button {
-                            height: 30px;
-                            pad: 12px;
-                            font-size: 12.5px;
+                            pill: true;
+                            icon: Icons.rotate-cw;
                             text: root.checking ? T.tx.checking : T.tx.check-updates;
                             busy: root.checking;
                             enabled: root.upd.state == 0;
                             clicked => { root.check-updates(); }
                         }
-                        if root.upd.state == 1: HorizontalLayout {
-                            spacing: 6px;
-                            Spinner {
-                                y: (parent.height - self.height) / 2;
-                                size: 13px;
-                            }
-                            Text {
-                                text: root.upd.title;
-                                font-size: 12px;
-                                color: Theme.mu;
-                                vertical-alignment: center;
-                            }
+                    }
+                    if root.upd.state == 1: HorizontalLayout {
+                        alignment: center;
+                        spacing: 7px;
+                        Spinner {
+                            y: (parent.height - self.height) / 2;
+                            size: 14px;
                         }
-                        if root.upd.state == 0 && root.up-to-date: HorizontalLayout {
-                            spacing: 5px;
-                            Icon {
-                                y: (parent.height - self.height) / 2;
-                                source: Icons.check;
-                                size: 13px;
-                                colorize: Theme.ok;
-                            }
-                            Text {
-                                text: T.tx.up-to-date;
-                                font-size: 12px;
-                                color: Theme.ok;
-                                vertical-alignment: center;
-                            }
-                        }
-                        if root.upd.state == 0 && root.update-note.text != "": Text {
-                            text: root.update-note.text;
-                            font-size: 12px;
-                            color: root.update-note.kind == 3 ? Theme.ba : Theme.mu;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            horizontal-stretch: 1;
+                        Text {
+                            text: root.upd.title;
+                            font-size: Theme.fs-caption + 0.5px;
+                            color: Theme.dim;
                         }
                     }
-
-                    // Downloaded: installs at the next start, or now.
-                    if root.upd.state == 2 || root.upd.state == 3: VerticalLayout {
-                        padding-top: 6px;
+                    if root.upd.state == 0 && root.up-to-date: HorizontalLayout {
+                        alignment: center;
                         spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Icon {
-                                y: 1px;
-                                source: Icons.circle-check-big;
-                                size: 14px;
-                                colorize: Theme.ok;
-                            }
-                            Text {
-                                text: root.upd.title;
-                                font-size: 12.5px;
-                                font-weight: 600;
-                                color: Theme.ok;
-                                wrap: word-wrap;
-                                horizontal-stretch: 1;
-                            }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.circle-check;
+                            size: 15px;
+                            colorize: Theme.success;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Button {
-                                height: 30px;
-                                kind: ButtonKind.primary;
-                                font-size: 12.5px;
-                                icon: Icons.rotate-cw;
-                                text: root.upd.state == 3 ? T.tx.restarting : T.tx.restart-now;
-                                busy: root.upd.state == 3;
-                                clicked => { root.restart-update(); }
-                            }
-                            if root.upd.state == 2: Button {
-                                height: 30px;
-                                pad: 12px;
-                                font-size: 12.5px;
-                                text: T.tx.whats-new;
-                                icon: Icons.external-link;
-                                icon-after: true;
-                                clicked => { root.release-notes(); }
-                            }
+                        Text {
+                            text: T.tx.up-to-date;
+                            font-size: Theme.fs-caption + 0.5px;
+                            color: Theme.success;
                         }
                     }
-
-                    // The download failed, retries included.
-                    if root.upd.state == 4: VerticalLayout {
-                        padding-top: 6px;
-                        spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Icon {
-                                y: 1px;
-                                source: Icons.circle-alert;
-                                size: 14px;
-                                colorize: Theme.ba;
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                Text {
-                                    text: root.upd.title;
-                                    font-size: 12.5px;
-                                    font-weight: 650;
-                                    color: Theme.ba;
-                                    wrap: word-wrap;
-                                }
-                                Text {
-                                    text: root.upd.detail;
-                                    font-size: 12.5px;
-                                    color: Theme.mu;
-                                    wrap: word-wrap;
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Button {
-                                height: 30px;
-                                pad: 12px;
-                                font-size: 12.5px;
-                                icon: Icons.rotate-cw;
-                                text: T.tx.try-again;
-                                clicked => { root.retry-update(); }
-                            }
-                            Button {
-                                height: 30px;
-                                pad: 12px;
-                                font-size: 12.5px;
-                                text: T.tx.download-gh;
-                                icon: Icons.external-link;
-                                icon-after: true;
-                                clicked => { root.release-notes(); }
-                            }
-                        }
-                    }
-
-                    // A new version this copy can't install itself.
-                    if root.upd.state == 5: VerticalLayout {
-                        padding-top: 6px;
-                        spacing: 6px;
-                        VerticalLayout {
-                            Text {
-                                text: root.upd.title;
-                                font-size: 12.5px;
-                                font-weight: 650;
-                                color: Theme.tx;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: root.upd.detail;
-                                font-size: 12.5px;
-                                color: Theme.mu;
-                                wrap: word-wrap;
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            Button {
-                                height: 30px;
-                                pad: 12px;
-                                font-size: 12.5px;
-                                text: T.tx.get-on-gh;
-                                icon: Icons.external-link;
-                                icon-after: true;
-                                clicked => { root.release-notes(); }
-                            }
-                        }
+                    if root.upd.state == 0 && root.update-note.text != "": Text {
+                        text: root.update-note.text;
+                        font-size: Theme.fs-caption + 0.5px;
+                        color: root.update-note.kind == 3 ? Theme.error : Theme.dim;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
                     }
                 }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 14px;
-            Panel {
-                horizontal-stretch: 1;
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-                    SectionTitle {
-                        text: T.tx.creator-title.to-uppercase();
-                        color: Theme.acx;
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Rectangle {
-                            width: 60px;
-                            height: 60px;
-                            border-radius: 30px;
-                            background: Theme.acs;
-                            Rectangle {
-                                width: 56px;
-                                height: 56px;
-                                border-radius: 28px;
-                                background: Theme.sf;
-                            }
-                            Rectangle {
-                                width: 50px;
-                                height: 50px;
-                                border-radius: 25px;
-                                background: Theme.ac;
-                                clip: true;
-                                if !root.creator.has-avatar: Text {
-                                    text: root.creator.initial;
-                                    color: Theme.act;
-                                    font-size: 21px;
-                                    font-weight: 650;
-                                }
-                                if root.creator.has-avatar: Image {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    source: root.creator.avatar;
-                                    image-fit: cover;
-                                }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            if root.creator.ready: Text {
-                                text: root.creator.name;
-                                font-size: 17px;
-                                font-weight: 650;
-                                color: Theme.tx;
-                                overflow: elide;
-                            }
-                            if root.creator.ready && root.creator.handle != "": Text {
-                                text: root.creator.handle;
-                                font-size: 12px;
-                                color: Theme.mu;
-                            }
-                            if !root.creator.ready: VerticalLayout {
-                                spacing: 8px;
-                                Skeleton { width: 96px; height: 12px; }
-                                Skeleton { width: 64px; height: 9px; }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        vertical-stretch: 1;
-                        spacing: 8px;
+                if root.upd.state == 2 || root.upd.state == 3: VerticalLayout {
+                    padding-top: 20px;
+                    UpdateCard {
+                        icon: Icons.circle-check-big;
+                        ink: Theme.success;
+                        tint: Theme.success-tint;
+                        title: root.upd.title;
                         Button {
-                            y: parent.height - self.height;
-                            height: 32px;
-                            pad: 12px;
-                            font-size: 12.5px;
-                            icon: Icons.github;
-                            text: T.tx.profile;
-                            clicked => { root.open-url(root.creator.url); }
+                            kind: ButtonKind.suggested;
+                            icon: Icons.rotate-cw;
+                            text: root.upd.state == 3 ? T.tx.restarting : T.tx.restart-now;
+                            busy: root.upd.state == 3;
+                            clicked => { root.restart-update(); }
                         }
-                        BrandButton {
-                            y: parent.height - self.height;
-                            height: 32px;
-                            text: "Ko-fi";
-                            icon: Icons.kofi;
-                            top: #ff6b68;
-                            bottom: #f0504d;
-                            edge: #d8413e;
-                            ink: #2a0b0b;
-                            clicked => { root.open-url("https://ko-fi.com/kaii"); }
+                        if root.upd.state == 2: Button {
+                            text: T.tx.whats-new;
+                            icon: Icons.external-link;
+                            icon-after: true;
+                            clicked => { root.release-notes(); }
                         }
                     }
                 }
-            }
-            Panel {
-                horizontal-stretch: 1;
+                if root.upd.state == 4: VerticalLayout {
+                    padding-top: 20px;
+                    UpdateCard {
+                        icon: Icons.circle-alert;
+                        ink: Theme.error;
+                        tint: Theme.error-tint;
+                        title: root.upd.title;
+                        detail: root.upd.detail;
+                        Button {
+                            icon: Icons.rotate-cw;
+                            text: T.tx.try-again;
+                            clicked => { root.retry-update(); }
+                        }
+                        Button {
+                            text: T.tx.download-gh;
+                            icon: Icons.external-link;
+                            icon-after: true;
+                            clicked => { root.release-notes(); }
+                        }
+                    }
+                }
+                if root.upd.state == 5: VerticalLayout {
+                    padding-top: 20px;
+                    UpdateCard {
+                        icon: Icons.circle-arrow-up;
+                        ink: Theme.acx;
+                        tint: Theme.acs;
+                        title: root.upd.title;
+                        detail: root.upd.detail;
+                        Button {
+                            kind: ButtonKind.suggested;
+                            text: T.tx.get-on-gh;
+                            icon: Icons.external-link;
+                            icon-after: true;
+                            clicked => { root.release-notes(); }
+                        }
+                    }
+                }
+
                 VerticalLayout {
-                    padding: 16px;
+                    padding-top: 24px;
+                    BoxedList {
+                        fill: Theme.dialog-card-bg;
+                        LinkRow {
+                            icon: Icons.github;
+                            title: "GitHub";
+                            external: true;
+                            activated => { root.open-url("https://github.com/crweul/make-your-choice"); }
+                        }
+                        LinkRow {
+                            line: true;
+                            icon: Icons.message-circle;
+                            title: "Discord";
+                            subtitle: T.tx.discord-d;
+                            external: true;
+                            activated => { root.open-url("https://discord.gg/xEMyAA8gn8"); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-top: 18px;
+                    BoxedList {
+                        fill: Theme.dialog-card-bg;
+                        LinkRow {
+                            icon: Icons.users;
+                            title: T.tx.thanks-title;
+                            activated => { root.page = 1; }
+                        }
+                        LinkRow {
+                            line: true;
+                            icon: Icons.info;
+                            title: T.tx.build-title;
+                            activated => { root.page = 2; }
+                        }
+                        LinkRow {
+                            line: true;
+                            icon: Icons.file-text;
+                            title: T.tx.licenses;
+                            activated => { root.page = 3; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 18px;
+                    Text {
+                        max-width: 320px;
+                        text: T.tx.disclaimer;
+                        font-size: Theme.fs-caption;
+                        color: Theme.dim;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // ── Contributors ──────────────────────────────────
+        if root.page == 1: ScrollArea {
+            vertical-stretch: 1;
+            content-height: credits.preferred-height;
+            credits := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                padding: 24px;
+                padding-top: 8px;
+                spacing: 24px;
+                VerticalLayout {
                     spacing: 12px;
-                    alignment: start;
-                    SectionTitle { text: T.tx.build-title.to-uppercase(); }
-                    VerticalLayout {
-                        spacing: 6px;
-                        for row in root.build-rows: HorizontalLayout {
-                            spacing: 14px;
-                            Text {
-                                text: row.k;
-                                font-size: 12.5px;
-                                color: Theme.mu;
-                            }
-                            Text {
-                                text: row.v;
-                                font-size: 12.5px;
-                                font-weight: 500;
-                                color: Theme.tx;
-                                horizontal-alignment: right;
-                                horizontal-stretch: 1;
-                                overflow: elide;
-                            }
+                    GroupHeader { title: T.tx.creator-title; }
+                    BoxedList {
+                        fill: Theme.dialog-card-bg;
+                        PersonRow {
+                            person: root.creator;
+                            open => { root.open-url(root.creator.url); }
+                        }
+                        LinkRow {
+                            line: true;
+                            icon: Icons.kofi;
+                            icon-color: #ff5e5b;
+                            title: "Ko-fi";
+                            external: true;
+                            activated => { root.open-url("https://ko-fi.com/kaii"); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 12px;
+                    GroupHeader { title: T.tx.thanks-title; }
+                    BoxedList {
+                        fill: Theme.dialog-card-bg;
+                        for person[i] in root.thanks: PersonRow {
+                            line: i > 0;
+                            person: person;
+                            open => { root.open-url(person.url); }
                         }
                     }
                 }
             }
         }
 
-        Panel {
-            VerticalLayout {
-                padding: 16px;
-                spacing: 12px;
-                SectionTitle { text: T.tx.thanks-title.to-uppercase(); }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    for person in root.thanks: ThanksChip {
-                        person: person;
-                        open => { root.open-url(person.url); }
+        // ── This build ────────────────────────────────────
+        if root.page == 2: ScrollArea {
+            vertical-stretch: 1;
+            content-height: build.preferred-height;
+            build := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                padding: 24px;
+                padding-top: 8px;
+                BoxedList {
+                    fill: Theme.dialog-card-bg;
+                    for row[i] in root.build-rows: ActionRow {
+                        line: i > 0;
+                        min-row-height: 46px;
+                        title: row.k;
+                        Text {
+                            text: row.v;
+                            color: Theme.dim;
+                            horizontal-alignment: right;
+                        }
                     }
                 }
             }
         }
 
-        Panel {
-            VerticalLayout {
-                SettingRow {
-                    title: "Discord";
-                    desc: T.tx.discord-d;
-                    Button {
-                        height: 32px;
-                        pad: 12px;
+        // ── Third-party licenses ──────────────────────────
+        if root.page == 3: ScrollArea {
+            vertical-stretch: 1;
+            content-height: legal.preferred-height;
+            legal := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                padding: 24px;
+                padding-top: 8px;
+                spacing: 18px;
+                Text {
+                    text: T.tx.licenses-intro;
+                    color: Theme.dim;
+                    wrap: word-wrap;
+                }
+                BoxedList {
+                    fill: Theme.dialog-card-bg;
+                    for item[i] in root.licenses: ActionRow {
+                        line: i > 0;
+                        min-row-height: 42px;
+                        title: item.k;
+                        Text {
+                            text: item.v;
+                            font-size: Theme.fs-caption;
+                            color: Theme.dim;
+                        }
+                    }
+                }
+                BoxedList {
+                    fill: Theme.dialog-card-bg;
+                    ButtonRow {
+                        text: T.tx.licenses-all;
                         icon: Icons.external-link;
                         icon-after: true;
-                        text: T.tx.join;
-                        clicked => { root.open-url("https://discord.gg/xEMyAA8gn8"); }
+                        clicked => { root.open-url("https://github.com/crweul/make-your-choice/blob/main/THIRD-PARTY.md"); }
                     }
                 }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 14px;
-            padding-left: 2px;
-            Button {
-                kind: ButtonKind.quiet;
-                height: 28px;
-                pad: 8px;
-                font-size: 12px;
-                text-color: Theme.acx;
-                text: T.tx.licenses;
-                clicked => { root.show-licenses(); }
-            }
-            Text {
-                text: T.tx.disclaimer;
-                font-size: 12px;
-                color: Theme.fa;
-                vertical-alignment: center;
-                wrap: word-wrap;
-                horizontal-stretch: 1;
             }
         }
     }

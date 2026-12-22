@@ -1,4 +1,5 @@
-// Design tokens from the approved mockup (light and dark), plus the accent the app computes.
+// Adwaita design tokens (the libadwaita 1.7 named colors, light and dark), its type scale and
+// radii, plus the accent the app computes.
 
 export global Theme {
     in-out property <bool> dark: false;
@@ -6,66 +7,94 @@ export global Theme {
     // compositors don't, so there the windows draw a 1px edge themselves.
     in-out property <bool> window-border: false;
 
-    // Accent fill (contrast-safe with white text), its soft tint and its text color, per theme.
-    // Rust computes these from the system accent or Slate.
-    in-out property <color> ac: #5d6e79;
-    in-out property <color> acs-light: #e3e6e8;
-    in-out property <color> acs-dark: #2e3339;
-    in-out property <color> acx-light: #4d5c65;
-    in-out property <color> acx-dark: #bac3ca;
+    // Accent: the fill (contrast-safe with white text, accent-bg-color), its soft tint, and the
+    // standalone color for text and icons (accent-color), per theme. Rust computes these from the
+    // system accent or Slate.
+    in-out property <color> ac: #3584e4;
+    in-out property <color> acs-light: #dbe8fa;
+    in-out property <color> acs-dark: #23344a;
+    in-out property <color> acx-light: #0461be;
+    in-out property <color> acx-dark: #81b8f5;
 
     out property <color> acs: dark ? acs-dark : acs-light;
     out property <color> acx: dark ? acx-dark : acx-light;
-
-    out property <color> bg: dark ? #121214 : #f6f6f7;
-    out property <color> sf: dark ? #1a1a1d : #ffffff;
-    out property <color> sf2: dark ? #232327 : #f0f0f2;
-    out property <color> bd: dark ? #2f2f34 : #e3e3e7;
-    out property <color> tx: dark ? #f4f4f5 : #18181b;
-    out property <color> mu: dark ? #b4b4bc : #52525b;
-    out property <color> fa: dark ? #8e8e98 : #6b6b74;
+    // accent-fg-color: text on the accent fill.
     out property <color> act: #ffffff;
-    out property <color> ok: dark ? #4ade80 : #157a3a;
-    out property <color> oks: dark ? #16301f : #e5f5ea;
-    out property <color> wa: dark ? #fbbf24 : #a8520a;
-    out property <color> was: dark ? #33270f : #fcf1e3;
-    out property <color> ba: dark ? #f87171 : #b42318;
-    out property <color> bas: dark ? #3a1c1c : #fbe9e7;
-    // A terrible ping.
-    out property <color> te: dark ? #e879f9 : #a21caf;
-    // The "has updated" banner.
-    out property <color> upd: dark ? #166534 : #15803d;
-    out property <color> updx: dark ? #f0fdf4 : #ffffff;
-    out property <color> dng: dark ? #c0392e : #b42318;
-    out property <color> so: dark ? #70707a : #8a8a93;
-    out property <color> scrim: dark ? #0000008c : #18181b52;
-    out property <color> sw0: dark ? #2a2a2f : #e4e4e8;
 
-    // Raised ("3D") buttons: a soft vertical gradient, a 1px top highlight and a small shadow.
-    out property <brush> btn: dark ? @linear-gradient(180deg, #2d2d32 0%, #232327 100%) : @linear-gradient(180deg, #ffffff 0%, #f1f1f4 100%);
-    out property <color> btnbd: dark ? #3c3c43 : #d5d5db;
-    out property <color> btn-hi: dark ? #ffffff12 : #ffffffff;
-    out property <color> btn-shadow: dark ? #00000073 : #10101414;
+    // What the stylesheet calls currentColor before its alpha: every hover, pressed and selected
+    // tint is this at some opacity, so they suit any surface.
+    out property <color> ink: dark ? #ffffff : #000006;
+    // alpha(currentColor, x): the foreground is 80% opaque in the light theme.
+    public pure function a(x: float) -> color {
+        return ink.with-alpha(dark ? x : x * 0.8);
+    }
 
-    out property <brush> pri: @linear-gradient(180deg, ac 0%, ac.mix(#000000, 0.8) 100%);
-    out property <color> pribd: ac.mix(#000000, 0.68);
-    out property <brush> dngg: @linear-gradient(180deg, dng 0%, dng.mix(#000000, 0.8) 100%);
-    out property <color> dngbd: dng.mix(#000000, 0.68);
+    // Surfaces
+    out property <color> window-bg: dark ? #222226 : #fafafb;
+    out property <color> view-bg: dark ? #1d1d20 : #ffffff;
+    out property <color> headerbar-bg: dark ? #2e2e32 : #ffffff;
+    out property <color> headerbar-shade: dark ? #0000065c : #0000061f;
+    out property <color> sidebar-bg: dark ? #2e2e32 : #ebebed;
+    out property <color> sidebar-border: dark ? #0000065c : #00000612;
+    // Cards are white at 8% in the dark theme; solid here, so their shadow can't show through.
+    out property <color> card-bg: dark ? #343437 : #ffffff;
+    out property <color> card-shade: dark ? #0000065c : #00000612;
+    out property <color> dialog-bg: dark ? #36363a : #fafafb;
+    out property <color> dialog-card-bg: dark ? #46464a : #ffffff;
+    out property <color> popover-bg: dark ? #36363a : #ffffff;
+    out property <color> popover-border: dark ? #00000680 : #00000624;
+    out property <color> thumbnail-bg: dark ? #39393d : #ffffff;
+    out property <color> scrim: dark ? #00000066 : #00000640;
+    out property <color> shadow: dark ? #00000070 : #00000624;
 
-    out property <color> shadow: dark ? #00000059 : #1010141a;
+    // Text
+    out property <color> fg: dark ? #ffffff : #000006cc;
+    // dim-label: the foreground at 55%.
+    out property <color> dim: dark ? #ffffff8c : #00000670;
+    out property <color> faint: dark ? #ffffff5c : #00000647;
+    out property <color> border: dark ? #ffffff26 : #00000626;
 
-    // Type
-    // The windows' font family. Rust switches it to a copy of Zürich Sans with the alternative
-    // letterforms when the Russian UI has them on.
+    // Semantic colors: the fills, and the standalone variants for text and icons.
+    out property <color> success-bg: dark ? #26a269 : #2ec27e;
+    out property <color> success: dark ? #78e9ab : #007c3d;
+    out property <color> warning-bg: dark ? #cd9309 : #e5a50a;
+    out property <color> warning: dark ? #ffc252 : #905400;
+    out property <color> error-bg: dark ? #c01c28 : #e01b24;
+    out property <color> error: dark ? #ff938c : #c30000;
+    // A terrible ping: the palette's purple.
+    out property <color> purple: dark ? #dc8add : #9141ac;
+
+    // Tints behind status icons and tags.
+    out property <color> success-tint: success-bg.with-alpha(dark ? 0.22 : 0.16);
+    out property <color> warning-tint: warning-bg.with-alpha(dark ? 0.22 : 0.18);
+    out property <color> error-tint: error-bg.with-alpha(dark ? 0.24 : 0.12);
+    out property <color> neutral-tint: a(0.1);
+
+    // Old names the shared status helpers still read.
+    out property <color> tx: fg;
+    out property <color> mu: dim;
+    out property <color> fa: dim;
+    out property <color> ok: success;
+    out property <color> wa: warning;
+    out property <color> ba: error;
+    out property <color> te: purple;
+    out property <color> bd: border;
+
+    // Type. The windows' font family: Rust switches it to a copy of Zürich Sans with the
+    // alternative letterforms when the Russian UI has them on.
     in-out property <string> font: "Zürich Sans";
-    out property <length> fs: 13px;
-    out property <length> fs-small: 12px;
-    out property <length> fs-tiny: 11px;
     out property <string> mono: "Consolas";
+    // body (11pt), caption (9pt), title-4, title-2 and title-1, scaled to the 13px Windows UI.
+    out property <length> fs: 13.5px;
+    out property <length> fs-caption: 12px;
+    out property <length> fs-title-4: 16px;
+    out property <length> fs-title-2: 19px;
+    out property <length> fs-title-1: 25px;
 
-    // Shape
-    out property <length> r-card: 8px;
-    out property <length> r-btn: 6px;
-    out property <length> r-panel: 8px;
-    out property <length> r-small: 4px;
+    // Shape: buttons and menu rows, cards and boxed lists, windows, popovers and dialogs.
+    out property <length> r-btn: 9px;
+    out property <length> r-panel: 12px;
+    out property <length> r-small: 6px;
+    out property <length> r-dialog: 14px;
+    out property <length> r-card: 12px;
 }

@@ -1,4 +1,9 @@
 // Make Your Choice: the main window, the tray flyout (Windows) and the tray icon.
+//
+// The window follows the GNOME HIG: a split view with a sidebar (the app's name and main menu,
+// the pages, the connection status at the bottom) and the page under a flat header bar, which
+// holds the page's title or view switcher and the window controls. About is an about dialog;
+// confirmations are alert dialogs.
 
 import "../../../assets/fonts/ZurichSans-Variable.ttf";
 
@@ -6,297 +11,302 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T, Tx } from "tx.slint";
 import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile } from "structs.slint";
-import { Icon, Spinner, Dot, Button, ButtonKind, Card, Panel, ScrollArea, SectionTitle, Divider, BrandButton } from "widgets.slint";
-import { StatusCard, StatusIcon, StatusLook, MatchLine, QueueLine } from "status.slint";
+import { Icon, Spinner, Dot, Button, ButtonKind, Popover, PopoverItem, PopoverSeparator, StyleSwitcher } from "widgets.slint";
+import { StatusCard, StatusIcon, StatusBadge, StatusLook, MatchLine, QueueLine } from "status.slint";
 import { ServersView } from "views/servers.slint";
 import { MiscView } from "views/misc.slint";
 import { OptionsView } from "views/options.slint";
-import { AboutView } from "views/about.slint";
+import { AboutDialog } from "views/about.slint";
 import { MatchesView } from "views/matches.slint";
 import { SplashScreensView } from "views/splash.slint";
 
 export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile }
 
-component NavButton inherits Rectangle {
+// A row of the sidebar's page list (.navigation-sidebar).
+component SidebarRow inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> current;
     callback clicked;
-    height: 36px;
-    border-radius: Theme.r-btn;
-    background: current ? Theme.acs : ta.has-hover ? Theme.sf2 : transparent;
+    height: 38px;
+    border-radius: Theme.r-small + 2px;
+    background: ta.pressed ? Theme.a(0.16) : current ? Theme.a(0.1) : ta.has-hover ? Theme.a(0.07) : transparent;
     accessible-role: button;
     accessible-label: text;
     accessible-item-selected: current;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
         Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 18px;
-            colorize: root.current ? Theme.acx : Theme.mu;
+            size: 16px;
+            colorize: Theme.fg;
         }
         Text {
             text: root.text;
-            color: root.current ? Theme.acx : Theme.mu;
-            font-weight: root.current ? 600 : 500;
+            color: Theme.fg;
+            font-weight: root.current ? 700 : 400;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
         }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-component GhostButton inherits Rectangle {
+// The connection status at the bottom of the sidebar: opens the status popover.
+component StatusButton inherits Rectangle {
+    in property <StatusInfo> status;
+    in property <bool> open;
+    callback clicked;
+    height: 56px;
+    border-radius: Theme.r-btn;
+    background: ta.pressed ? Theme.a(0.16) : open ? Theme.a(0.1) : ta.has-hover ? Theme.a(0.07) : transparent;
+    accessible-role: button;
+    accessible-label: status.pill-label + ". " + (status.match-kind == MatchKind.idle ? T.tx.no-match : status.match-city + (status.match-ms == "" ? "" : ", " + status.match-ms));
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        StatusBadge {
+            y: (parent.height - self.height) / 2;
+            kind: root.status.kind;
+            size: 34px;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.status.pill-label;
+                font-weight: 700;
+                color: Theme.fg;
+                overflow: elide;
+            }
+            MatchLine {
+                status: root.status;
+                font-size: Theme.fs-caption;
+                show-ms: false;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A header bar button: flat, its background shows while hovered, pressed or its menu is open.
+component HeaderButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
+    in property <bool> checked;
+    // A dot on the icon: something needs attention.
+    in property <bool> dot;
+    in property <color> dot-color: Theme.ac;
     callback clicked;
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
     border-radius: Theme.r-btn;
-    background: ta.has-hover ? Theme.sf2 : transparent;
+    background: ta.pressed ? Theme.a(0.16) : checked ? Theme.a(0.1) : ta.has-hover ? Theme.a(0.07) : transparent;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.clicked(); }
     Icon {
         source: root.icon;
-        size: 15px;
-        colorize: Theme.fa;
+        size: 16px;
+        colorize: Theme.fg;
+    }
+    if root.dot: Rectangle {
+        x: 21px;
+        y: 7px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.dot-color;
     }
     ta := TouchArea {
         clicked => { root.clicked(); }
     }
 }
 
-// The merged status pill in the header: state on the left, the current match on the right.
-component StatusPill inherits Rectangle {
-    in property <StatusInfo> status;
-    in property <bool> open;
-    callback clicked;
-    height: 32px;
-    border-radius: Theme.r-btn;
-    background: Theme.btn;
-    border-width: 1px;
-    border-color: ta.has-hover || open ? Theme.fa : Theme.btnbd;
-    drop-shadow-offset-y: 1px;
-    drop-shadow-blur: 2px;
-    drop-shadow-color: Theme.btn-shadow;
-    clip: true;
-    min-width: lay.preferred-width;
-    preferred-width: lay.preferred-width;
-    horizontal-stretch: 0;
-    accessible-role: button;
-    accessible-label: status.pill-label + ". " + (status.match-kind == MatchKind.idle ? T.tx.no-match : status.match-city + (status.match-ms == "" ? "" : ", " + status.match-ms));
-    accessible-action-default => { root.clicked(); }
-
-    lay := HorizontalLayout {
-        Rectangle {
-            background: StatusLook.bg(root.status.kind);
-            preferred-width: state.preferred-width;
-            state := HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 6px;
-                StatusIcon {
-                    y: (parent.height - self.height) / 2;
-                    kind: root.status.kind;
-                    size: 14px;
-                }
-                Text {
-                    text: root.status.pill-label;
-                    color: StatusLook.fg(root.status.kind);
-                    font-size: 12px;
-                    font-weight: 650;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 8px;
-            spacing: 6px;
-            MatchLine {
-                status: root.status;
-                font-size: 12px;
-            }
-            Icon {
-                y: (parent.height - self.height) / 2;
-                source: Icons.chevron-down;
-                size: 14px;
-                colorize: Theme.fa;
-            }
-        }
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component Dialog inherits Rectangle {
-    in property <length> card-width: 400px;
-    callback dismissed();
-    background: Theme.scrim;
-    TouchArea {
-        clicked => { root.dismissed(); }
-    }
-    Rectangle {
-        width: root.card-width;
-        height: content.preferred-height;
-        background: Theme.sf;
-        border-width: 1px;
-        border-color: Theme.bd;
-        border-radius: Theme.r-panel;
-        drop-shadow-offset-y: 10px;
-        drop-shadow-blur: 30px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }
-        content := VerticalLayout {
-            padding: 20px;
-            spacing: 10px;
-            @children
-        }
-    }
-}
-
-// The sidebar's version when an update is ready (green) or couldn't be downloaded (red).
-component VersionLink inherits Rectangle {
-    in property <string> text;
-    in property <string> label;
+// The window's minimize and close buttons: icons on gray circles.
+component WindowButton inherits Rectangle {
     in property <image> icon;
-    in property <color> ink;
+    in property <string> label;
     callback clicked;
-    height: 22px;
-    preferred-width: lay.preferred-width;
-    horizontal-stretch: 0;
-    border-radius: Theme.r-small;
-    background: ta.has-hover ? Theme.sf2 : transparent;
+    width: 34px;
+    height: 34px;
     accessible-role: button;
-    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: ta.pressed ? Theme.a(0.3) : ta.has-hover ? Theme.a(0.15) : Theme.a(0.1);
+        Icon {
+            source: root.icon;
+            size: 16px;
+            colorize: Theme.fg;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A button of the header bar's view switcher: icon and label side by side.
+component SwitcherButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked;
+    height: 34px;
+    preferred-width: lay.preferred-width;
+    min-width: lay.preferred-width;
+    border-radius: Theme.r-btn;
+    background: ta.pressed ? Theme.a(0.16) : selected ? Theme.a(0.1) : ta.has-hover ? Theme.a(0.07) : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
     accessible-action-default => { root.clicked(); }
     lay := HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
-        spacing: 5px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
         Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 13px;
-            colorize: root.ink;
+            size: 16px;
+            colorize: Theme.fg;
         }
         Text {
             text: root.text;
-            color: root.ink;
-            font-size: 11px;
-            font-weight: 650;
+            font-weight: 700;
+            color: Theme.fg;
             vertical-alignment: center;
         }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// The green bar across the bottom of the window once a new version is downloaded.
+// AdwBanner, under the header bar once a new version is downloaded.
 component UpdateBanner inherits Rectangle {
     in property <bool> restarting;
-    // The window's width: the banner's own comes from the layout, which needs the message's.
-    in property <length> window-width;
     callback restart();
     callback close();
-    background: Theme.upd;
-    min-height: 40px;
+    background: Theme.ac.with-alpha(Theme.dark ? 0.34 : 0.22);
+    min-height: 46px;
     accessible-role: text;
     accessible-label: msg.text;
 
-    // Measures the link, so the message wraps before it rather than under it.
-    probe := Text {
-        visible: false;
-        text: T.tx.banner-restart;
-        font-size: 12.5px;
-        font-weight: 700;
-    }
-
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: root.restarting ? 14px : 6px;
+        padding-left: 46px;
+        padding-right: 8px;
         padding-top: 6px;
         padding-bottom: 6px;
         spacing: 10px;
-        if !root.restarting: Icon {
-            y: (parent.height - self.height) / 2;
-            source: Icons.circle-check-big;
-            size: 16px;
-            colorize: Theme.updx;
-        }
-        if root.restarting: Spinner {
-            y: (parent.height - self.height) / 2;
-            size: 16px;
-            tint: Theme.updx;
-        }
         HorizontalLayout {
             horizontal-stretch: 1;
-            alignment: start;
-            spacing: 5px;
+            alignment: center;
+            spacing: 8px;
+            if root.restarting: Spinner {
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+                tint: Theme.fg;
+            }
             msg := Text {
                 text: root.restarting ? T.tx.banner-restarting : T.tx.banner-t;
-                // Less the padding, the icon, the link and the close button.
-                max-width: root.restarting ? root.window-width - 54px
-                    : root.window-width - 69px - probe.preferred-width - 5px - 38px;
-                color: Theme.updx;
-                font-size: 12.5px;
-                wrap: word-wrap;
+                color: Theme.fg;
+                horizontal-alignment: center;
                 vertical-alignment: center;
-            }
-            if !root.restarting: Rectangle {
-                width: probe.preferred-width;
-                accessible-role: button;
-                accessible-label: T.tx.banner-restart;
-                accessible-action-default => { root.restart(); }
-                link := Text {
-                    text: T.tx.banner-restart;
-                    color: Theme.updx;
-                    font-size: 12.5px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                // Underline.
-                Rectangle {
-                    y: (parent.height + link.font-size) / 2 + 1px;
-                    height: 1px;
-                    background: Theme.updx;
-                }
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.restart(); }
-                }
+                wrap: word-wrap;
             }
         }
-        if !root.restarting: Rectangle {
+        if !root.restarting: Button {
             y: (parent.height - self.height) / 2;
-            width: 28px;
-            height: 28px;
-            border-radius: Theme.r-btn;
-            background: x-ta.has-hover ? #ffffff24 : transparent;
-            accessible-role: button;
-            accessible-label: T.tx.close;
-            accessible-action-default => { root.close(); }
-            Icon {
-                source: Icons.x;
-                size: 16px;
-                colorize: Theme.updx;
+            kind: ButtonKind.suggested;
+            text: T.tx.restart-now;
+            clicked => { root.restart(); }
+        }
+        if !root.restarting: Button {
+            y: (parent.height - self.height) / 2;
+            kind: ButtonKind.flat;
+            circular: true;
+            icon: Icons.window-close;
+            label: T.tx.close;
+            clicked => { root.close(); }
+        }
+        if root.restarting: Rectangle { width: 38px; }
+    }
+}
+
+// AdwAlertDialog: a heading, a body, and the responses side by side, over a dimmed window.
+component AlertDialog inherits Rectangle {
+    in property <string> heading;
+    in property <string> body;
+    in property <string> confirm;
+    callback cancel();
+    callback confirmed();
+    background: Theme.scrim;
+    TouchArea {
+        clicked => { root.cancel(); }
+    }
+    Rectangle {
+        width: 372px;
+        height: lay.preferred-height;
+        background: Theme.dialog-bg;
+        border-radius: Theme.r-dialog;
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff14 : #00000614;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: Theme.dark ? #00000099 : #0000064d;
+        accessible-role: groupbox;
+        accessible-label: root.heading;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 24px;
+            padding-top: 30px;
+            spacing: 12px;
+            Text {
+                text: root.heading;
+                font-size: Theme.fs-title-2;
+                font-weight: 800;
+                color: Theme.fg;
+                horizontal-alignment: center;
+                wrap: word-wrap;
             }
-            x-ta := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.close(); }
+            Text {
+                text: root.body;
+                color: Theme.fg;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: 12px;
+                spacing: 12px;
+                Button {
+                    width: 156px;
+                    height: 38px;
+                    text: T.tx.cancel;
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    width: 156px;
+                    height: 38px;
+                    kind: ButtonKind.destructive;
+                    text: root.confirm;
+                    clicked => { root.confirmed(); }
+                }
             }
         }
     }
@@ -306,16 +316,18 @@ export component AppWindow inherits Window {
     title: "Make Your Choice";
     icon: Icons.logo;
     no-frame: true;
-    width: 800px;
-    height: 620px;
-    background: Theme.bg;
+    width: 860px;
+    height: 640px;
+    background: Theme.window-bg;
     default-font-family: Theme.font;
-    default-font-size: 13px;
+    default-font-size: Theme.fs;
 
     // Navigation and header
     in-out property <int> view: 0;
     in property <StatusInfo> status;
     in-out property <bool> popover-open: false;
+    // The main menu, opened from the sidebar's header bar.
+    in-out property <bool> menu-open: false;
     in property <string> version;
     in property <UpdateInfo> upd;
 
@@ -372,7 +384,8 @@ export component AppWindow inherits Window {
     in property <Person> creator;
     in property <[Person]> thanks;
     in property <[KeyValue]> build-rows;
-    in-out property <bool> licenses-open: false;
+    // The about dialog's page: 0 the main page, 1 contributors, 2 this build, 3 licenses.
+    in-out property <int> about-page: 0;
     in property <[KeyValue]> licenses;
 
     // Matches
@@ -413,153 +426,46 @@ export component AppWindow inherits Window {
     callback close-banner();
     callback release-notes();
 
-    // Views: 0 Servers, 1 Misc, 2 Options, 3 About, 4 Matches, 5 Splash screens.
+    // Views: 0 Servers, 1 Misc, 2 Options, 3 About, 4 Matches, 5 Splash screens. About is a
+    // dialog over the page that was open, which `page` keeps.
+    private property <int> page: 0;
+    changed view => {
+        if (root.view != 3) {
+            root.page = root.view;
+        } else {
+            root.menu-open = false;
+        }
+    }
     private property <[string]> titles: [T.tx.servers, T.tx.misc, T.tx.options, T.tx.about, T.tx.matches, T.tx.lib-title];
     // Bumped when the language or the letterforms change. The Skia renderer can keep a text's old
-    // width after its text changes, so the header pill is rebuilt (and measured afresh) each time.
+    // width after its text changes, so text-sized buttons are rebuilt (and measured afresh) then.
     in property <int> text-epoch;
+    // The main menu marks About while an update is ready (accent) or couldn't be downloaded (red).
+    private property <bool> update-flag: (root.upd.state == 2 && !root.upd.banner) || root.upd.state == 4 || root.upd.state == 5;
+    private property <color> update-flag-color: root.upd.state == 4 ? Theme.error-bg : Theme.ac;
+    private property <length> sidebar-w: 236px;
 
     if Theme.window-border: Rectangle {
         border-width: 1px;
-        border-color: Theme.bd;
+        border-color: Theme.border;
     }
 
-    VerticalLayout {
+    HorizontalLayout {
         padding: Theme.window-border ? 1px : 0px;
 
-        HorizontalLayout {
-            vertical-stretch: 1;
-
-            // ── Rail ───────────────────────────────────────
+        // ── Sidebar ────────────────────────────────────────
+        Rectangle {
+            width: root.sidebar-w;
+            background: Theme.sidebar-bg;
             Rectangle {
-                width: 160px;
-                background: Theme.sf;
-                Rectangle {
-                    x: parent.width - 1px;
-                    width: 1px;
-                    background: Theme.bd;
-                }
-                VerticalLayout {
-                    padding-left: 12px;
-                    padding-right: 13px;
-                    padding-top: 14px;
-                    padding-bottom: 12px;
-                    spacing: 4px;
-
-                    HorizontalLayout {
-                        padding-left: 2px;
-                        padding-bottom: 14px;
-                        spacing: 9px;
-                        Image {
-                            source: Icons.logo;
-                            width: 38px;
-                            height: 38px;
-                        }
-                        Text {
-                            text: "Make Your\nChoice";
-                            font-weight: 650;
-                            font-size: 13px;
-                            color: Theme.tx;
-                            vertical-alignment: center;
-                        }
-                    }
-
-                    NavButton {
-                        text: T.tx.servers;
-                        icon: Icons.globe;
-                        current: root.view == 0;
-                        clicked => { root.navigate(0); }
-                    }
-                    NavButton {
-                        text: T.tx.matches;
-                        icon: Icons.history;
-                        current: root.view == 4;
-                        clicked => { root.navigate(4); }
-                    }
-                    NavButton {
-                        text: T.tx.lib-title;
-                        icon: Icons.image;
-                        current: root.view == 5;
-                        clicked => {
-                            root.library-tab = root.splash-tab;
-                            root.navigate(5);
-                        }
-                    }
-                    NavButton {
-                        text: T.tx.misc;
-                        icon: Icons.layout-grid;
-                        current: root.view == 1;
-                        clicked => { root.navigate(1); }
-                    }
-                    NavButton {
-                        text: T.tx.options;
-                        icon: Icons.sliders;
-                        current: root.view == 2;
-                        clicked => { root.navigate(2); }
-                    }
-
-                    Rectangle { vertical-stretch: 1; }
-
-                    VerticalLayout {
-                        spacing: 6px;
-                        BrandButton {
-                            text: "GitHub";
-                            icon: Icons.github;
-                            top: #7a60a1;
-                            bottom: #634a88;
-                            edge: #523d73;
-                            ink: #ffffff;
-                            clicked => { root.open-url("https://github.com/crweul/make-your-choice"); }
-                        }
-                        Button {
-                            icon: Icons.info;
-                            text: T.tx.about;
-                            font-size: 12.5px;
-                            font-weight: 600;
-                            pad: 12px;
-                            selected: root.view == 3;
-                            text-color: root.view == 3 ? Theme.acx : Theme.tx;
-                            clicked => { root.navigate(3); }
-                        }
-                        if root.upd.state == 2 && !root.upd.banner: HorizontalLayout {
-                            alignment: center;
-                            VersionLink {
-                                text: root.upd.ready-label;
-                                label: root.upd.title;
-                                icon: Icons.circle-arrow-up;
-                                ink: Theme.ok;
-                                clicked => { root.navigate(3); }
-                            }
-                        }
-                        if root.upd.state == 4: HorizontalLayout {
-                            alignment: center;
-                            VersionLink {
-                                text: "v" + root.version;
-                                label: root.upd.title;
-                                icon: Icons.circle-alert;
-                                ink: Theme.ba;
-                                clicked => { root.navigate(3); }
-                            }
-                        }
-                        if !(root.upd.state == 2 && !root.upd.banner) && root.upd.state != 4: Text {
-                            height: 22px;
-                            text: "v" + root.version;
-                            font-size: 11px;
-                            color: Theme.fa;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.sidebar-border;
             }
-
-            // ── Content ────────────────────────────────────
             VerticalLayout {
-                horizontal-stretch: 1;
-
+                // The sidebar's header bar: the app's name and its main menu.
                 Rectangle {
-                    height: 58px;
-                    // Dragging the empty header moves the window.
+                    height: 47px;
                     TouchArea {
                         pointer-event(ev) => {
                             if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
@@ -567,146 +473,285 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    HorizontalLayout {
-                        padding-left: 22px;
-                        padding-right: 12px;
-                        spacing: 10px;
-                        Text {
-                            text: root.titles[root.view];
-                            font-size: 19px;
-                            font-weight: 650;
-                            letter-spacing: -0.2px;
-                            color: Theme.tx;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                            accessible-role: none;
-                        }
-                        for epoch in [root.text-epoch]: StatusPill {
-                            y: (parent.height - self.height) / 2;
-                            status: root.status;
-                            open: root.popover-open;
-                            clicked => { root.popover-open = !root.popover-open; }
-                        }
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            spacing: 2px;
-                            GhostButton {
-                                y: (parent.height - self.height) / 2;
-                                icon: Icons.minus;
-                                label: T.tx.minimize;
-                                clicked => { root.minimize(); }
-                            }
-                            GhostButton {
-                                y: (parent.height - self.height) / 2;
-                                icon: Icons.x;
-                                label: T.tx.close;
-                                clicked => { root.close-window(); }
-                            }
+                    Text {
+                        x: 46px;
+                        width: parent.width - 92px;
+                        height: parent.height;
+                        text: "Make Your Choice";
+                        font-weight: 700;
+                        color: Theme.fg;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                    HeaderButton {
+                        x: parent.width - self.width - 7px;
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.menu;
+                        label: T.tx.main-menu;
+                        checked: root.menu-open;
+                        dot: root.update-flag;
+                        dot-color: root.update-flag-color;
+                        clicked => {
+                            root.popover-open = false;
+                            root.menu-open = !root.menu-open;
                         }
                     }
                 }
 
-                if root.view == 0: ServersView {
-                    vertical-stretch: 1;
-                    groups: root.groups;
-                    dirty: root.dirty;
-                    note: root.servers-note;
-                    can-apply: root.can-apply;
-                    can-disable: root.can-disable;
-                    busy: root.busy;
-                    toggle-region(code) => { root.toggle-region(code); }
-                    apply => { root.apply(); }
-                    disable => { root.disable(); }
-                    undo => { root.undo(); }
+                VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 9px;
+                    padding-top: 2px;
+                    spacing: 2px;
+                    accessible-role: list;
+                    accessible-label: T.tx.main-nav;
+                    SidebarRow {
+                        text: T.tx.servers;
+                        icon: Icons.globe;
+                        current: root.page == 0;
+                        clicked => { root.navigate(0); }
+                    }
+                    SidebarRow {
+                        text: T.tx.matches;
+                        icon: Icons.history;
+                        current: root.page == 4;
+                        clicked => { root.navigate(4); }
+                    }
+                    SidebarRow {
+                        text: T.tx.lib-title;
+                        icon: Icons.image;
+                        current: root.page == 5;
+                        clicked => {
+                            root.library-tab = root.splash-tab;
+                            root.navigate(5);
+                        }
+                    }
+                    SidebarRow {
+                        text: T.tx.misc;
+                        icon: Icons.layout-grid;
+                        current: root.page == 1;
+                        clicked => { root.navigate(1); }
+                    }
+                    SidebarRow {
+                        text: T.tx.options;
+                        icon: Icons.sliders;
+                        current: root.page == 2;
+                        clicked => { root.navigate(2); }
+                    }
                 }
-                if root.view == 1: MiscView {
-                    vertical-stretch: 1;
-                    trailer-skipped: root.trailer-skipped;
-                    has-folder: root.has-folder;
-                    game-note: root.game-note;
-                    hosts-note: root.hosts-note;
-                    toggle-trailer => { root.toggle-trailer(); }
-                    open-hosts-folder => { root.open-hosts-folder(); }
-                    reset-hosts => { root.reset-dialog-open = true; }
-                }
-                if root.view == 5: SplashScreensView {
-                    vertical-stretch: 1;
-                    tiles: root.splash-tiles;
-                    counts: root.splash-counts;
-                    busy: root.presets-busy;
-                    status: root.presets-status;
-                    progress: root.presets-progress;
-                    tab <=> root.library-tab;
-                    note: root.game-note;
-                    pick(id) => { root.pick-splash(id); }
-                    remove(id) => { root.remove-splash(id); }
-                    add => { root.add-splash(); }
-                }
-                if root.view == 2: OptionsView {
-                    vertical-stretch: 1;
-                    strict: root.strict;
-                    strict-pending: root.strict-pending;
-                    strict-desc: root.strict-desc;
-                    theme-mode: root.theme-mode;
-                    accent-mode: root.accent-mode;
-                    system-accent: root.system-accent;
-                    accent-hint: root.accent-hint;
-                    lang-options: root.lang-options;
-                    lang-index: root.lang-index;
-                    lang-hint: root.lang-hint;
-                    letterforms-shown: root.letterforms-shown;
-                    alt-letterforms: root.alt-letterforms;
-                    start-login: root.start-login;
-                    to-tray: root.to-tray;
-                    notify: root.notify;
-                    folder-path: root.folder-path;
-                    folder-note: root.folder-note;
-                    toggle-strict => { root.toggle-strict(); }
-                    go-servers => { root.navigate(0); }
-                    set-theme(i) => { root.set-theme(i); }
-                    set-accent(i) => { root.set-accent(i); }
-                    set-lang(i) => { root.set-lang(i); }
-                    toggle-letterforms => { root.toggle-letterforms(); }
-                    toggle-start => { root.toggle-start(); }
-                    toggle-tray => { root.toggle-tray(); }
-                    toggle-notify => { root.toggle-notify(); }
-                    change-folder => { root.change-folder(); }
-                    restore-defaults => { root.restore-defaults(); }
-                }
-                if root.view == 4: MatchesView {
-                    vertical-stretch: 1;
-                    current: root.match-now;
-                    days: root.match-days;
-                    summary: root.match-summary;
-                    clear-history => { root.clear-dialog-open = true; }
-                }
-                if root.view == 3: AboutView {
-                    vertical-stretch: 1;
-                    version: root.version;
-                    checking: root.checking;
-                    up-to-date: root.up-to-date;
-                    update-note: root.update-note;
-                    upd: root.upd;
-                    creator: root.creator;
-                    thanks: root.thanks;
-                    build-rows: root.build-rows;
-                    check-updates => { root.check-updates(); }
-                    restart-update => { root.restart-update(); }
-                    retry-update => { root.retry-update(); }
-                    release-notes => { root.release-notes(); }
-                    open-url(url) => { root.open-url(url); }
-                    show-licenses => { root.licenses-open = true; }
+
+                Rectangle { vertical-stretch: 1; }
+
+                for epoch in [root.text-epoch]: VerticalLayout {
+                    padding: 8px;
+                    padding-right: 9px;
+                    StatusButton {
+                        status: root.status;
+                        open: root.popover-open;
+                        clicked => {
+                            root.menu-open = false;
+                            root.popover-open = !root.popover-open;
+                        }
+                    }
                 }
             }
+        }
+
+        // ── Content ────────────────────────────────────────
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            // The page's header bar: its title, or the view switcher, and the window controls.
+            Rectangle {
+                height: 47px;
+                TouchArea {
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            root.drag-window();
+                        }
+                    }
+                }
+                if root.page != 5: Text {
+                    x: 84px;
+                    width: parent.width - 168px;
+                    height: parent.height;
+                    text: root.titles[root.page];
+                    font-weight: 700;
+                    color: Theme.fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                if root.page == 5: HorizontalLayout {
+                    alignment: center;
+                    accessible-role: tab-list;
+                    for epoch in [root.text-epoch]: HorizontalLayout {
+                        spacing: 4px;
+                        SwitcherButton {
+                            y: (parent.height - self.height) / 2;
+                            text: T.tx.lib-official;
+                            icon: Icons.image;
+                            selected: root.library-tab == 0;
+                            clicked => { root.library-tab = 0; }
+                        }
+                        SwitcherButton {
+                            y: (parent.height - self.height) / 2;
+                            text: T.tx.lib-custom;
+                            icon: Icons.user-round;
+                            selected: root.library-tab == 1;
+                            clicked => { root.library-tab = 1; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    x: parent.width - self.width - 7px;
+                    width: self.preferred-width;
+                    spacing: 0;
+                    WindowButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.window-minimize;
+                        label: T.tx.minimize;
+                        clicked => { root.minimize(); }
+                    }
+                    WindowButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.window-close;
+                        label: T.tx.close;
+                        clicked => { root.close-window(); }
+                    }
+                }
             }
 
-        // ── Update banner ──────────────────────────────
-        if root.upd.banner: UpdateBanner {
-            window-width: root.width - (Theme.window-border ? 2px : 0px);
-            restarting: root.upd.state == 3;
-            restart => { root.restart-update(); }
-            close => { root.close-banner(); }
+            if root.upd.banner: UpdateBanner {
+                restarting: root.upd.state == 3;
+                restart => { root.restart-update(); }
+                close => { root.close-banner(); }
+            }
+
+            if root.page == 0: ServersView {
+                vertical-stretch: 1;
+                groups: root.groups;
+                dirty: root.dirty;
+                note: root.servers-note;
+                can-apply: root.can-apply;
+                can-disable: root.can-disable;
+                busy: root.busy;
+                toggle-region(code) => { root.toggle-region(code); }
+                apply => { root.apply(); }
+                disable => { root.disable(); }
+                undo => { root.undo(); }
+            }
+            if root.page == 1: MiscView {
+                vertical-stretch: 1;
+                trailer-skipped: root.trailer-skipped;
+                has-folder: root.has-folder;
+                game-note: root.game-note;
+                hosts-note: root.hosts-note;
+                toggle-trailer => { root.toggle-trailer(); }
+                open-hosts-folder => { root.open-hosts-folder(); }
+                reset-hosts => { root.reset-dialog-open = true; }
+            }
+            if root.page == 5: SplashScreensView {
+                vertical-stretch: 1;
+                tiles: root.splash-tiles;
+                counts: root.splash-counts;
+                busy: root.presets-busy;
+                status: root.presets-status;
+                progress: root.presets-progress;
+                tab <=> root.library-tab;
+                note: root.game-note;
+                pick(id) => { root.pick-splash(id); }
+                remove(id) => { root.remove-splash(id); }
+                add => { root.add-splash(); }
+            }
+            if root.page == 2: OptionsView {
+                vertical-stretch: 1;
+                strict: root.strict;
+                strict-pending: root.strict-pending;
+                strict-desc: root.strict-desc;
+                theme-mode: root.theme-mode;
+                accent-mode: root.accent-mode;
+                system-accent: root.system-accent;
+                accent-hint: root.accent-hint;
+                lang-options: root.lang-options;
+                lang-index: root.lang-index;
+                lang-hint: root.lang-hint;
+                letterforms-shown: root.letterforms-shown;
+                alt-letterforms: root.alt-letterforms;
+                start-login: root.start-login;
+                to-tray: root.to-tray;
+                notify: root.notify;
+                folder-path: root.folder-path;
+                folder-note: root.folder-note;
+                toggle-strict => { root.toggle-strict(); }
+                go-servers => { root.navigate(0); }
+                set-theme(i) => { root.set-theme(i); }
+                set-accent(i) => { root.set-accent(i); }
+                set-lang(i) => { root.set-lang(i); }
+                toggle-letterforms => { root.toggle-letterforms(); }
+                toggle-start => { root.toggle-start(); }
+                toggle-tray => { root.toggle-tray(); }
+                toggle-notify => { root.toggle-notify(); }
+                change-folder => { root.change-folder(); }
+                restore-defaults => { root.restore-defaults(); }
+            }
+            if root.page == 4: MatchesView {
+                vertical-stretch: 1;
+                current: root.match-now;
+                days: root.match-days;
+                summary: root.match-summary;
+                clear-history => { root.clear-dialog-open = true; }
+            }
+        }
+    }
+
+    // ── Main menu ──────────────────────────────────────
+    if root.menu-open: TouchArea {
+        clicked => { root.menu-open = false; }
+    }
+    if root.menu-open: Popover {
+        x: root.sidebar-w - 24px - 125px;
+        y: 41px;
+        width: 250px;
+        arrow-x: 125px;
+        inset: 6px;
+        StyleSwitcher {
+            padding-top: 6px;
+            padding-bottom: 6px;
+            mode: root.theme-mode;
+            labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+            picked(i) => { root.set-theme(i); }
+        }
+        PopoverSeparator { }
+        PopoverItem {
+            text: "GitHub";
+            icon: Icons.external-link;
+            clicked => {
+                root.menu-open = false;
+                root.open-url("https://github.com/crweul/make-your-choice");
+            }
+        }
+        PopoverItem {
+            text: "Discord";
+            icon: Icons.external-link;
+            clicked => {
+                root.menu-open = false;
+                root.open-url("https://discord.gg/xEMyAA8gn8");
+            }
+        }
+        PopoverSeparator { }
+        PopoverItem {
+            text: T.tx.about-app;
+            dot: root.update-flag;
+            dot-color: root.update-flag-color;
+            clicked => {
+                root.menu-open = false;
+                root.about-page = 0;
+                root.navigate(3);
+            }
         }
     }
 
@@ -714,23 +759,14 @@ export component AppWindow inherits Window {
     if root.popover-open: TouchArea {
         clicked => { root.popover-open = false; }
     }
-    if root.popover-open: Rectangle {
-        x: root.width - 88px - 340px;
-        y: 50px;
-        width: 340px;
-        height: card.preferred-height + 32px;
-        background: Theme.sf;
-        border-width: 1px;
-        border-color: Theme.bd;
-        border-radius: Theme.r-panel;
-        drop-shadow-offset-y: 10px;
-        drop-shadow-blur: 30px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }
-        card := StatusCard {
-            x: 16px;
-            y: 16px;
-            width: parent.width - 32px;
+    if root.popover-open: Popover {
+        x: 8px;
+        y: root.height - 66px - self.height;
+        width: 352px;
+        arrow-x: root.sidebar-w / 2 - 8px;
+        arrow-down: true;
+        inset: 16px;
+        StatusCard {
             status: root.status;
             disable => {
                 root.popover-open = false;
@@ -743,168 +779,61 @@ export component AppWindow inherits Window {
         }
     }
 
+    // ── About ──────────────────────────────────────────
+    if root.view == 3: Rectangle {
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                root.about-page = 0;
+                root.navigate(root.page);
+            }
+        }
+        AboutDialog {
+            width: 440px;
+            height: min(560px, root.height - 88px);
+            version: root.version;
+            checking: root.checking;
+            up-to-date: root.up-to-date;
+            update-note: root.update-note;
+            upd: root.upd;
+            creator: root.creator;
+            thanks: root.thanks;
+            build-rows: root.build-rows;
+            licenses: root.licenses;
+            page <=> root.about-page;
+            close => {
+                root.about-page = 0;
+                root.navigate(root.page);
+            }
+            check-updates => { root.check-updates(); }
+            restart-update => { root.restart-update(); }
+            retry-update => { root.retry-update(); }
+            release-notes => { root.release-notes(); }
+            open-url(url) => { root.open-url(url); }
+        }
+    }
+
     // ── Reset hosts dialog ─────────────────────────────
-    if root.reset-dialog-open: Dialog {
-        dismissed => { root.reset-dialog-open = false; }
-        HorizontalLayout {
-            spacing: 10px;
-            Rectangle {
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                background: Theme.was;
-                Icon {
-                    source: Icons.triangle-alert;
-                    size: 17px;
-                    colorize: Theme.wa;
-                }
-            }
-            Text {
-                text: T.tx.dlg-t;
-                font-size: 16px;
-                font-weight: 650;
-                color: Theme.tx;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-        }
-        Text {
-            text: T.tx.dlg-d;
-            color: Theme.mu;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            alignment: end;
-            Button {
-                text: T.tx.cancel;
-                clicked => { root.reset-dialog-open = false; }
-            }
-            Button {
-                kind: ButtonKind.danger;
-                text: T.tx.reset-confirm;
-                clicked => {
-                    root.reset-dialog-open = false;
-                    root.confirm-reset-hosts();
-                }
-            }
+    if root.reset-dialog-open: AlertDialog {
+        heading: T.tx.dlg-t;
+        body: T.tx.dlg-d;
+        confirm: T.tx.reset-confirm;
+        cancel => { root.reset-dialog-open = false; }
+        confirmed => {
+            root.reset-dialog-open = false;
+            root.confirm-reset-hosts();
         }
     }
 
     // ── Clear match history dialog ─────────────────────
-    if root.clear-dialog-open: Dialog {
-        dismissed => { root.clear-dialog-open = false; }
-        HorizontalLayout {
-            spacing: 10px;
-            Rectangle {
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                background: Theme.bas;
-                Icon {
-                    source: Icons.trash;
-                    size: 16px;
-                    colorize: Theme.ba;
-                }
-            }
-            Text {
-                text: T.tx.clear-t;
-                font-size: 16px;
-                font-weight: 650;
-                color: Theme.tx;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                wrap: word-wrap;
-            }
-        }
-        Text {
-            text: T.tx.clear-d;
-            color: Theme.mu;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            alignment: end;
-            Button {
-                text: T.tx.cancel;
-                clicked => { root.clear-dialog-open = false; }
-            }
-            Button {
-                kind: ButtonKind.danger;
-                text: T.tx.clear-confirm;
-                clicked => {
-                    root.clear-dialog-open = false;
-                    root.clear-history();
-                }
-            }
-        }
-    }
-
-    // ── Third-party licenses ───────────────────────────
-    if root.licenses-open: Dialog {
-        card-width: 460px;
-        dismissed => { root.licenses-open = false; }
-        Text {
-            text: T.tx.licenses;
-            font-size: 16px;
-            font-weight: 650;
-            color: Theme.tx;
-        }
-        Text {
-            text: T.tx.licenses-intro;
-            color: Theme.mu;
-            wrap: word-wrap;
-        }
-        Rectangle {
-            height: 260px;
-            border-width: 1px;
-            border-color: Theme.bd;
-            border-radius: Theme.r-card;
-            ScrollArea {
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    width: parent.width;
-                    padding: 6px;
-                    for item in root.licenses: HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 12px;
-                        height: 26px;
-                        spacing: 12px;
-                        Text {
-                            text: item.k;
-                            color: Theme.tx;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: item.v;
-                            color: Theme.mu;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-            }
-        }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            alignment: end;
-            Button {
-                icon: Icons.external-link;
-                icon-after: true;
-                text: T.tx.licenses-all;
-                clicked => { root.open-url("https://github.com/crweul/make-your-choice/blob/main/THIRD-PARTY.md"); }
-            }
-            Button {
-                kind: ButtonKind.primary;
-                text: T.tx.close;
-                clicked => { root.licenses-open = false; }
-            }
+    if root.clear-dialog-open: AlertDialog {
+        heading: T.tx.clear-t;
+        body: T.tx.clear-d;
+        confirm: T.tx.clear-confirm;
+        cancel => { root.clear-dialog-open = false; }
+        confirmed => {
+            root.clear-dialog-open = false;
+            root.clear-history();
         }
     }
 }
@@ -917,16 +846,16 @@ component TrayItem inherits Rectangle {
     in property <bool> accent;
     in property <bool> good;
     callback clicked;
-    height: 32px;
-    border-radius: Theme.r-btn;
-    background: ta.has-hover && enabled ? Theme.sf2 : transparent;
+    height: 34px;
+    border-radius: Theme.r-small;
+    background: !enabled ? transparent : ta.pressed ? Theme.a(0.16) : ta.has-hover ? Theme.a(0.07) : transparent;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { if (enabled) { root.clicked(); } }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        spacing: 10px;
+        spacing: 12px;
         if root.busy: Spinner {
             y: (parent.height - self.height) / 2;
             size: 16px;
@@ -935,12 +864,13 @@ component TrayItem inherits Rectangle {
             y: (parent.height - self.height) / 2;
             source: root.icon;
             size: 16px;
-            colorize: root.good ? Theme.ok : root.accent ? Theme.acx : Theme.mu;
+            colorize: root.good ? Theme.success : root.accent ? Theme.acx : Theme.fg;
         }
         Text {
             text: root.text;
-            color: !root.enabled ? Theme.mu : root.good ? Theme.ok : root.accent ? Theme.acx : Theme.tx;
-            font-weight: root.accent || root.good ? 600 : 400;
+            color: root.good ? Theme.success : root.accent ? Theme.acx : Theme.fg;
+            opacity: root.enabled ? 1 : 0.5;
+            font-weight: root.accent || root.good ? 700 : 400;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
@@ -951,16 +881,17 @@ component TrayItem inherits Rectangle {
     }
 }
 
-// The small menu that opens from the tray icon on Windows (a native menu on Linux).
+// The small menu that opens from the tray icon on Windows (a native menu on Linux), drawn as a
+// GTK popover menu.
 export component TrayFlyout inherits Window {
     title: "Make Your Choice tray";
     no-frame: true;
     always-on-top: true;
     width: 296px;
     height: lay.preferred-height + 2px;
-    background: Theme.sf;
+    background: Theme.popover-bg;
     default-font-family: Theme.font;
-    default-font-size: 13px;
+    default-font-size: Theme.fs;
 
     in property <StatusInfo> status;
     // Restart to update, or a version this copy can't install itself; empty: none.
@@ -973,7 +904,7 @@ export component TrayFlyout inherits Window {
 
     if Theme.window-border: Rectangle {
         border-width: 1px;
-        border-color: Theme.bd;
+        border-color: Theme.popover-border;
     }
 
     lay := VerticalLayout {
@@ -982,77 +913,36 @@ export component TrayFlyout inherits Window {
         width: root.width - (Theme.window-border ? 2px : 0px);
         padding: 6px;
 
-        VerticalLayout {
+        HorizontalLayout {
             padding: 8px;
             padding-bottom: 10px;
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 8px;
-                Image {
-                    y: (parent.height - self.height) / 2;
-                    source: Icons.logo;
-                    width: 20px;
-                    height: 20px;
-                }
-                Text {
-                    text: "Make Your Choice";
-                    font-weight: 650;
-                    color: Theme.tx;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-                Rectangle {
-                    height: 22px;
-                    border-radius: Theme.r-small;
-                    background: StatusLook.bg(root.status.kind);
-                    min-width: chip.preferred-width;
-                    preferred-width: chip.preferred-width;
-                    chip := HorizontalLayout {
-                        padding-left: 7px;
-                        padding-right: 9px;
-                        spacing: 5px;
-                        StatusIcon {
-                            y: (parent.height - self.height) / 2;
-                            kind: root.status.kind;
-                            size: 12px;
-                        }
-                        Text {
-                            text: root.status.pill-label;
-                            color: StatusLook.fg(root.status.kind);
-                            font-size: 11.5px;
-                            font-weight: 650;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+            spacing: 12px;
+            StatusBadge {
+                y: 1px;
+                kind: root.status.kind;
+                size: 34px;
             }
             VerticalLayout {
-                padding-left: 28px;
                 spacing: 2px;
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.status.pill-label;
+                    font-weight: 700;
+                    color: Theme.fg;
+                    overflow: elide;
+                }
                 MatchLine { status: root.status; }
-                if root.status.match-kind == MatchKind.foreign: HorizontalLayout {
-                    padding-left: 20px;
-                    Text {
-                        text: T.tx.not-yours-short;
-                        font-size: 12px;
-                        color: Theme.wa;
-                    }
+                if root.status.match-kind == MatchKind.foreign: Text {
+                    text: T.tx.not-yours-short;
+                    font-size: Theme.fs-caption;
+                    color: Theme.warning;
                 }
                 if root.status.queue-text != "": QueueLine { text: root.status.queue-text; }
             }
         }
 
-        Rectangle {
-            height: 9px;
-            Rectangle {
-                x: 4px;
-                y: 0;
-                width: parent.width - 8px;
-                height: 1px;
-                background: Theme.bd;
-            }
-        }
+        PopoverSeparator { }
 
         if root.status.can-disable: TrayItem {
             icon: Icons.circle-minus;
@@ -1071,16 +961,7 @@ export component TrayFlyout inherits Window {
             good: root.update-ready;
             clicked => { root.update(); }
         }
-        if root.status.kind != StatusKind.off || root.update-label != "": Rectangle {
-            height: 9px;
-            Rectangle {
-                x: 4px;
-                y: 4px;
-                width: parent.width - 8px;
-                height: 1px;
-                background: Theme.bd;
-            }
-        }
+        if root.status.kind != StatusKind.off || root.update-label != "": PopoverSeparator { }
         TrayItem {
             icon: Icons.app-window;
             text: T.tx.tray-open;
