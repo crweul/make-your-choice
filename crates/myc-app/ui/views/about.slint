@@ -16,6 +16,9 @@ component Skeleton inherits Rectangle {
 component PersonRow inherits Rectangle {
     in property <Person> person;
     in property <bool> line;
+    // The space around the picture and name: more on the creator's card.
+    in property <length> pad-x: 12px;
+    in property <length> pad-y: 8px;
     callback open();
     min-height: 56px;
     background: ta.pressed && root.person.ready ? Theme.a(0.08) : ta.has-hover && root.person.ready ? Theme.a(0.03) : transparent;
@@ -32,10 +35,10 @@ component PersonRow inherits Rectangle {
         enabled: root.person.ready;
         clicked => { root.open(); }
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 8px;
-            padding-bottom: 8px;
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            padding-top: root.pad-y;
+            padding-bottom: root.pad-y;
             spacing: 12px;
             Avatar {
                 y: (parent.height - self.height) / 2;
@@ -76,14 +79,16 @@ component PersonRow inherits Rectangle {
     }
 }
 
-// Support on Ko-fi: a pill button (.pill) in Ko-fi's coral with its cup, which lightens when
-// hovered and darkens when pressed, as the suggested button does.
+// Support on Ko-fi: a 44px button in Ko-fi's coral with its cup, which lightens when hovered and
+// darkens when pressed, as the suggested button does.
 component KofiButton inherits Rectangle {
+    // Fully rounded on its own; the card's radius inside the creator's card.
+    in property <length> radius: self.height / 2;
     callback clicked();
     height: 44px;
     preferred-width: lay.preferred-width;
     horizontal-stretch: 0;
-    border-radius: self.height / 2;
+    border-radius: root.radius;
     background: #ff5e5b;
     accessible-role: button;
     accessible-label: T.tx.kofi-support;
@@ -507,18 +512,24 @@ export component AboutDialog inherits Rectangle {
                 VerticalLayout {
                     spacing: 12px;
                     GroupHeader { title: T.tx.creator-title; }
+                    // The creator's card: more room around the same row, and the Ko-fi button
+                    // across its foot.
                     BoxedList {
                         fill: Theme.dialog-card-bg;
                         PersonRow {
+                            pad-x: 16px;
+                            pad-y: 14px;
                             person: root.creator;
                             open => { root.open-url(root.creator.url); }
                         }
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        padding-top: 6px;
-                        KofiButton {
-                            clicked => { root.open-url("https://ko-fi.com/kaii"); }
+                        HorizontalLayout {
+                            padding: 16px;
+                            padding-top: 2px;
+                            KofiButton {
+                                horizontal-stretch: 1;
+                                radius: Theme.r-card;
+                                clicked => { root.open-url("https://ko-fi.com/kaii"); }
+                            }
                         }
                     }
                 }

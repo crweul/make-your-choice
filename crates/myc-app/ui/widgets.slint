@@ -639,6 +639,7 @@ export component StyleSwitcher inherits HorizontalLayout {
     in property <[string]> labels;
     callback picked(int);
     alignment: space-around;
+    spacing: 6px;
     StyleSwatch {
         style: 0;
         label: root.labels[0];

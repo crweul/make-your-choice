@@ -1,10 +1,11 @@
-// Options: an Adwaita preferences page. Switch rows, toggle groups, a combo row for the language.
+// Preferences: an Adwaita preferences page, in the Preferences dialog. Switch rows, the style
+// swatches, a toggle group for the accent and a combo row for the language.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { Note } from "../structs.slint";
-import { Icon, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ActionRow, SwitchRow, ButtonRow, Toggle, ToggleGroup, Tag, Popover } from "../widgets.slint";
+import { Icon, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ActionRow, SwitchRow, ButtonRow, Toggle, ToggleGroup, StyleSwitcher, Tag, Popover } from "../widgets.slint";
 
 // AdwComboRow: the value at the row's end; the row opens a list of the choices.
 component ComboRow inherits Rectangle {
@@ -247,13 +248,14 @@ export component OptionsView inherits ScrollArea {
 
         Group {
             fill: root.card;
-            title: T.tx.sec-appearance;
+            title: T.tx.sec-display;
             ActionRow {
-                title: T.tx.theme-t;
-                ToggleGroup {
-                    Toggle { text: T.tx.theme-system; selected: root.theme-mode == 0; picked => { root.set-theme(0); } }
-                    Toggle { text: T.tx.theme-light; selected: root.theme-mode == 1; picked => { root.set-theme(1); } }
-                    Toggle { text: T.tx.theme-dark; selected: root.theme-mode == 2; picked => { root.set-theme(2); } }
+                title: T.tx.appearance-t;
+                // The same swatches as the main menu: follow the system, light, dark.
+                StyleSwitcher {
+                    mode: root.theme-mode;
+                    labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+                    picked(i) => { root.set-theme(i); }
                 }
             }
             ActionRow {
