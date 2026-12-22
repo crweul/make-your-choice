@@ -2,7 +2,8 @@
 //!
 //! Uses Slint's software renderer with an in-memory window and a sample state, through the same
 //! code the app uses to fill the window. Nothing touches the system: no hosts file, no firewall,
-//! no network (except for the official splash art when `MYC_SHOTS_SPLASH` is set).
+//! no network (except for the official splash art when `MYC_SHOTS_SPLASH` is set, and the
+//! news from Steam when `MYC_SHOTS_NEWS` is).
 //!
 //! `cargo run -p myc-shots -- <output folder> [promo background]`
 //!
@@ -22,6 +23,7 @@ use chrono::{DateTime, FixedOffset, TimeZone};
 use myc_app::avatars::Pixels;
 use myc_app::gamefiles::{Kind, Tile};
 use myc_app::model::{BuildInfo, CurrentMatch, FolderState, PresetFetch, State, UpdatePhase};
+use myc_app::news::Post;
 use myc_app::updater::{Failure, Staged};
 use myc_app::{AppWindow, T, Theme, TrayFlyout, view};
 use myc_core::credits::Person as GhPerson;
@@ -30,6 +32,7 @@ use myc_core::game::Trailer;
 use myc_core::hosts;
 use myc_core::i18n::Lang;
 use myc_core::matches::{Check, History, Record};
+use myc_core::news::{Article, News};
 use myc_core::plan::{Firewall, LastApply, Observed, Plan};
 use myc_core::regions::Catalog;
 use myc_core::settings::{Design as DesignMode, GAME_SPLASH, Settings, Theme as ThemeMode};
@@ -38,7 +41,7 @@ use myc_core::update::{Release, Version};
 use myc_platform::appearance::{AccentShades, Appearance};
 use slint::ComponentHandle;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
-use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
+use slint::platform::{Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent};
 
 const SCALE: f32 = 2.0;
 
@@ -242,7 +245,36 @@ fn sample_state(lang: Option<Lang>, look: Look) -> State {
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(picture.as_raw(), 128, 128);
     s.avatars.insert(myc_core::credits::CREATOR_ID, slint::Image::from_rgba8(buffer));
     sample_splashes(&mut s, true);
+    s.news = sample_news().iter().map(Post::to_item).collect();
     s
+}
+
+/// The sidebar's news. With `MYC_SHOTS_NEWS` set to a folder: the newest announcements on Steam,
+/// downloaded into that folder the way the app does. Without it, as many placeholders as the
+/// carousel shows at most, and the previews stay offline.
+fn sample_news() -> &'static [Post] {
+    static POSTS: OnceLock<Vec<Post>> = OnceLock::new();
+    POSTS.get_or_init(|| {
+        if let Some(dir) = std::env::var_os("MYC_SHOTS_NEWS") {
+            let mut news = News::load(&PathBuf::from(dir));
+            news.refresh().expect("news from Steam");
+            return myc_app::news::posts(&news);
+        }
+        (0..myc_core::news::COUNT as u32)
+            .map(|i| {
+                let article = Article {
+                    id: (1000 + i).to_string(),
+                    title: format!("Post {}", i + 1),
+                    // 18 December 2026, 15:00 UTC, and a day earlier for each post.
+                    published: 1_797_606_000 - i64::from(i) * 86_400,
+                    url: String::new(),
+                    image: String::new(),
+                };
+                let picture = sample_splash(10 + i);
+                Post { article, picture }
+            })
+            .collect()
+    })
 }
 
 /// A placeholder splash preview (320 × 180): a night sky in a gradient, a moon, a hill line.
@@ -473,6 +505,52 @@ fn main() {
             ui.set_view(0);
         }
         fill(&ui, &sample_state(None, look));
+        // The about dialog fades out first: until it has, its backdrop takes the pointer.
+        settle();
+
+        // The news carousel under the pointer: the page dots show and the timer waits; near
+        // either edge, that edge darkens under a chevron. Then the next post by a click on the
+        // right, back by a click on the left, and on again by the timer.
+        // Points in the picture's first fifth, its middle and its last fifth, halfway down it:
+        // from the card's left edge and width in each design's sidebar, and its bottom (the same in
+        // both). The picture is 16:9, 12px inside the card, over a 32px row.
+        let (card_x, card_w) = if design == DesignMode::Winui { (4.0, 252.0) } else { (6.0, 223.0) };
+        let (picture_w, row_y) = (card_w - 24.0, 564.0 - 32.0);
+        let y = row_y - picture_w * 9.0 / 32.0;
+        let at = |share: f32| slint::LogicalPosition::new(card_x + 12.0 + picture_w * share, y);
+        let (left, middle, right) = (at(0.1), at(0.5), at(0.9));
+        let click = |position| {
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        };
+        window.dispatch_event(WindowEvent::PointerMoved { position: middle });
+        snapshot(&window, &out.join(format!("news-hover-{mode}.png")));
+        window.dispatch_event(WindowEvent::PointerMoved { position: left });
+        snapshot(&window, &out.join(format!("news-hover-start-{mode}.png")));
+        window.dispatch_event(WindowEvent::PointerMoved { position: right });
+        snapshot(&window, &out.join(format!("news-hover-end-{mode}.png")));
+        // The row under the pointer, at "Close news": the page indicator at its start, and no
+        // chevron (the edges answer only over the picture). The row's middle, 30px in from the
+        // card's end.
+        let close_at = slint::LogicalPosition::new(card_x + card_w - 30.0, row_y + 16.0);
+        window.dispatch_event(WindowEvent::PointerMoved { position: close_at });
+        snapshot(&window, &out.join(format!("news-hover-close-{mode}.png")));
+        click(right);
+        snapshot(&window, &out.join(format!("news-next-{mode}.png")));
+        click(left);
+        snapshot(&window, &out.join(format!("news-back-{mode}.png")));
+        window.dispatch_event(WindowEvent::PointerExited);
+        for _ in 0..5 {
+            settle();
+        }
+        window.dispatch_event(WindowEvent::PointerMoved { position: middle });
+        snapshot(&window, &out.join(format!("news-timer-{mode}.png")));
+        window.dispatch_event(WindowEvent::PointerExited);
+        let mut off = sample_state(None, look);
+        off.settings.show_news = false;
+        fill(&ui, &off);
+        snapshot(&window, &out.join(format!("news-off-{mode}.png")));
 
         let mut edited = sample_state(None, look);
         edited.settings.selected = vec!["eu-west-2".into()];
@@ -602,6 +680,10 @@ fn main() {
                 ui.set_view(view);
                 snapshot(&window, &out.join(format!("{name}-{}-{mode}.png", lang.code())));
             }
+            // The news footer with "Close news" next to the page indicator.
+            window.dispatch_event(WindowEvent::PointerMoved { position: middle });
+            snapshot(&window, &out.join(format!("news-hover-{}-{mode}.png", lang.code())));
+            window.dispatch_event(WindowEvent::PointerExited);
             ui.set_view(4);
             snapshot(&window, &out.join(format!("matches-{}-{mode}.png", lang.code())));
             for (tab, name) in ["official", "custom"].iter().enumerate() {

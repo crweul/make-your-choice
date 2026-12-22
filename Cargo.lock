@@ -2733,6 +2733,7 @@ dependencies = [
 name = "myc-core"
 version = "3.1.1"
 dependencies = [
+ "chrono",
  "log",
  "rustls",
  "semver",

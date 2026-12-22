@@ -1,0 +1,389 @@
+// The sidebar's news carousel: the newest announcements on Steam, each a picture with its title
+// under it. Each post holds its title still for 2 seconds, scrolls it past once if it doesn't fit,
+// holds it for 3.5 seconds more, then slides on to the next post. While the pointer is over the
+// card it stays, and the row under the picture shows, instead of the title, which post this is at
+// its start (its number in a pill, with dots for the posts after it) and "Close news" at its end,
+// which turns the news off. Over the picture's first and last fifth the edge darkens under a
+// chevron, and a click there goes back or on. A click anywhere else opens the post in the browser.
+//
+// The card is a sidebar row, as the connection status under it is: as wide, with the same corners,
+// clear, and filled while the pointer is over it. The picture, 16:9 with small corners, sits 12px
+// inside it, with the title row under it. Each design shows its own chevrons.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { T } from "tx.slint";
+import { NewsPost } from "structs.slint";
+import { Icon } from "widgets.slint";
+
+// The dark fade along one edge of the picture, with its chevron.
+component EdgeShade inherits Rectangle {
+    in property <bool> shown;
+    in property <bool> left;
+    in property <string> label;
+    callback activated;
+    background: root.left
+        ? @linear-gradient(90deg, #000000b8 0%, #0000005c 45%, #00000000 100%)
+        : @linear-gradient(270deg, #000000b8 0%, #0000005c 45%, #00000000 100%);
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 180ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activated(); }
+    Icon {
+        x: root.left ? 6px : parent.width - self.width - 6px;
+        source: root.left ? Icons.chevron-left : Icons.chevron-right;
+        colorize: #ffffff;
+    }
+}
+
+// A post's title in the row under the picture.
+component TitleLine inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs-caption;
+    accessible-role: none;
+}
+
+// The title in one line. When it doesn't fit, it holds still for `hold` once it is `active`, then
+// scrolls left once, until a copy of itself (after a gap) has taken its place back at the start,
+// and stays there. Each time it becomes active again, and once it is out of view, it starts over.
+// The card's ends go over it in the sidebar's colour, so it fades out at either end.
+component Marquee inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> in-view;
+    // The space at either end, where the text fades out while it scrolls.
+    in property <length> pad;
+    in property <length> gap;
+    // How far it scrolls in a second.
+    in property <length> speed;
+    in property <duration> hold;
+    private property <length> text-width: line.preferred-width;
+    private property <bool> fits: root.text-width <= root.width - 2 * root.pad;
+    private property <length> shift: 0;
+    private property <bool> moving: false;
+    private property <bool> done: false;
+    // Only the scroll is animated; going back to the start (where the copy was) is instant.
+    animate shift {
+        duration: root.moving ? (root.text-width + root.gap) / root.speed * 1s : 0ms;
+        easing: linear;
+    }
+    clip: true;
+
+    line := TitleLine {
+        x: root.pad + root.shift;
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+    }
+    if !root.fits: TitleLine {
+        x: root.pad + root.shift + root.text-width + root.gap;
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+    }
+    Timer {
+        interval: root.moving ? (root.text-width + root.gap) / root.speed * 1s : root.hold;
+        running: root.active && !root.fits && !root.done;
+        triggered => {
+            if (root.moving) {
+                root.moving = false;
+                root.shift = 0;
+                root.done = true;
+            } else {
+                root.moving = true;
+                root.shift = -(root.text-width + root.gap);
+            }
+        }
+    }
+    changed active => {
+        if (root.active) {
+            root.moving = false;
+            root.shift = 0;
+            root.done = false;
+        }
+    }
+    changed in-view => {
+        if (!root.in-view) {
+            root.moving = false;
+            root.shift = 0;
+            root.done = false;
+        }
+    }
+}
+
+// One post in the page indicator, which starts at the row's start. The current post is a pill
+// with its number; the next three posts follow it as dots, smaller and fainter the further away
+// they are; the rest are hidden. The post before shrinks and fades out to the left. Everything
+// follows `distance`, so the pill and the dots change smoothly while the posts slide.
+component PageDot inherits Rectangle {
+    in property <int> number;
+    // How many posts after the current one (in between while sliding; below 0 before it).
+    in property <float> distance;
+    // Whether there is room for it before what follows the indicator.
+    in property <bool> room: true;
+    // Where its middle goes, from the middle of the pill.
+    out property <length> offset: root.distance <= 1 ? 18px * root.distance : 18px + 9px * (root.distance - 1);
+    private property <float> far: Math.abs(root.distance);
+    // The pill is 22 × 14 px; the dots after it 6, 5 and 4 px.
+    private property <length> size: root.far <= 1 ? 14px - 8px * root.far
+        : root.far <= 3 ? 6px - 1px * (root.far - 1)
+        : Math.max(0px, 4px - 4px * (root.far - 3));
+    width: root.far <= 1 ? 22px - 16px * root.far : root.size;
+    height: root.size;
+    border-radius: self.height / 2;
+    // In the text's colour, the pill's number in the sidebar's.
+    background: Theme.fg;
+    opacity: root.distance < 0 ? Math.max(0, 1 + root.distance)
+        : root.far <= 1 ? 1 - 0.3 * root.far
+        : root.far <= 3 ? 0.7 - 0.15 * (root.far - 1)
+        : Math.max(0, 0.4 * (4 - root.far));
+    visible: root.room && root.distance > -1 && root.distance < 4;
+    accessible-role: none;
+    Text {
+        // The digits centred, not the line (which leaves room for descenders below them): the
+        // baseline goes half the cap height below the middle. Fonts without a cap height centre
+        // the line.
+        y: self.font-metrics.cap-height > 0
+            ? (parent.height + self.font-metrics.cap-height) / 2 - self.font-metrics.ascent
+            : (parent.height - self.height) / 2;
+        text: root.number;
+        color: Theme.sidebar-bg;
+        font-size: 9.5px;
+        font-weight: 700;
+        opacity: Math.max(0, 1 - 2 * root.far);
+    }
+}
+
+// "Close news" at the row's end: a cross and the words in capitals, dimmed like secondary text.
+// Full strength while hovered, dimmer while pressed.
+component CloseNews inherits Rectangle {
+    callback activated;
+    private property <color> ink: close-ta.pressed ? Theme.faint : close-ta.has-hover ? Theme.fg : Theme.dim;
+    width: label.x + label.width;
+    accessible-role: button;
+    accessible-label: T.tx.news-close;
+    accessible-action-default => { root.activated(); }
+    Icon {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        source: Icons.window-close;
+        size: 10px;
+        colorize: root.ink;
+    }
+    label := Text {
+        x: 14px;
+        // The capitals centred, as the pill's digits are.
+        y: self.font-metrics.cap-height > 0
+            ? (parent.height + self.font-metrics.cap-height) / 2 - self.font-metrics.ascent
+            : (parent.height - self.height) / 2;
+        text: T.tx.news-close;
+        color: root.ink;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        accessible-role: none;
+    }
+    close-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+}
+
+export component NewsCarousel inherits Rectangle {
+    in property <[NewsPost]> posts;
+    callback open(string);
+    // "Close news": turns the news off, as the switch in Settings does.
+    callback close-news;
+
+    // Counts up (and down) without wrapping around; the post shown is this modulo the number of
+    // posts, so the last post slides on to the first like any other.
+    private property <int> target: 0;
+    // `target`, animated. Every post's place follows it. The slide picks up speed for its first
+    // 100 ms, is fast early on (half the way by then) and settles slowly.
+    private property <float> pos: root.target;
+    animate pos { duration: 600ms; easing: cubic-bezier(0.25, 0.55, 0.15, 1); }
+    private property <int> count: root.posts.length;
+    private property <int> current: root.count > 0 ? Math.mod(root.target, root.count) : 0;
+    // `current`, animated like the slide, for the page indicator. From the last post to the first
+    // it runs back over the others.
+    private property <float> page: root.current;
+    animate page { duration: 600ms; easing: cubic-bezier(0.25, 0.55, 0.15, 1); }
+    private property <bool> several: root.count > 1;
+    private property <bool> hovered: ta.has-hover;
+
+    // The room around the picture, the picture (as wide as the card's inside) and the row under it.
+    private property <length> pad: 12px;
+    private property <length> picture-width: root.width - 2 * root.pad;
+    private property <length> picture-height: root.picture-width * 9 / 16;
+    private property <length> row-y: root.pad + root.picture-height;
+    private property <length> row-height: 32px;
+
+    // The pointer is over the picture's first or its last fifth (the row under it has its own
+    // controls).
+    private property <length> picture-x: ta.mouse-x - root.pad;
+    private property <bool> over-picture: root.several && root.hovered && ta.mouse-y >= root.pad
+        && ta.mouse-y < root.row-y && root.picture-x >= 0 && root.picture-x < root.picture-width;
+    private property <bool> at-start: root.over-picture && root.picture-x < root.picture-width / 5;
+    private property <bool> at-end: root.over-picture && root.picture-x >= root.picture-width * 4 / 5;
+
+    private property <length> title-gap: 32px;
+    private property <length> title-speed: 30px;
+    // How long the title holds still before it scrolls, and after it has.
+    private property <duration> title-hold: 2s;
+    private property <duration> title-rest: 3.5s;
+    // The current post's title, measured, for how long the post stays: the hold, the scroll if it
+    // doesn't fit, and the rest.
+    measure := TitleLine {
+        visible: false;
+        text: root.posts[root.current].title;
+    }
+    private property <duration> dwell: root.title-hold + root.title-rest + (
+        measure.preferred-width <= root.picture-width
+            ? 0ms
+            : (measure.preferred-width + root.title-gap) / root.title-speed * 1s);
+
+    height: root.row-y + root.row-height;
+    border-radius: Theme.r-btn;
+    // Clear, and filled as the sidebar's rows are while the pointer is over it (at once, as they
+    // change).
+    background: ta.pressed ? (Theme.winui ? Theme.win.subtle-fill-tertiary : Theme.a(0.16))
+        : root.hovered ? (Theme.winui ? Theme.win.subtle-fill-secondary : Theme.a(0.07)) : transparent;
+    accessible-role: button;
+    accessible-label: root.posts[root.current].title;
+    accessible-description: root.posts[root.current].place;
+    accessible-action-default => { root.open(root.posts[root.current].url); }
+
+    // The picture, sliding from post to post.
+    Rectangle {
+        x: root.pad;
+        y: root.pad;
+        width: root.picture-width;
+        height: root.picture-height;
+        border-radius: Theme.r-small;
+        background: Theme.thumbnail-bg;
+        clip: true;
+        for post[i] in root.posts: Image {
+            // Between -count/2 and count/2: 0 is in view, -1 and 1 just outside it.
+            private property <float> offset: Math.mod(i - root.pos + root.count / 2, root.count) - root.count / 2;
+            x: self.offset * root.picture-width;
+            y: 0;
+            width: root.picture-width;
+            height: root.picture-height;
+            visible: Math.abs(self.offset) < 1;
+            source: post.image;
+            image-fit: cover;
+            accessible-role: none;
+        }
+        // Wider than the fifths they answer to, so the dark part fades out gently.
+        if root.several: EdgeShade {
+            x: 0;
+            y: 0;
+            width: root.picture-width * 0.32;
+            height: root.picture-height;
+            left: true;
+            shown: root.at-start;
+            label: T.tx.news-prev;
+            activated => { root.target -= 1; }
+        }
+        if root.several: EdgeShade {
+            x: root.picture-width * 0.68;
+            y: 0;
+            width: root.picture-width * 0.32;
+            height: root.picture-height;
+            left: false;
+            shown: root.at-end;
+            label: T.tx.news-next;
+            activated => { root.target += 1; }
+        }
+        // A thin edge, so a light picture still shows where it ends.
+        Rectangle {
+            border-radius: Theme.r-small;
+            border-width: 1px;
+            border-color: Theme.dark ? #ffffff1a : #0000001f;
+        }
+    }
+
+    // The title under the picture, sliding with it. The card is clear while the title shows, so
+    // its ends, in the sidebar's colour, fade the title out at either end.
+    Rectangle {
+        x: 0;
+        y: root.row-y;
+        width: root.width;
+        height: root.row-height;
+        clip: true;
+        opacity: root.hovered ? 0 : 1;
+        animate opacity { duration: 150ms; }
+        for post[i] in root.posts: Marquee {
+            private property <float> offset: Math.mod(i - root.pos + root.count / 2, root.count) - root.count / 2;
+            x: self.offset * root.picture-width;
+            y: 0;
+            width: root.width;
+            height: root.row-height;
+            visible: Math.abs(self.offset) < 1;
+            text: post.title;
+            active: i == root.current && !root.hovered;
+            in-view: self.visible;
+            pad: root.pad;
+            gap: root.title-gap;
+            speed: root.title-speed;
+            hold: root.title-hold;
+        }
+        Rectangle {
+            x: 0;
+            width: root.pad;
+            background: @linear-gradient(90deg, Theme.sidebar-bg 0%, Theme.sidebar-bg.with-alpha(0) 100%);
+        }
+        Rectangle {
+            x: parent.width - root.pad;
+            width: root.pad;
+            background: @linear-gradient(270deg, Theme.sidebar-bg 0%, Theme.sidebar-bg.with-alpha(0) 100%);
+        }
+    }
+
+    // The page indicator at the row's start, in place of the title, its pill always first. The
+    // dots that would come too close to "Close news" stay hidden.
+    if root.several: Rectangle {
+        x: 0;
+        y: root.row-y;
+        width: root.width;
+        height: root.row-height;
+        opacity: root.hovered ? 1 : 0;
+        animate opacity { duration: 150ms; }
+        for post[i] in root.posts: PageDot {
+            number: i + 1;
+            distance: i - root.page;
+            room: self.x + self.width <= close.x - 8px;
+            x: root.pad + 11px + self.offset - self.width / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.at-start) {
+                root.target -= 1;
+            } else if (root.at-end) {
+                root.target += 1;
+            } else {
+                root.open(root.posts[root.current].url);
+            }
+        }
+        // Inside the card's touch area, so the card stays hovered while the pointer is over it.
+        close := CloseNews {
+            x: root.width - root.pad - self.width;
+            y: root.row-y;
+            height: root.row-height;
+            opacity: root.hovered ? 1 : 0;
+            animate opacity { duration: 150ms; }
+            activated => { root.close-news(); }
+        }
+    }
+
+    slide := Timer {
+        interval: root.dwell;
+        running: root.several && !root.hovered;
+        triggered => { root.target += 1; }
+    }
+    // Every post gets its full time, also after a click on the edge.
+    changed current => { slide.restart(); }
+}

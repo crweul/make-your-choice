@@ -49,6 +49,11 @@ impl Paths {
         self.cache.join("credits.json")
     }
 
+    /// Dead by Daylight's newest announcements on Steam and their pictures, for the sidebar.
+    pub fn news_cache(&self) -> PathBuf {
+        self.cache.join("news")
+    }
+
     pub fn log_file(&self) -> PathBuf {
         self.logs.join("make-your-choice.log")
     }

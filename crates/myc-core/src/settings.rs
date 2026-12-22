@@ -56,6 +56,8 @@ pub struct Settings {
     /// Closing the window keeps the app in the tray (the name is from v2).
     pub minimize_to_tray: bool,
     pub notify_online: bool,
+    /// The news carousel in the sidebar. Off, the app doesn't download the news either.
+    pub show_news: bool,
     /// A game folder the user chose. `None` means found automatically.
     pub game_folder: Option<PathBuf>,
     /// The splash screen picked on Misc: an image id, or [`GAME_SPLASH`] for the game's own.
@@ -89,6 +91,7 @@ impl Default for Settings {
             start_with_system: false,
             minimize_to_tray: true,
             notify_online: true,
+            show_news: true,
             game_folder: None,
             splash: None,
             splash_written: None,
