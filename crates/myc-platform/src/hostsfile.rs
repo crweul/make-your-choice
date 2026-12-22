@@ -6,6 +6,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use myc_core::hosts;
 use myc_core::regions::Catalog;
@@ -58,15 +59,17 @@ pub fn read() -> io::Result<HostsText> {
     read_from(&path())
 }
 
-/// Writes `bytes` over the file at `path`, keeping the file itself (and its metadata).
+/// Writes `bytes` over the file at `path`, keeping the file itself (and its metadata). The file is
+/// only cut to its new length after the write, so it is never empty, even if the write fails.
 pub fn write_in_place(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let readonly = fs::metadata(path).map(|m| m.permissions().readonly()).unwrap_or(false);
     if readonly {
         set_readonly(path, false)?;
     }
-    let result = fs::OpenOptions::new().write(true).truncate(true).create(true).open(path).and_then(|mut f| {
+    let result = fs::OpenOptions::new().write(true).truncate(false).create(true).open(path).and_then(|mut f| {
         use io::Write;
         f.write_all(bytes)?;
+        f.set_len(bytes.len() as u64)?;
         f.sync_all()
     });
     if readonly {
@@ -82,17 +85,37 @@ fn set_readonly(path: &Path, on: bool) -> io::Result<()> {
     fs::set_permissions(path, perms)
 }
 
+/// Runs `change`, and again for about a second while another program (an antivirus, a hosts editor)
+/// has the file open and Windows refuses the access because of it.
+fn retry_while_in_use<T>(mut change: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..5 {
+        match change() {
+            Err(e) if in_use(&e) => std::thread::sleep(Duration::from_millis(200)),
+            done => return done,
+        }
+    }
+    change()
+}
+
+fn in_use(e: &io::Error) -> bool {
+    // ERROR_SHARING_VIOLATION, and ERROR_LOCK_VIOLATION for a locked part of the file.
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
+}
+
 /// Sets our block in the hosts file at `path` (or removes it with `None`). Returns whether the file
 /// changed.
 pub fn set_block_at(path: &Path, block: Option<&str>) -> io::Result<bool> {
-    let current = read_from(path)?;
-    let default_newline = if cfg!(windows) { "\r\n" } else { "\n" };
-    let updated = hosts::write_block(&current.text, block, &Catalog::get().managed_hosts(), default_newline);
-    if updated == current.text {
-        return Ok(false);
-    }
-    write_in_place(path, &current.encode(&updated))?;
-    Ok(true)
+    // Read again on every try: the program that had the file open may have changed it.
+    retry_while_in_use(|| {
+        let current = read_from(path)?;
+        let default_newline = if cfg!(windows) { "\r\n" } else { "\n" };
+        let updated = hosts::write_block(&current.text, block, &Catalog::get().managed_hosts(), default_newline);
+        if updated == current.text {
+            return Ok(false);
+        }
+        write_in_place(path, &current.encode(&updated))?;
+        Ok(true)
+    })
 }
 
 pub fn set_block(block: Option<&str>) -> io::Result<bool> {
@@ -105,7 +128,7 @@ pub fn reset_to_default() -> io::Result<()> {
     let text = hosts::default_windows();
     #[cfg(not(windows))]
     let text = hosts::default_linux(fs::read_to_string("/etc/hostname").ok().as_deref());
-    write_in_place(&path(), text.as_bytes())
+    retry_while_in_use(|| write_in_place(&path(), text.as_bytes()))
 }
 
 /// Clears the system DNS cache so a change takes effect right away.
@@ -133,6 +156,64 @@ mod tests {
         assert!(hosts::read_block(&applied).is_some());
         assert!(set_block_at(&path, None).expect("disable"));
         assert_eq!(fs::read_to_string(&path).expect("read"), original);
+        let _ = fs::remove_file(&path);
+    }
+
+    fn temp_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("myc-hosts-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn writes_new_longer_and_shorter_content() {
+        let path = temp_path("length");
+        let _ = fs::remove_file(&path);
+        for content in ["127.0.0.1 localhost\n", "127.0.0.1 localhost\n::1 localhost\n", "# short\n", ""] {
+            write_in_place(&path, content.as_bytes()).expect("write");
+            assert_eq!(fs::read_to_string(&path).expect("read"), content);
+        }
+        let _ = fs::remove_file(&path);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hidden_system_and_read_only_files_are_written_and_stay_so() {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        // FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_HIDDEN and FILE_ATTRIBUTE_SYSTEM.
+        const ATTRIBUTES: u32 = 0x1 | 0x2 | 0x4;
+        let path = temp_path("attributes");
+        fs::OpenOptions::new().write(true).create_new(true).attributes(ATTRIBUTES).open(&path).expect("create");
+        let attributes = || fs::metadata(&path).expect("metadata").file_attributes() & ATTRIBUTES;
+        assert_eq!(attributes(), ATTRIBUTES);
+        for content in ["127.0.0.1 localhost\r\n", "# short\r\n"] {
+            write_in_place(&path, content.as_bytes()).expect("write");
+            assert_eq!(fs::read_to_string(&path).expect("read"), content);
+            assert_eq!(attributes(), ATTRIBUTES);
+        }
+        let _ = set_readonly(&path, false);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_is_changed_once_it_is_let_go() {
+        use std::io::Write;
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = temp_path("in-use");
+        // The other program lets nobody else open the file, or only to read (FILE_SHARE_READ).
+        for share in [0, 1] {
+            fs::write(&path, "127.0.0.1 localhost\r\n").expect("write");
+            let mut other = fs::OpenOptions::new().append(true).share_mode(share).open(&path).expect("open");
+            assert_eq!(write_in_place(&path, b"").expect_err("in use").raw_os_error(), Some(32));
+            let editor = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                other.write_all(b"# added meanwhile\r\n").expect("append");
+            });
+            assert!(set_block_at(&path, Some("# ours")).expect("apply"));
+            editor.join().expect("editor");
+            let applied = fs::read_to_string(&path).expect("read");
+            assert!(applied.starts_with("127.0.0.1 localhost\r\n# added meanwhile\r\n"), "{applied}");
+            assert!(hosts::read_block(&applied).is_some(), "{applied}");
+        }
         let _ = fs::remove_file(&path);
     }
 
