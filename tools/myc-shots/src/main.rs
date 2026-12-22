@@ -7,8 +7,10 @@
 //!
 //! `cargo run -p myc-shots -- <output folder> [promo background]`
 //!
-//! Also draws the README's promo art (`promo.png`) and download buttons; see [`promo`].
+//! Also draws the README's screenshots (`readme/`), promo art (`promo.png`) and download buttons;
+//! see [`readme`], [`desktop`] and [`promo`]. With `MYC_SHOTS_README` set, it draws only those.
 
+mod desktop;
 mod promo;
 
 use std::cell::{Cell, RefCell};
@@ -411,6 +413,70 @@ fn library(ui: &AppWindow, window: &MinimalSoftwareWindow, tab: i32, out: &Path)
     snapshot(window, out);
 }
 
+/// A new window, showing `s`.
+fn open_window(headless: &Headless, s: &State) -> (AppWindow, Rc<MinimalSoftwareWindow>) {
+    let ui = AppWindow::new().expect("window");
+    let window = headless.windows.borrow().last().cloned().expect("adapter");
+    window.set_size(slint::PhysicalSize::new((860.0 * SCALE) as u32, (640.0 * SCALE) as u32));
+    ui.show().expect("show");
+    fill(&ui, s);
+    (ui, window)
+}
+
+/// The tray flyout, showing `s`.
+fn tray(headless: &Headless, s: &State, out: &Path) {
+    let flyout = TrayFlyout::new().expect("flyout");
+    let window = headless.windows.borrow().last().cloned().expect("adapter");
+    view::theme(flyout.global::<Theme>(), s);
+    view::texts(flyout.global::<T>(), s);
+    view::font(flyout.global::<Theme>(), s);
+    view::flyout(&flyout, s);
+    flyout.show().expect("show");
+    // As tall as its content in each design; on screen, the window follows it by itself.
+    let height = if s.winui() { desktop::FLYOUT_HEIGHT } else { 206.0 };
+    window.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (height * SCALE) as u32));
+    snapshot(&window, out);
+    let _ = flyout.hide();
+}
+
+/// The README's screenshots, in WinUI and without the news, into `out/readme` under their names in
+/// `assets/readme/screenshots`. The promo's Servers view has the news, on its newest post: a new
+/// window starts there. The system's accent color in all of them is Slate's.
+fn readme(headless: &Headless, out: &Path, backdrop: Option<&Path>) {
+    let dir = out.join("readme");
+    std::fs::create_dir_all(&dir).expect("output folder");
+    let state = |dark, show_news| {
+        let mut s = sample_state(None, Look { dark, design: DesignMode::Winui });
+        s.settings.show_news = show_news;
+        s.appearance.accent = Some(myc_app::accent::SLATE);
+        s.appearance.shades = None;
+        s
+    };
+    for (name, view, dark) in [
+        ("servers", 0, true),
+        ("servers-light", 0, false),
+        ("status", 0, true),
+        ("matches", 4, true),
+        ("splash-art", 5, true),
+        ("misc", 1, true),
+        ("options", 2, true),
+    ] {
+        let (ui, window) = open_window(headless, &state(dark, false));
+        ui.set_view(view);
+        // A new window switches to WinUI in its first frame, which closes the status menu.
+        settle();
+        ui.set_popover_open(name == "status");
+        snapshot(&window, &dir.join(format!("{name}.png")));
+        let _ = ui.hide();
+    }
+    tray(headless, &state(true, false), &out.join(desktop::FLYOUT));
+    desktop::render(out, backdrop, &dir.join("tray.png"));
+
+    let (ui, window) = open_window(headless, &state(true, true));
+    snapshot(&window, &out.join(promo::APP));
+    let _ = ui.hide();
+}
+
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "target/shots".into()));
     std::fs::create_dir_all(&out).expect("output folder");
@@ -418,6 +484,14 @@ fn main() {
     PLATFORM.with(|p| *p.borrow_mut() = Some(headless.clone()));
     slint::platform::set_platform(Box::new(Shared(headless.clone()))).expect("platform");
     myc_app::fonts::register();
+
+    let backdrop = std::env::args().nth(2).map(PathBuf::from);
+    readme(&headless, &out, backdrop.as_deref());
+    promo::render(&out, backdrop.as_deref());
+    promo::buttons(&out);
+    if std::env::var_os("MYC_SHOTS_README").is_some() {
+        return;
+    }
 
     // Preferences opens as a dialog over the page before it: Servers.
     let names = [(0, "servers"), (2, "options"), (1, "misc")];
@@ -433,12 +507,8 @@ fn main() {
         // WinUI's renders go into a folder of their own, under the same names.
         let out = if design == DesignMode::Winui { out.join("winui") } else { out.clone() };
         std::fs::create_dir_all(&out).expect("output folder");
-        let ui = AppWindow::new().expect("window");
-        let window = headless.windows.borrow().last().cloned().expect("adapter");
-        window.set_size(slint::PhysicalSize::new((860.0 * SCALE) as u32, (640.0 * SCALE) as u32));
-        ui.show().expect("show");
         let s = sample_state(None, look);
-        fill(&ui, &s);
+        let (ui, window) = open_window(&headless, &s);
         for (view, name) in names {
             ui.set_view(view);
             snapshot(&window, &out.join(format!("{name}-{mode}.png")));
@@ -740,20 +810,6 @@ fn main() {
         }
         let _ = ui.hide();
 
-        // The tray flyout.
-        let flyout = TrayFlyout::new().expect("flyout");
-        let fw = headless.windows.borrow().last().cloned().expect("adapter");
-        let s = sample_state(None, look);
-        view::theme(flyout.global::<Theme>(), &s);
-        view::texts(flyout.global::<T>(), &s);
-        view::font(flyout.global::<Theme>(), &s);
-        view::flyout(&flyout, &s);
-        flyout.show().expect("show");
-        fw.set_size(slint::PhysicalSize::new((296.0 * SCALE) as u32, (206.0 * SCALE) as u32));
-        snapshot(&fw, &out.join(format!("tray-{mode}.png")));
-        let _ = flyout.hide();
+        tray(&headless, &s, &out.join(format!("tray-{mode}.png")));
     }
-
-    promo::render(&out, std::env::args().nth(2).map(PathBuf::from).as_deref());
-    promo::buttons(&out);
 }

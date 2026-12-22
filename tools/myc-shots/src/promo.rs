@@ -2,7 +2,7 @@
 //! and the Servers view, on a background image, in a card with rounded corners) and a download
 //! button for each package.
 //!
-//! The promo is drawn from the screenshots this tool just made, so it shows the app as it is now.
+//! The promo is drawn from a screenshot this tool just made, so it shows the app as it is now.
 
 use std::path::Path;
 
@@ -201,14 +201,14 @@ slint::slint! {
                         HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            Chip { icon: @image-url("../../assets/icons/server-rack-symbolic.svg"); text: "Region selection"; }
-                            Chip { icon: @image-url("../../assets/icons/preferences-system-time-symbolic.svg"); text: "Queue times"; }
+                            Chip { icon: @image-url("../../assets/icons/fluent/ic_fluent_server_multiple_20_regular.svg"); text: "Region selection"; }
+                            Chip { icon: @image-url("../art/clock.svg"); text: "Queue times"; }
                         }
                         HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            Chip { icon: @image-url("../../assets/icons/document-open-recent-symbolic.svg"); text: "Match history"; }
-                            Chip { icon: @image-url("../../assets/icons/image-x-generic-symbolic.svg"); text: "Splash art"; }
+                            Chip { icon: @image-url("../../assets/icons/fluent/ic_fluent_history_16_regular.svg"); text: "Match history"; }
+                            Chip { icon: @image-url("../../assets/icons/fluent/ic_fluent_image_16_regular.svg"); text: "Splash art"; }
                         }
                     }
                 }
@@ -258,12 +258,12 @@ slint::slint! {
                 }
             }
 
-            // The Servers view.
+            // The Servers view, in the window's own shape (860 × 640).
             app-card := Rectangle {
-                x: 420px;
-                y: 72px;
-                width: 540px;
-                height: 418.5px;
+                x: 422.5px;
+                y: 81.25px;
+                width: 537.5px;
+                height: 400px;
                 border-radius: 8px;
                 drop-shadow-blur: 44px;
                 drop-shadow-color: #000000c4;
@@ -289,19 +289,27 @@ slint::slint! {
     }
 }
 
-fn open(path: &Path) -> image::RgbaImage {
+pub fn open(path: &Path) -> image::RgbaImage {
     image::open(path).unwrap_or_else(|e| panic!("open {}: {e}", path.display())).into_rgba8()
 }
 
 /// `img` scaled to fill exactly `w` × `h` pixels (cropped evenly where the shapes differ), with a
 /// high-quality filter: Slint's own scaling is rough.
-fn scaled(img: &image::RgbaImage, w: u32, h: u32) -> Image {
+pub fn scaled(img: &image::RgbaImage, w: u32, h: u32) -> Image {
+    to_slint(&filled(img, w, h))
+}
+
+/// [`scaled`], before it becomes an image for Slint.
+pub fn filled(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
     use image::imageops::{self, FilterType};
     let k = (f64::from(w) / f64::from(img.width())).max(f64::from(h) / f64::from(img.height()));
     let (sw, sh) = ((f64::from(img.width()) * k).round() as u32, (f64::from(img.height()) * k).round() as u32);
     let big = imageops::resize(img, sw.max(w), sh.max(h), FilterType::Lanczos3);
-    let out = imageops::crop_imm(&big, (big.width() - w) / 2, (big.height() - h) / 2, w, h).to_image();
-    Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(out.as_raw(), w, h))
+    imageops::crop_imm(&big, (big.width() - w) / 2, (big.height() - h) / 2, w, h).to_image()
+}
+
+pub fn to_slint(img: &image::RgbaImage) -> Image {
+    Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(img.as_raw(), img.width(), img.height()))
 }
 
 /// Draws a download button for each package into `out/download-*.png`.
@@ -324,14 +332,17 @@ pub fn buttons(out: &Path) {
     let _ = button.hide();
 }
 
-/// Draws the promo art into `out/promo.png` from the screenshots in `out`, on `backdrop` if
-/// given, else on a plain dark gradient.
+/// The Servers view the promo shows, in the output folder.
+pub const APP: &str = "promo-app.png";
+
+/// Draws the promo art into `out/promo.png` from [`APP`], on `backdrop` if given, else on a plain
+/// dark gradient.
 pub fn render(out: &Path, backdrop: Option<&Path>) {
     let px = |logical: f32| (logical * crate::SCALE).round() as u32;
     let promo = Promo::new().expect("promo");
     let window = crate::platform().windows.borrow().last().cloned().expect("adapter");
     window.set_size(slint::PhysicalSize::new(px(1000.0), px(562.5)));
-    promo.set_app(scaled(&open(&out.join("servers-dark.png")), px(540.0), px(418.5)));
+    promo.set_app(scaled(&open(&out.join(APP)), px(537.5), px(400.0)));
     if let Some(path) = backdrop {
         promo.set_backdrop(scaled(&open(path), px(1000.0), px(562.5)));
         promo.set_has_backdrop(true);
