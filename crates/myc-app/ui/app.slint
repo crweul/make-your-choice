@@ -1919,10 +1919,12 @@ export component TrayFlyout inherits Window {
             padding: 8px;
             padding-bottom: 10px;
             spacing: 12px;
-            StatusBadge {
-                y: 1px;
-                kind: root.status.kind;
-                size: 36px;
+            VerticalLayout {
+                alignment: center;
+                StatusBadge {
+                    kind: root.status.kind;
+                    size: 36px;
+                }
             }
             VerticalLayout {
                 spacing: 2px;
