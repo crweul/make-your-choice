@@ -132,8 +132,16 @@ export global Theme {
     out property <length> r-popover: winui ? 8px : 15px;
     out property <length> r-dialog: winui ? 8px : 15px;
     out property <length> r-alert: winui ? 8px : 18px;
-    // The window's height, which lists that open over it have to fit in.
-    out property <length> window-h: 640px;
+    // The smallest window every page and language fits in.
+    out property <length> window-min-w: 800px;
+    out property <length> window-min-h: 540px;
+    // The window's height, which AppWindow keeps up to date: lists that open over it have to fit in.
+    in-out property <length> window-h: 640px;
+    // WinUI: the space beside the column of a page this wide: 36px, and more once the column is at
+    // its 1000px (Clamp). What is outside the column, such as the page title, lines up with it.
+    public pure function side(page: length) -> length {
+        max(36px, (page - 1000px) / 2)
+    }
     // The height of buttons and other controls.
     out property <length> control-h: winui ? 32px : 34px;
 }

@@ -19,7 +19,30 @@ component RegionItem inherits ListRow {
     in property <RegionRow> region;
     callback toggle();
     private property <bool> queued: root.region.connected && root.region.queue != "";
-    min-height: Theme.winui ? (root.queued ? 77px : 60px) : 54px;
+    private property <length> pad-start: Theme.winui ? 16px : 12px;
+    private property <length> pad-end: Theme.winui ? 16px : 14px;
+    private property <length> gap: Theme.winui ? 16px : 14px;
+    // Adwaita: the queue times go next to the code where they fit, measured on copies that aren't
+    // drawn, else on a line of their own. WinUI's sidebar leaves no room for them there.
+    private property <length> text-w:
+        root.width - root.pad-start - 20px - 3 * root.gap - Cols.latency - Cols.status - root.pad-end;
+    private property <bool> queue-below: root.queued
+        && (Theme.winui || code-copy.preferred-width + 10px + queue-copy.preferred-width > root.text-w);
+    height: (Theme.winui ? 60px : 54px) + (root.queue-below ? 17px : 0);
+    code-copy := Text {
+        x: 0;
+        y: 0;
+        visible: false;
+        text: root.region.code;
+        font-family: Theme.mono;
+        font-size: Theme.fs-caption;
+    }
+    queue-copy := QueueLine {
+        x: 0;
+        y: 0;
+        visible: false;
+        text: root.region.queue;
+    }
     activatable: true;
     hot: ta.has-hover;
     down: ta.pressed;
@@ -34,11 +57,13 @@ component RegionItem inherits ListRow {
     ta := TouchArea {
         clicked => { root.toggle(); }
         HorizontalLayout {
-            padding-left: Theme.winui ? 16px : 12px;
-            padding-right: Theme.winui ? 16px : 14px;
+            // The row's size can't come from what is in it: where the queue times go depends on it.
+            x: 0;
+            padding-left: root.pad-start;
+            padding-right: root.pad-end;
             padding-top: 8px;
             padding-bottom: 8px;
-            spacing: Theme.winui ? 16px : 14px;
+            spacing: root.gap;
             Checkbox {
                 y: (parent.height - self.height) / 2;
                 checked: root.region.checked;
@@ -64,13 +89,19 @@ component RegionItem inherits ListRow {
                         color: Theme.dim;
                         vertical-alignment: center;
                     }
-                    if root.queued && !Theme.winui: QueueLine {
+                    if root.queued && !root.queue-below: QueueLine {
                         text: root.region.queue;
                     }
                 }
-                // WinUI's sidebar leaves no room for them next to the code.
-                if root.queued && Theme.winui: QueueLine {
-                    text: root.region.queue;
+                // It may run on under the latency, which is on the line above.
+                if root.queue-below: Rectangle {
+                    height: below.preferred-height;
+                    below := QueueLine {
+                        x: 0;
+                        y: 0;
+                        width: parent.width + root.gap + Cols.latency;
+                        text: root.region.queue;
+                    }
                 }
             }
             Text {
@@ -111,6 +142,45 @@ component RegionItem inherits ListRow {
     }
 }
 
+// The bottom bar's text: that edits wait, or what the last change did, with Undo while there are
+// edits.
+component BarNote inherits HorizontalLayout {
+    in property <Note> note;
+    in property <bool> dirty;
+    callback undo();
+    // A change that failed leaves the edits waiting: its error then takes the place of the words
+    // for those, next to Undo.
+    private property <bool> edited: root.dirty && root.note.kind != 3;
+    spacing: 8px;
+    alignment: start;
+    if root.edited: Dot {
+        y: (parent.height - self.height) / 2;
+        tint: Theme.ac;
+    }
+    if root.edited: Text {
+        text: T.tx.dirty;
+        font-size: Theme.fs-caption;
+        color: Theme.fg;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    // What the last change did, or until then, that more than one region can be picked.
+    if !root.edited: Text {
+        text: root.note.text;
+        font-size: Theme.fs-caption;
+        color: root.note.kind == 1 ? Theme.success : root.note.kind == 2 ? Theme.warning : root.note.kind == 3 ? Theme.error : Theme.dim;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+    if root.dirty: LinkButton {
+        y: (parent.height - self.height) / 2;
+        text: T.tx.undo;
+        font-size: Theme.fs-caption;
+        clicked => { root.undo(); }
+    }
+}
+
 export component ServersView inherits VerticalLayout {
     in property <[RegionGroup]> groups;
     in property <bool> dirty;
@@ -122,9 +192,6 @@ export component ServersView inherits VerticalLayout {
     callback apply();
     callback disable();
     callback undo();
-    // A change that failed leaves the edits waiting: its error then takes the place of the words
-    // for those, next to Undo.
-    private property <bool> edited: root.dirty && root.note.kind != 3;
 
     ScrollArea {
         vertical-stretch: 1;
@@ -154,9 +221,45 @@ export component ServersView inherits VerticalLayout {
 
     // The bottom bar. Adwaita: a raised AdwToolbarView bar, its shade falling upward onto the
     // page; Disable, then the suggested action at the end. WinUI: a command area on the lighter
-    // layer under a 1px divider; the accent button first, as in Windows' dialogs.
-    Rectangle {
+    // layer under a 1px divider; the accent button first, as in Windows' dialogs. In both, the text
+    // is next to the buttons, or above them where they leave it too little room.
+    bar := Rectangle {
         background: Theme.headerbar-bg;
+        property <length> pad-start: Theme.winui ? Theme.side(self.width) : 12px;
+        property <length> pad-end: Theme.winui ? Theme.side(self.width) : 6px;
+        property <length> gap: Theme.winui ? 8px : 6px;
+        // The room the buttons leave for the text next to Undo, measured on copies of their texts
+        // that aren't drawn: Apply's own text changes while it is applying, and Undo comes and goes,
+        // and the text must stay where it is.
+        property <length> button-pad: Theme.winui ? 11px : 17px;
+        property <length> undo-pad: Theme.winui ? 8px : 4px;
+        property <length> room: self.width - self.pad-start - self.pad-end
+            - max(120px, apply-copy.preferred-width + 2 * self.button-pad) - self.gap
+            - (disable-copy.preferred-width + 2 * self.button-pad) - 2 * self.gap
+            - (undo-copy.preferred-width + 2 * self.undo-pad) - 8px;
+        property <bool> stacked: self.room < 150px;
+        apply-copy := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: T.tx.apply;
+            font-weight: Theme.winui ? 400 : 700;
+        }
+        disable-copy := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: T.tx.disable;
+            font-weight: Theme.winui ? 400 : 700;
+        }
+        undo-copy := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: T.tx.undo;
+            font-size: Theme.fs-caption;
+            font-weight: Theme.winui ? 400 : 700;
+        }
         if !Theme.winui: Rectangle {
             y: -4px;
             height: 4px;
@@ -167,63 +270,50 @@ export component ServersView inherits VerticalLayout {
             height: 1px;
             background: Theme.winui ? Theme.headerbar-shade : Theme.headerbar-shade.transparentize(0.5);
         }
-        HorizontalLayout {
+        VerticalLayout {
             padding: Theme.winui ? 16px : 6px;
-            padding-left: Theme.winui ? 36px : 12px;
-            padding-right: Theme.winui ? 36px : 6px;
-            spacing: Theme.winui ? 8px : 6px;
+            padding-top: Theme.winui ? 16px : bar.stacked ? 12px : 6px;
+            padding-left: bar.pad-start;
+            padding-right: bar.pad-end;
+            spacing: Theme.winui ? 12px : 6px;
+            if bar.stacked: BarNote {
+                note: root.note;
+                dirty: root.dirty;
+                undo => { root.undo(); }
+            }
             HorizontalLayout {
-                horizontal-stretch: 1;
-                padding-right: Theme.winui ? 8px : 6px;
-                spacing: 8px;
-                alignment: start;
-                if root.edited: Dot {
-                    y: (parent.height - self.height) / 2;
-                    tint: Theme.ac;
+                spacing: bar.gap;
+                if !bar.stacked: BarNote {
+                    horizontal-stretch: 1;
+                    padding-right: bar.gap;
+                    note: root.note;
+                    dirty: root.dirty;
+                    undo => { root.undo(); }
                 }
-                if root.edited: Text {
-                    text: T.tx.dirty;
-                    font-size: Theme.fs-caption;
-                    color: Theme.fg;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                // What the last change did, or until then, that more than one region can be picked.
-                if !root.edited: Text {
-                    text: root.note.text;
-                    font-size: Theme.fs-caption;
-                    color: root.note.kind == 1 ? Theme.success : root.note.kind == 2 ? Theme.warning : root.note.kind == 3 ? Theme.error : Theme.dim;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
+                if bar.stacked: Rectangle {
                     horizontal-stretch: 1;
                 }
-                if root.dirty: LinkButton {
+                if !Theme.winui: Button {
                     y: (parent.height - self.height) / 2;
-                    text: T.tx.undo;
-                    font-size: Theme.fs-caption;
-                    clicked => { root.undo(); }
+                    text: T.tx.disable;
+                    enabled: root.can-disable && !root.busy;
+                    clicked => { root.disable(); }
                 }
-            }
-            if !Theme.winui: Button {
-                y: (parent.height - self.height) / 2;
-                text: T.tx.disable;
-                enabled: root.can-disable && !root.busy;
-                clicked => { root.disable(); }
-            }
-            Button {
-                y: (parent.height - self.height) / 2;
-                kind: ButtonKind.suggested;
-                text: root.busy ? T.tx.applying : T.tx.apply;
-                busy: root.busy;
-                enabled: root.can-apply && !root.busy;
-                min-width: 120px;
-                clicked => { root.apply(); }
-            }
-            if Theme.winui: Button {
-                y: (parent.height - self.height) / 2;
-                text: T.tx.disable;
-                enabled: root.can-disable && !root.busy;
-                clicked => { root.disable(); }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    kind: ButtonKind.suggested;
+                    text: root.busy ? T.tx.applying : T.tx.apply;
+                    busy: root.busy;
+                    enabled: root.can-apply && !root.busy;
+                    min-width: 120px;
+                    clicked => { root.apply(); }
+                }
+                if Theme.winui: Button {
+                    y: (parent.height - self.height) / 2;
+                    text: T.tx.disable;
+                    enabled: root.can-disable && !root.busy;
+                    clicked => { root.disable(); }
+                }
             }
         }
     }

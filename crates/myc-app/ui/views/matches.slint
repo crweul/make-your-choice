@@ -196,7 +196,20 @@ component IdleCard inherits Card {
 
 component HistoryItem inherits ListRow {
     in property <MatchRow> item;
-    min-height: 54px;
+    // As tall as the note at the width of its column, measured on a copy that isn't drawn: Slint 1.19
+    // at times measures a wrapping text in a row like this one too wide.
+    min-height: max(54px, 18px + city.preferred-height + note-copy.preferred-height);
+    private property <string> note: root.item.note != "" ? root.item.time + " · " + root.item.note : root.item.time;
+    note-copy := Text {
+        x: 0;
+        y: 0;
+        // Without the paddings, the icon, the three gaps, the latency and the duration.
+        width: max(0, root.width - (Theme.winui ? 16px : 14px) - 16px - 18px - 3 * 14px - 56px - 68px);
+        visible: false;
+        text: root.note;
+        font-size: Theme.fs-caption;
+        wrap: word-wrap;
+    }
 
     accessible-role: list-item;
     accessible-label: root.item.time + ", " + root.item.city + ", " + root.item.latency + ", " + root.item.duration + ", " + root.item.check-text;
@@ -220,7 +233,7 @@ component HistoryItem inherits ListRow {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-                Text {
+                city := Text {
                     text: root.item.city;
                     color: Theme.fg;
                     vertical-alignment: center;
@@ -235,21 +248,21 @@ component HistoryItem inherits ListRow {
                 }
             }
             Text {
-                text: root.item.note != "" ? root.item.time + " · " + root.item.note : root.item.time;
+                text: root.note;
                 font-size: Theme.fs-caption;
                 color: root.item.check == 1 && root.item.note != "" ? Theme.warning : Theme.dim;
-                overflow: elide;
+                wrap: word-wrap;
             }
         }
         Text {
-            width: 64px;
+            width: 56px;
             text: root.item.latency;
             color: Look.lat(root.item.lat-level);
             horizontal-alignment: right;
             vertical-alignment: center;
         }
         Text {
-            width: 72px;
+            width: 68px;
             text: root.item.duration;
             color: Theme.dim;
             horizontal-alignment: right;
