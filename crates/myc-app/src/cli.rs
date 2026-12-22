@@ -70,14 +70,17 @@ pub fn run(cmd: Command) -> i32 {
                 return 2;
             };
             let exes = gamefind::discover().map(|root| myc_core::game::find_exes(&root)).unwrap_or_default();
-            match engine::apply(&plan, &exes, &paths::paths().ranges_cache()) {
-                Ok(last) => {
-                    let mut settings = myc_core::settings::Settings::load(&paths::paths().settings_file());
-                    settings.selected = plan.allowed.iter().cloned().collect();
-                    settings.strict = strict;
-                    settings.last_apply = Some(last);
-                    let _ = settings.save(&paths::paths().settings_file());
-                    println!("Applied: {}", settings.selected.join(", "));
+            let result = engine::apply(&plan, &exes, &paths::paths().ranges_cache());
+            if let Some(last) = engine::last_apply(&plan, &result) {
+                let mut settings = myc_core::settings::Settings::load(&paths::paths().settings_file());
+                settings.selected = plan.allowed.iter().cloned().collect();
+                settings.strict = strict;
+                settings.last_apply = Some(last);
+                let _ = settings.save(&paths::paths().settings_file());
+            }
+            match result {
+                Ok(_) => {
+                    println!("Applied: {}", plan.allowed.into_iter().collect::<Vec<_>>().join(", "));
                     0
                 }
                 Err(e) => {

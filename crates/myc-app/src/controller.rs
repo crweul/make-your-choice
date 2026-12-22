@@ -352,6 +352,7 @@ impl App {
         ui.on_toggle_strict(|| {
             with_app(|a| {
                 a.state.settings.strict = !a.state.settings.strict;
+                a.state.servers_note = None;
                 a.save();
                 a.render();
             });
@@ -1032,6 +1033,7 @@ impl App {
         if let Some(last) = self.state.settings.last_apply {
             self.state.settings.strict = last.strict;
         }
+        self.state.servers_note = None;
         self.save();
         self.render();
     }
@@ -1055,15 +1057,17 @@ impl App {
             let game_running = cfg!(windows)
                 && matches!(result, Err(EngineError::Firewall(_)))
                 && myc_platform::process::game_running();
-            post(move |a| a.applied(result, game_running));
+            post(move |a| a.applied(&plan, result, game_running));
         });
     }
 
-    fn applied(&mut self, result: Result<LastApply, EngineError>, game_running: bool) {
+    fn applied(&mut self, plan: &Plan, result: Result<LastApply, EngineError>, game_running: bool) {
+        if let Some(last) = engine::last_apply(plan, &result) {
+            self.state.settings.last_apply = Some(last);
+        }
         match result {
-            Ok(last) => {
+            Ok(_) => {
                 log::info!("applied {:?}", self.state.settings.selected);
-                self.state.settings.last_apply = Some(last);
                 self.state.servers_note = Some(Msg::new("restart_hint", 1));
             }
             Err(e) => {

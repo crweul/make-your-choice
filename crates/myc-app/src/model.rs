@@ -823,7 +823,8 @@ impl BuildInfo {
 mod tests {
     use super::*;
     use myc_core::hosts;
-    use myc_core::plan::{LastApply, Plan};
+    use myc_core::plan::{LastApply, Plan, WarnReason};
+    use myc_platform::engine::{self, EngineError};
     use std::net::Ipv4Addr;
 
     fn state_with(selected: &[&str], applied: Option<(&[&str], bool)>) -> State {
@@ -907,6 +908,48 @@ mod tests {
         s.settings.strict = false;
         assert!(s.strict_pending());
         assert!(s.dirty());
+    }
+
+    #[test]
+    fn a_first_apply_the_firewall_refused_can_be_tried_again() {
+        let mut s = state_with(&["eu-west-2"], Some((&["eu-west-2"], true)));
+        let plan = Plan::new(&s.settings.selected, true, Catalog::get()).expect("plan");
+        let rules = s.observed.as_ref().expect("applied").firewall.clone();
+        s.observed.as_mut().expect("applied").firewall = Firewall::Absent;
+        s.settings.last_apply = engine::last_apply(&plan, &Err(EngineError::Firewall("refused".into())));
+        assert_eq!(s.status().health, Health::Partly(WarnReason::FirewallMissing));
+        assert!(!s.dirty());
+        assert!(s.can_apply());
+        assert!(s.can_disable());
+        // Enforced mode turned off instead: a change to apply or undo.
+        s.settings.strict = false;
+        assert!(s.dirty());
+        assert!(s.can_apply());
+        s.settings.strict = true;
+        // The next try goes through.
+        s.observed.as_mut().expect("applied").firewall = rules;
+        s.settings.last_apply = engine::last_apply(&plan, &Ok(LastApply { strict: true, game_found: true }));
+        assert_eq!(s.status().health, Health::Active);
+        assert!(!s.can_apply(), "nothing to apply");
+    }
+
+    #[test]
+    fn rules_that_could_not_be_removed_can_be_tried_again() {
+        let mut s = state_with(&["eu-west-2"], Some((&["eu-west-2"], true)));
+        s.settings.strict = false;
+        let plan = Plan::new(&s.settings.selected, false, Catalog::get()).expect("plan");
+        let refused = Err(EngineError::Firewall("refused".into()));
+        assert_eq!(engine::last_apply(&plan, &refused), None, "the rules are still those of the apply before");
+        assert!(s.dirty());
+        assert!(s.can_apply());
+    }
+
+    #[test]
+    fn a_failure_before_the_hosts_file_changed_is_not_an_apply() {
+        let plan = Plan::new(&["eu-west-2".to_owned()], true, Catalog::get()).expect("plan");
+        for e in [EngineError::Cancelled, EngineError::Hosts("busy".into()), EngineError::Ranges("down".into())] {
+            assert_eq!(engine::last_apply(&plan, &Err(e)), None);
+        }
     }
 
     #[test]

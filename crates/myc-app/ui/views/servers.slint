@@ -122,6 +122,9 @@ export component ServersView inherits VerticalLayout {
     callback apply();
     callback disable();
     callback undo();
+    // A change that failed leaves the edits waiting: its error then takes the place of the words
+    // for those, next to Undo.
+    private property <bool> edited: root.dirty && root.note.kind != 3;
 
     ScrollArea {
         vertical-stretch: 1;
@@ -174,31 +177,31 @@ export component ServersView inherits VerticalLayout {
                 padding-right: Theme.winui ? 8px : 6px;
                 spacing: 8px;
                 alignment: start;
-                if root.dirty: Dot {
+                if root.edited: Dot {
                     y: (parent.height - self.height) / 2;
                     tint: Theme.ac;
                 }
-                if root.dirty: Text {
+                if root.edited: Text {
                     text: T.tx.dirty;
                     font-size: Theme.fs-caption;
                     color: Theme.fg;
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                if root.dirty: LinkButton {
-                    y: (parent.height - self.height) / 2;
-                    text: T.tx.undo;
-                    font-size: Theme.fs-caption;
-                    clicked => { root.undo(); }
-                }
                 // What the last change did, or until then, that more than one region can be picked.
-                if !root.dirty: Text {
+                if !root.edited: Text {
                     text: root.note.text;
                     font-size: Theme.fs-caption;
                     color: root.note.kind == 1 ? Theme.success : root.note.kind == 2 ? Theme.warning : root.note.kind == 3 ? Theme.error : Theme.dim;
                     vertical-alignment: center;
                     wrap: word-wrap;
                     horizontal-stretch: 1;
+                }
+                if root.dirty: LinkButton {
+                    y: (parent.height - self.height) / 2;
+                    text: T.tx.undo;
+                    font-size: Theme.fs-caption;
+                    clicked => { root.undo(); }
                 }
             }
             if !Theme.winui: Button {

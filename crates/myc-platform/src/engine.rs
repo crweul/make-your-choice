@@ -85,6 +85,20 @@ pub fn apply(plan: &Plan, game_exes: &[PathBuf], ranges_cache: &Path) -> Result<
     apply_local(plan, game_exes, ranges_cache)
 }
 
+/// What to keep as the last apply after [`apply`], or `None` if the one before it still holds.
+///
+/// When the firewall refuses the rules of Enforced mode, the hosts file is already written. That
+/// counts as an apply, or the status would call the hosts block alone active. With Enforced mode
+/// off, the rules that couldn't be removed are still the ones from before.
+pub fn last_apply(plan: &Plan, result: &Result<LastApply, EngineError>) -> Option<LastApply> {
+    match result {
+        Ok(last) => Some(*last),
+        // Without the game there are no rules to refuse.
+        Err(EngineError::Firewall(_)) if plan.strict => Some(LastApply { strict: true, game_found: true }),
+        Err(_) => None,
+    }
+}
+
 /// Removes the hosts block and the firewall rules.
 pub fn disable() -> Result<(), EngineError> {
     #[cfg(target_os = "linux")]
