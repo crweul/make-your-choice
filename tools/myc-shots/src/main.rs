@@ -394,6 +394,32 @@ fn fill(ui: &AppWindow, s: &State) {
     view::splash(ui, s);
 }
 
+/// The language list in Preferences, open: `languages-<name>.png`. `y` is where the Language row
+/// is with the page scrolled down by 360px.
+fn languages(ui: &AppWindow, window: &MinimalSoftwareWindow, y: f32, out: &Path) {
+    ui.set_view(2);
+    settle();
+    // The page may still be scrolled: first back to its top.
+    for delta_y in [2000.0, -360.0] {
+        let position = slint::LogicalPosition::new(560.0, 400.0);
+        window.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y });
+        settle();
+    }
+    let position = slint::LogicalPosition::new(712.0, y);
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    window.dispatch_event(WindowEvent::PointerExited);
+    snapshot(window, out);
+    // A click outside the list closes it.
+    let position = slint::LogicalPosition::new(300.0, 20.0);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    window.dispatch_event(WindowEvent::PointerExited);
+    settle();
+}
+
 /// The main menu, saved as `menu-<name>.png`. In WinUI also its Appearance submenu, which opens
 /// while the pointer rests on its item: `menu-appearance-<name>.png`.
 fn menu(ui: &AppWindow, window: &MinimalSoftwareWindow, design: DesignMode, out: &Path, name: &str) {
@@ -744,8 +770,18 @@ fn main() {
             snapshot(&window, &out.join(format!("switch-{}-{mode}.png", lang.code())));
         }
 
+        // The language list: at its top, and scrolled to a language in its middle and at its end.
+        for (lang, adwaita, winui) in
+            [(None, 150.0, 266.0), (Some(Lang::Bg), 162.0, 294.0), (Some(Lang::Zh), 136.0, 266.0)]
+        {
+            fill(&ui, &sample_state(lang, look));
+            let name = lang.map_or("auto", |l| l.code());
+            let y = if design == DesignMode::Winui { winui } else { adwaita };
+            languages(&ui, &window, y, &out.join(format!("languages-{name}-{mode}.png")));
+        }
+
         // Long-text check in other languages.
-        for lang in [Lang::De, Lang::Fr, Lang::Es, Lang::Ru, Lang::Pl, Lang::Zh] {
+        for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
             let s = sample_state(Some(lang), look);
             fill(&ui, &s);
             for (view, name) in names {
@@ -804,7 +840,7 @@ fn main() {
 
         // Russian with the alternative letterforms.
         let mut alt = sample_state(Some(Lang::Ru), look);
-        alt.settings.alt_letterforms = true;
+        alt.settings.other_letterforms = true;
         fill(&ui, &alt);
         for (view, name) in names {
             ui.set_view(view);

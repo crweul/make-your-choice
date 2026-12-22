@@ -1,8 +1,8 @@
-//! Zürich Sans with its alternative letterforms, for the Russian UI's Alternative letterforms
-//! option. The font keeps them in stylistic set ss09 (the Bulgarian forms of в, г, д, ж, з, и,
-//! к, л, п, т and others), but Slint can't switch OpenType features on. So the app registers a
-//! copy of the font whose character map points straight at the ss09 letters, under its own
-//! family name, and the windows switch to that family.
+//! Zürich Sans with its alternative letterforms, for the Alternative letterforms option of the
+//! languages written in Cyrillic. The font keeps them in stylistic set ss09 (the Bulgarian forms
+//! of в, г, д, ж, з, и, к, л, п, т and others), but Slint can't switch OpenType features on. So
+//! the app registers a copy of the font whose character map points straight at the ss09 letters,
+//! under its own family name, and the windows switch to that family.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;

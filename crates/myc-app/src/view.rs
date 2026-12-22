@@ -2,14 +2,14 @@
 
 use chrono::{DateTime, TimeZone};
 use myc_core::game::Trailer;
-use myc_core::i18n::{Lang, Texts};
+use myc_core::i18n::Texts;
 use myc_core::settings::{Accent, Theme as ThemeMode};
 use slint::{Model, ModelRc, VecModel};
 
 use crate::model::{BuildInfo, State, UpdatePhase};
 use crate::{
-    AppTray, AppWindow, Design, KeyValue, MatchDay, RegionGroup, T, Theme, TrayFlyout, accent, letterforms, licenses,
-    tx_from,
+    AppTray, AppWindow, Design, KeyValue, MatchDay, RegionGroup, T, Theme, TrayFlyout, accent, fonts, languages,
+    letterforms, licenses, tx_from,
 };
 
 /// Whether a list model already shows exactly these rows (so it isn't rebuilt for nothing).
@@ -44,15 +44,16 @@ pub fn texts(t: T<'_>, state: &State) {
     t.set_tx(tx_from(Texts::of(state.lang())));
 }
 
-/// The font family: Zürich Sans, or its copy with the alternative letterforms. Call once the
-/// window exists.
+/// The fonts: Zürich Sans, or its copy with the alternative letterforms, and the ones for what
+/// it has no glyphs for. Call once the window exists.
 pub fn font(theme: Theme<'_>, state: &State) {
+    fonts::use_for(state.lang());
     theme.set_font(letterforms::family(state.alt_letterforms()).into());
 }
 
 /// Lists that only change with the language.
 pub fn window_lists(ui: &AppWindow, state: &State) {
-    ui.set_lang_options(ModelRc::new(VecModel::from(state.lang_options())));
+    ui.set_lang_options(ModelRc::new(VecModel::from(languages::choices(state))));
     let licenses: Vec<KeyValue> =
         licenses::COMPONENTS.iter().map(|(k, v)| KeyValue { k: (*k).into(), v: (*v).into() }).collect();
     ui.set_licenses(ModelRc::new(VecModel::from(licenses)));
@@ -100,10 +101,10 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
     ui.set_design_hint(s.design_hint().into());
     ui.set_accent_mode(if s.settings.accent == Accent::Slate { 1 } else { 0 });
     ui.set_accent_hint(s.accent_hint().into());
-    ui.set_lang_index(s.lang_index());
+    ui.set_lang_index(languages::index(s.settings.language));
     ui.set_lang_hint(s.lang_hint().into());
-    ui.set_letterforms_shown(s.lang() == Lang::Ru);
-    ui.set_alt_letterforms(s.settings.alt_letterforms);
+    ui.set_letterforms_shown(s.lang().cyrillic());
+    ui.set_alt_letterforms(s.alt_letterforms());
     ui.set_start_login(s.settings.start_with_system);
     ui.set_to_tray(s.settings.minimize_to_tray);
     ui.set_notify(s.settings.notify_online);

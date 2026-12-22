@@ -392,14 +392,14 @@ impl App {
         });
         ui.on_set_lang(|i| {
             with_app(|a| {
-                a.state.settings.language = usize::try_from(i - 1).ok().and_then(|i| Lang::ALL.get(i).copied());
+                a.state.set_language(crate::languages::at(i));
                 a.save();
                 a.render();
             });
         });
         ui.on_toggle_letterforms(|| {
             with_app(|a| {
-                a.state.settings.alt_letterforms = !a.state.settings.alt_letterforms;
+                a.state.settings.other_letterforms = !a.state.settings.other_letterforms;
                 a.save();
                 a.render();
             });

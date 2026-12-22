@@ -1,6 +1,6 @@
 //! The region catalog from `data/regions.toml`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 use serde::Deserialize;
@@ -30,28 +30,13 @@ impl Group {
     }
 }
 
+/// A region's name in every language.
 #[derive(Debug, Clone, Deserialize)]
-pub struct Names {
-    pub en: String,
-    pub de: String,
-    pub fr: String,
-    pub es: String,
-    pub ru: String,
-    pub pl: String,
-    pub zh: String,
-}
+pub struct Names(HashMap<Lang, String>);
 
 impl Names {
     pub fn get(&self, lang: Lang) -> &str {
-        match lang {
-            Lang::En => &self.en,
-            Lang::De => &self.de,
-            Lang::Fr => &self.fr,
-            Lang::Es => &self.es,
-            Lang::Ru => &self.ru,
-            Lang::Pl => &self.pl,
-            Lang::Zh => &self.zh,
-        }
+        self.0.get(&lang).or_else(|| self.0.get(&Lang::En)).map_or("", String::as_str)
     }
 }
 
@@ -180,6 +165,15 @@ mod tests {
         for r in &c.regions {
             assert_eq!(r.hosts.len(), 2, "{}", r.code);
             assert!(r.ping_host().starts_with("gamelift-ping."), "{}", r.code);
+        }
+    }
+
+    #[test]
+    fn every_region_has_a_name_in_every_language() {
+        for r in &Catalog::get().regions {
+            for lang in Lang::ALL {
+                assert!(r.name.0.get(&lang).is_some_and(|n| !n.is_empty()), "{} in {}", r.code, lang.code());
+            }
         }
     }
 

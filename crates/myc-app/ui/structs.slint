@@ -55,6 +55,18 @@ export struct RegionGroup {
     regions: [RegionRow],
 }
 
+// A choice in a ComboRow's list.
+export struct Choice {
+    text: string,
+    // The text's font family. Empty: the window's.
+    font: string,
+    flag: image,
+    // The heading above it, on the first choice of a section.
+    heading: string,
+    // How many headings the list has down to here.
+    headings: int,
+}
+
 export struct Person {
     ready: bool,
     name: string,

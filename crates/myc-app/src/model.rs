@@ -256,10 +256,21 @@ impl State {
         Texts::of(self.lang())
     }
 
+    /// Picks the UI language; `None` is Automatic. Another language starts with its own form of
+    /// the Cyrillic letters: Alternative letterforms goes off for Russian and Ukrainian, and on
+    /// for Bulgarian.
+    pub fn set_language(&mut self, language: Option<Lang>) {
+        let before = self.lang();
+        self.settings.language = language;
+        if self.lang() != before {
+            self.settings.other_letterforms = false;
+        }
+    }
+
     /// Whether the window uses Zürich Sans's alternative letterforms: the option is on and the
-    /// UI is in Russian, the one language that has it.
+    /// UI is in a language written in Cyrillic.
     pub fn alt_letterforms(&self) -> bool {
-        self.lang() == Lang::Ru && self.settings.alt_letterforms
+        self.lang().cyrillic() && self.lang().alt_letterforms() != self.settings.other_letterforms
     }
 
     pub fn dark(&self) -> bool {
@@ -622,17 +633,6 @@ impl State {
         }
     }
 
-    /// "Automatic" first, then every language in its own name.
-    pub fn lang_options(&self) -> Vec<SharedString> {
-        std::iter::once(self.tx().get("auto").into())
-            .chain(Lang::ALL.iter().map(|l| Texts::of(*l).get("language_name").into()))
-            .collect()
-    }
-
-    pub fn lang_index(&self) -> i32 {
-        self.settings.language.map(|l| l.index() as i32 + 1).unwrap_or(0)
-    }
-
     pub fn lang_hint(&self) -> String {
         if self.settings.language.is_some() {
             return String::new();
@@ -972,23 +972,29 @@ mod tests {
     #[test]
     fn language_follows_the_setting() {
         let mut s = state_with(&[], None);
-        assert_eq!(s.lang_index(), 0);
         assert_eq!(s.lang_hint(), "Uses your system language: English (US).");
         s.settings.language = Some(Lang::De);
-        assert_eq!(s.lang_index(), 2);
         assert_eq!(s.lang_hint(), "");
         assert_eq!(s.status_info().pill_label, Texts::of(Lang::De).get("pill_off"));
     }
 
     #[test]
-    fn alternative_letterforms_apply_to_russian_only() {
+    fn alternative_letterforms_follow_the_language_until_they_are_switched() {
         let mut s = state_with(&[], None);
-        s.settings.language = Some(Lang::Ru);
+        for (lang, usual) in [(Lang::Ru, false), (Lang::Bg, true), (Lang::Uk, false)] {
+            s.set_language(Some(lang));
+            assert_eq!(s.alt_letterforms(), usual, "{}", lang.code());
+            // Switched by hand, they stay so until another language is picked.
+            s.settings.other_letterforms = true;
+            s.set_language(Some(lang));
+            assert_eq!(s.alt_letterforms(), !usual, "{}", lang.code());
+        }
+        s.set_language(Some(Lang::En));
         assert!(!s.alt_letterforms());
-        s.settings.alt_letterforms = true;
+        // Automatic, in a system set to Bulgarian.
+        s.sys_lang = Some(Lang::Bg);
+        s.set_language(None);
         assert!(s.alt_letterforms());
-        s.settings.language = Some(Lang::En);
-        assert!(!s.alt_letterforms());
     }
 
     fn with_update(phase: UpdatePhase) -> State {

@@ -50,8 +50,11 @@ pub struct Settings {
     pub accent: Accent,
     /// `None` means Automatic: the system language, falling back to English (US).
     pub language: Option<Lang>,
-    /// Russian only: Zürich Sans's alternative letterforms (its stylistic set ss09).
-    pub alt_letterforms: bool,
+    /// The Cyrillic letters in the form the language doesn't usually have: Zürich Sans's
+    /// alternative ones (its stylistic set ss09) in Russian and Ukrainian, the regular ones in
+    /// Bulgarian. Up to 3.1 only Russian had the option, stored as `alt_letterforms`.
+    #[serde(alias = "alt_letterforms")]
+    pub other_letterforms: bool,
     pub start_with_system: bool,
     /// Closing the window keeps the app in the tray (the name is from v2).
     pub minimize_to_tray: bool,
@@ -87,7 +90,7 @@ impl Default for Settings {
             design: Design::System,
             accent: Accent::System,
             language: None,
-            alt_letterforms: false,
+            other_letterforms: false,
             start_with_system: false,
             minimize_to_tray: true,
             notify_online: true,
@@ -240,6 +243,12 @@ mod tests {
         s.save(&path).expect("save");
         assert_eq!(Settings::load(&path), s);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn letterforms_chosen_in_an_older_version_stay() {
+        let s: Settings = toml::from_str("language = \"ru\"\nalt_letterforms = true").expect("parse");
+        assert!(s.other_letterforms);
     }
 
     #[test]

@@ -9,12 +9,20 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T } from "tx.slint";
+import { Choice } from "structs.slint";
 
 export component Icon inherits Image {
     in property <length> size: 16px;
     width: self.size;
     height: self.size;
     colorize: Theme.fg;
+    accessible-role: none;
+}
+
+// A country's flag beside a language's name, in the flags' own shape.
+component Flag inherits Image {
+    width: 20px;
+    height: 20px * 26 / 36;
     accessible-role: none;
 }
 
@@ -1448,262 +1456,6 @@ export component LinkButton inherits Rectangle {
     }
 }
 
-// A combo row: a title and subtitle, and the current choice, which opens the list of choices.
-// Adwaita: AdwComboRow, the value at the row's end, the whole row opening a popover. WinUI: a
-// settings card with a ComboBox, whose list opens over it with the current choice on top of the
-// box.
-export component ComboRow inherits ListRow {
-    in property <string> title;
-    in property <string> subtitle;
-    in property <image> card-icon;
-    in property <[string]> options;
-    in property <int> current;
-    callback picked(int);
-    // WinUI: the settings card's header icon. Adwaita's rows show none.
-    private property <bool> has-icon: Theme.winui && root.card-icon.width > 0;
-    // The layout's metrics, which the height below adds up as well.
-    private property <length> pad-x: Theme.winui ? 16px : 12px;
-    private property <length> lead-w: root.has-icon ? 42px : 0;
-    private property <length> trail-gap: Theme.winui ? 16px : 12px;
-    private property <length> line-gap: Theme.winui ? 1px : 2px;
-    // As tall as the title and the subtitle are at the width of their column, measured on copies
-    // of them that aren't drawn, as in ActionRow.
-    private property <length> text-w:
-        max(0, root.width - 2 * root.pad-x - root.lead-w - root.trail-gap - trail.preferred-width);
-    min-height: max(Theme.winui ? 68px : 50px, 16px + title-copy.preferred-height
-        + (root.subtitle == "" ? 0 : root.line-gap + subtitle-copy.preferred-height));
-    title-copy := Text {
-        x: 0;
-        y: 0;
-        width: root.text-w;
-        visible: false;
-        text: root.title;
-        wrap: word-wrap;
-    }
-    subtitle-copy := Text {
-        x: 0;
-        y: 0;
-        width: root.text-w;
-        visible: false;
-        text: root.subtitle;
-        font-size: Theme.fs-small;
-        wrap: word-wrap;
-    }
-    activatable: !Theme.winui;
-    hot: ta.has-hover;
-    down: ta.pressed;
-
-    accessible-role: combobox;
-    accessible-label: root.title;
-    accessible-description: root.subtitle;
-    accessible-value: root.options[root.current];
-    accessible-action-default => { root.open(); }
-
-    function open() {
-        if (Theme.winui) {
-            win-menu.show();
-        } else {
-            menu.show();
-        }
-    }
-
-    ta := TouchArea {
-        enabled: !Theme.winui;
-        clicked => { root.open(); }
-        HorizontalLayout {
-            padding-left: root.pad-x;
-            padding-right: root.pad-x;
-            padding-top: 8px;
-            padding-bottom: 8px;
-            // Every cell is there in both designs, and the gaps are paddings, so that the widths
-            // above add up to the width of the text's column.
-            spacing: 0;
-            HorizontalLayout {
-                padding-left: root.has-icon ? 2px : 0;
-                padding-right: root.has-icon ? 20px : 0;
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    visible: root.has-icon;
-                    source: root.card-icon;
-                    size: root.has-icon ? 20px : 0;
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                spacing: root.line-gap;
-                horizontal-stretch: 1;
-                Text {
-                    text: root.title;
-                    color: Theme.fg;
-                    wrap: word-wrap;
-                }
-                if root.subtitle != "": Text {
-                    text: root.subtitle;
-                    font-size: Theme.fs-small;
-                    color: Theme.dim;
-                    wrap: word-wrap;
-                }
-            }
-            trail := HorizontalLayout {
-                horizontal-stretch: 0;
-                padding-left: root.trail-gap;
-                if !Theme.winui: HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: root.options[root.current];
-                        color: Theme.dim;
-                        vertical-alignment: center;
-                    }
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        source: Icons.pan-down;
-                        size: 16px;
-                        colorize: Theme.fg;
-                    }
-                }
-                // ComboBox: a standard control, the choice at its start and a chevron at its end.
-                if Theme.winui: box := Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    height: 32px;
-                    min-width: max(120px, box-lay.preferred-width);
-                    horizontal-stretch: 0;
-                    border-radius: 4px;
-                    background: box-ta.pressed ? Theme.win.control-fill-tertiary : box-ta.has-hover ? Theme.win.control-fill-secondary : Theme.win.control-fill;
-                    border-width: 1px;
-                    border-color: Theme.win.control-stroke;
-                    if !box-ta.pressed: Rectangle {
-                        x: 4px;
-                        y: parent.height - 1px;
-                        width: parent.width - 8px;
-                        height: 1px;
-                        background: Theme.dark ? #ffffff06 : #0000001b;
-                    }
-                    box-lay := HorizontalLayout {
-                        padding-left: 11px;
-                        padding-right: 14px;
-                        spacing: 12px;
-                        Text {
-                            text: root.options[root.current];
-                            color: Theme.fg;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            source: Icons.pan-down;
-                            size: 12px;
-                            colorize: Theme.dim;
-                        }
-                    }
-                    box-ta := TouchArea {
-                        clicked => { root.open(); }
-                    }
-                }
-            }
-        }
-    }
-
-    // Both lists sit in a layout. Once a popup is open, Slint sizes it from its content's layout
-    // and passes it only the clicks inside that size: without one, the popup is 0 px tall, every
-    // click on the list closes it instead, and the list is centred on its top edge.
-    menu := PopupWindow {
-        x: root.width - 270px;
-        y: root.height - 8px;
-        width: 262px;
-        VerticalLayout {
-            Popover {
-                arrow-x: self.width - 20px;
-                inset: 6px;
-                for option[i] in root.options: Rectangle {
-                    height: 32px;
-                    border-radius: Theme.r-btn;
-                    background: item-ta.pressed ? Theme.a(0.19) : item-ta.has-hover ? Theme.a(0.1) : transparent;
-                    accessible-role: list-item;
-                    accessible-label: option;
-                    accessible-item-selected: i == root.current;
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-                        Text {
-                            text: option;
-                            color: Theme.fg;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            source: Icons.object-select;
-                            size: 16px;
-                            colorize: Theme.fg;
-                            opacity: i == root.current ? 1 : 0;
-                        }
-                    }
-                    item-ta := TouchArea {
-                        clicked => {
-                            root.picked(i);
-                            menu.close();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // The ComboBox's list: a choice every 36px, its end lined up with the box's, placed so the
-    // current choice lies over the box, and kept inside the window. It opens from the half around
-    // the current choice to the whole list, 250ms (fast out, slow in); its choices change at once.
-    win-menu := PopupWindow {
-        width: 240px;
-        x: root.width - 12px - self.width;
-        y: max((root.height - 34px) / 2 - 4px - root.current * 36px, 8px - root.absolute-position.y);
-        VerticalLayout {
-            Popover {
-                property <float> opened: 0.5;
-                init => { self.opened = 1; }
-                animate opened { duration: 250ms; easing: cubic-bezier(0, 0, 0, 1); }
-                split: self.opened;
-                split-from: 4px + root.current * 36px + 17px;
-                inset: 4px;
-                for option[i] in root.options: Rectangle {
-                    height: 34px;
-                    border-radius: 4px;
-                    background: item-wta.pressed ? Theme.win.subtle-fill-tertiary
-                        : item-wta.has-hover || i == root.current ? Theme.win.subtle-fill-secondary : transparent;
-                    accessible-role: list-item;
-                    accessible-label: option;
-                    accessible-item-selected: i == root.current;
-                    // The current choice's pill, which squeezes while it's pressed.
-                    if i == root.current: Rectangle {
-                        x: 0;
-                        y: (parent.height - self.height) / 2;
-                        width: 3px;
-                        height: item-wta.pressed ? 10px : 16px;
-                        border-radius: 1.5px;
-                        background: Theme.ac;
-                        animate height { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
-                    }
-                    Text {
-                        x: 11px;
-                        width: parent.width - 22px;
-                        text: option;
-                        color: Theme.fg;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    item-wta := TouchArea {
-                        clicked => {
-                            root.picked(i);
-                            win-menu.close();
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // A scrolled area. Adwaita: GTK's overlay scrollbar, 3px while the content scrolls, 8px on a
 // trough while hovered; the top bar casts a shade once the content scrolls beneath it. WinUI:
 // the ScrollBar's 2px panning indicator, which expands while hovered to a 6px thumb on an
@@ -1713,6 +1465,11 @@ export component ScrollArea inherits Rectangle {
     in property <bool> undershoot: true;
     out property <length> viewport-y: fl.content-y;
     clip: true;
+
+    // Scrolls so that `y` in the content is at the top, or as near to it as the content goes.
+    public function scroll-to(y: length) {
+        fl.content-y = -clamp(y, 0, max(0, root.content-height - root.height));
+    }
 
     // The scrollbar shows while the content scrolls, and hides once it has been still for 2s
     // (GTK looks every 500ms, so up to 2.5s).
@@ -1869,6 +1626,350 @@ export component ScrollArea inherits Rectangle {
                 moved => {
                     if (self.pressed) {
                         fl.content-y = clamp(fl.content-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.win-track - root.win-thumb-h), -root.range, 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A choice in a ComboRow's list: its flag, if it has one, and its text. Adwaita: a check mark at
+// the end of the current one. WinUI: a pill at its start.
+component ChoiceItem inherits Rectangle {
+    in property <Choice> choice;
+    in property <bool> current;
+    callback clicked;
+    height: Theme.winui ? 34px : 32px;
+    border-radius: Theme.r-btn;
+    background: Theme.winui
+        ? (ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover || root.current ? Theme.win.subtle-fill-secondary : transparent)
+        : (ta.pressed ? Theme.a(0.19) : ta.has-hover ? Theme.a(0.1) : transparent);
+    accessible-role: list-item;
+    accessible-label: root.choice.text;
+    accessible-item-selected: root.current;
+    // The pill squeezes while it's pressed.
+    if Theme.winui && root.current: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: ta.pressed ? 10px : 16px;
+        border-radius: 1.5px;
+        background: Theme.ac;
+        animate height { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.winui ? 11px : 12px;
+        padding-right: Theme.winui ? 11px : 12px;
+        spacing: Theme.winui ? 10px : 8px;
+        if root.choice.flag.width > 0: Flag {
+            y: (parent.height - self.height) / 2;
+            source: root.choice.flag;
+        }
+        Text {
+            text: root.choice.text;
+            font-family: root.choice.font;
+            color: Theme.fg;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if !Theme.winui: Icon {
+            y: (parent.height - self.height) / 2;
+            source: Icons.object-select;
+            size: 16px;
+            colorize: Theme.fg;
+            opacity: root.current ? 1 : 0;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The choices of a ComboRow under their headings, scrolled to the current one if they don't all
+// fit.
+component ChoiceList inherits ScrollArea {
+    in property <[Choice]> options;
+    in property <int> current;
+    // From one choice to the next, and the height of a heading.
+    in property <length> pitch;
+    in property <length> heading-h;
+    in property <length> start;
+    callback picked(int);
+    undershoot: false;
+    init => { self.scroll-to(self.start); }
+    for option[i] in root.options: Rectangle {
+        property <length> above: option.heading != "" ? root.heading-h : 0;
+        y: i * root.pitch + option.headings * root.heading-h - self.above;
+        height: root.pitch + self.above;
+        if option.heading != "": Text {
+            x: Theme.winui ? 11px : 12px;
+            y: 0;
+            width: parent.width - 2 * self.x;
+            height: root.heading-h - 4px;
+            text: option.heading;
+            font-size: Theme.fs-caption;
+            font-weight: Theme.bold;
+            color: Theme.dim;
+            vertical-alignment: bottom;
+            overflow: elide;
+        }
+        ChoiceItem {
+            y: parent.above;
+            choice: option;
+            current: i == root.current;
+            clicked => { root.picked(i); }
+        }
+    }
+}
+
+// A combo row: a title and subtitle, and the current choice, which opens the list of choices.
+// Adwaita: AdwComboRow, the value at the row's end, the whole row opening a popover. WinUI: a
+// settings card with a ComboBox, whose list opens over it with the current choice on top of the
+// box.
+export component ComboRow inherits ListRow {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> card-icon;
+    in property <[Choice]> options;
+    in property <int> current;
+    callback picked(int);
+    // WinUI: the settings card's header icon. Adwaita's rows show none.
+    private property <bool> has-icon: Theme.winui && root.card-icon.width > 0;
+    // The layout's metrics, which the height below adds up as well.
+    private property <length> pad-x: Theme.winui ? 16px : 12px;
+    private property <length> lead-w: root.has-icon ? 42px : 0;
+    private property <length> trail-gap: Theme.winui ? 16px : 12px;
+    private property <length> line-gap: Theme.winui ? 1px : 2px;
+    // As tall as the title and the subtitle are at the width of their column, measured on copies
+    // of them that aren't drawn, as in ActionRow.
+    private property <length> text-w:
+        max(0, root.width - 2 * root.pad-x - root.lead-w - root.trail-gap - trail.preferred-width);
+    min-height: max(Theme.winui ? 68px : 50px, 16px + title-copy.preferred-height
+        + (root.subtitle == "" ? 0 : root.line-gap + subtitle-copy.preferred-height));
+    title-copy := Text {
+        x: 0;
+        y: 0;
+        width: root.text-w;
+        visible: false;
+        text: root.title;
+        wrap: word-wrap;
+    }
+    subtitle-copy := Text {
+        x: 0;
+        y: 0;
+        width: root.text-w;
+        visible: false;
+        text: root.subtitle;
+        font-size: Theme.fs-small;
+        wrap: word-wrap;
+    }
+    activatable: !Theme.winui;
+    hot: ta.has-hover;
+    down: ta.pressed;
+
+    accessible-role: combobox;
+    accessible-label: root.title;
+    accessible-description: root.subtitle;
+    accessible-value: root.options[root.current].text;
+    accessible-action-default => { root.open(); }
+
+    function open() {
+        if (Theme.winui) {
+            win-menu.show();
+        } else {
+            menu.show();
+        }
+    }
+
+    ta := TouchArea {
+        enabled: !Theme.winui;
+        clicked => { root.open(); }
+        HorizontalLayout {
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            // Every cell is there in both designs, and the gaps are paddings, so that the widths
+            // above add up to the width of the text's column.
+            spacing: 0;
+            HorizontalLayout {
+                padding-left: root.has-icon ? 2px : 0;
+                padding-right: root.has-icon ? 20px : 0;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    visible: root.has-icon;
+                    source: root.card-icon;
+                    size: root.has-icon ? 20px : 0;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: root.line-gap;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.title;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    font-size: Theme.fs-small;
+                    color: Theme.dim;
+                    wrap: word-wrap;
+                }
+            }
+            trail := HorizontalLayout {
+                horizontal-stretch: 0;
+                padding-left: root.trail-gap;
+                if !Theme.winui: HorizontalLayout {
+                    spacing: 8px;
+                    if root.options[root.current].flag.width > 0: Flag {
+                        y: (parent.height - self.height) / 2;
+                        source: root.options[root.current].flag;
+                    }
+                    Text {
+                        text: root.options[root.current].text;
+                        font-family: root.options[root.current].font;
+                        color: Theme.dim;
+                        vertical-alignment: center;
+                    }
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.pan-down;
+                        size: 16px;
+                        colorize: Theme.fg;
+                    }
+                }
+                // ComboBox: a standard control, the choice at its start and a chevron at its end.
+                if Theme.winui: box := Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 32px;
+                    min-width: max(120px, box-lay.preferred-width);
+                    horizontal-stretch: 0;
+                    border-radius: 4px;
+                    background: box-ta.pressed ? Theme.win.control-fill-tertiary : box-ta.has-hover ? Theme.win.control-fill-secondary : Theme.win.control-fill;
+                    border-width: 1px;
+                    border-color: Theme.win.control-stroke;
+                    if !box-ta.pressed: Rectangle {
+                        x: 4px;
+                        y: parent.height - 1px;
+                        width: parent.width - 8px;
+                        height: 1px;
+                        background: Theme.dark ? #ffffff06 : #0000001b;
+                    }
+                    box-lay := HorizontalLayout {
+                        padding-left: 11px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            horizontal-stretch: 1;
+                            if root.options[root.current].flag.width > 0: Flag {
+                                y: (parent.height - self.height) / 2;
+                                source: root.options[root.current].flag;
+                            }
+                            Text {
+                                text: root.options[root.current].text;
+                                font-family: root.options[root.current].font;
+                                color: Theme.fg;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.pan-down;
+                            size: 12px;
+                            colorize: Theme.dim;
+                        }
+                    }
+                    box-ta := TouchArea {
+                        clicked => { root.open(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // The list's metrics: from one choice to the next, the height of a heading, and where a choice
+    // is in the list. A list with too many choices to show scrolls (AdwComboRow's list takes up to
+    // 400px, WinUI's ComboBox 504px), starting with the current choice in the middle.
+    private property <length> pitch: Theme.winui ? 36px : 32px;
+    private property <length> heading-h: 30px;
+    pure function choice-y(i: int) -> length {
+        i * root.pitch + root.options[i].headings * root.heading-h
+    }
+    private property <length> choices-h: root.choice-y(root.options.length - 1) + (Theme.winui ? 34px : 32px);
+    // Adwaita: the list opens below the row, or above it if it fits better there. Its frame takes
+    // 24px, the arrow and the padding, and 8px of it lie over the row.
+    private property <length> room-below: Theme.window-h - root.absolute-position.y - root.height - 24px;
+    private property <length> room-above: root.absolute-position.y - 24px;
+    private property <bool> opens-up: min(root.choices-h, 400px) > root.room-below && root.room-above > root.room-below;
+    private property <length> list-h: min(root.choices-h, Theme.winui ? 504px : min(400px, root.opens-up ? root.room-above : root.room-below));
+    private property <length> list-start:
+        clamp(root.choice-y(root.current) + root.pitch / 2 - root.list-h / 2, 0, root.choices-h - root.list-h);
+
+    // Both lists sit in a layout. Once a popup is open, Slint sizes it from its content's layout
+    // and passes it only the clicks inside that size: without one, the popup is 0 px tall, every
+    // click on the list closes it instead, and the list is centred on its top edge. Picking a
+    // choice closes them; a click on a heading or a drag of the scrollbar doesn't.
+    menu := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: root.width - 270px;
+        y: root.opens-up ? 8px - root.list-h - 24px : root.height - 8px;
+        width: 262px;
+        VerticalLayout {
+            Popover {
+                arrow-x: self.width - 20px;
+                arrow-down: root.opens-up;
+                inset: 6px;
+                ChoiceList {
+                    height: root.list-h;
+                    content-height: root.choices-h;
+                    options: root.options;
+                    current: root.current;
+                    pitch: root.pitch;
+                    heading-h: root.heading-h;
+                    start: root.list-start;
+                    picked(i) => {
+                        root.picked(i);
+                        menu.close();
+                    }
+                }
+            }
+        }
+    }
+
+    // The ComboBox's list: a choice every 36px, its end lined up with the box's, placed so the
+    // current choice lies over the box, and kept inside the window. It opens from the half around
+    // the current choice to the whole list, 250ms (fast out, slow in); its choices change at once.
+    win-menu := PopupWindow {
+        close-policy: close-on-click-outside;
+        width: 240px;
+        x: root.width - 12px - self.width;
+        y: clamp((root.height - 34px) / 2 - 4px - (root.choice-y(root.current) - root.list-start),
+            8px - root.absolute-position.y,
+            Theme.window-h - 8px - (root.list-h + 8px) - root.absolute-position.y);
+        VerticalLayout {
+            Popover {
+                property <float> opened: 0.5;
+                init => { self.opened = 1; }
+                animate opened { duration: 250ms; easing: cubic-bezier(0, 0, 0, 1); }
+                split: self.opened;
+                split-from: 4px + root.choice-y(root.current) - root.list-start + 17px;
+                inset: 4px;
+                ChoiceList {
+                    height: root.list-h;
+                    content-height: root.choices-h;
+                    options: root.options;
+                    current: root.current;
+                    pitch: root.pitch;
+                    heading-h: root.heading-h;
+                    start: root.list-start;
+                    picked(i) => {
+                        root.picked(i);
+                        win-menu.close();
                     }
                 }
             }
