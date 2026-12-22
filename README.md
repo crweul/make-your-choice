@@ -242,7 +242,7 @@ If Make Your Choice helps you, give it a star. It helps other players find it.
 
 ## Contributing
 
-Bug reports and ideas are welcome in the [issues](https://github.com/crweul/make-your-choice/issues). Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem privately, see [SECURITY.md](SECURITY.md).
+Bug reports and ideas are welcome in the [issues](https://github.com/crweul/make-your-choice/issues). Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md) and name your branch `{type}/{name}`, for example `fix/scroll-view-twitching` ([list of types](CONTRIBUTING.md#branch-names)). To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ## License and credits
 
