@@ -1798,15 +1798,11 @@ export component ScrollArea inherits Rectangle {
                 animate background { duration: 200ms; easing: linear; }
             }
             thumb-ta := TouchArea {
-                private property <length> start-y;
-                pointer-event(ev) => {
-                    if (ev.kind == PointerEventKind.down) {
-                        self.start-y = fl.content-y;
-                    }
-                }
+                // The thumb moves under the pointer, and mouse-y with it, so the rest of the way counts
+                // from where the content is now, not from where the drag began.
                 moved => {
                     if (self.pressed) {
-                        fl.content-y = clamp(self.start-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.track - root.thumb-h), -root.range, 0);
+                        fl.content-y = clamp(fl.content-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.track - root.thumb-h), -root.range, 0);
                     }
                 }
             }
@@ -1868,15 +1864,11 @@ export component ScrollArea inherits Rectangle {
             animate opacity { duration: 83ms; easing: linear; }
             animate width { delay: wbar.wide ? 400ms : 500ms; duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
             wthumb-ta := TouchArea {
-                private property <length> start-y;
-                pointer-event(ev) => {
-                    if (ev.kind == PointerEventKind.down) {
-                        self.start-y = fl.content-y;
-                    }
-                }
+                // The thumb moves under the pointer, and mouse-y with it, so the rest of the way counts
+                // from where the content is now, not from where the drag began.
                 moved => {
                     if (self.pressed) {
-                        fl.content-y = clamp(self.start-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.win-track - root.win-thumb-h), -root.range, 0);
+                        fl.content-y = clamp(fl.content-y - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.win-track - root.win-thumb-h), -root.range, 0);
                     }
                 }
             }
