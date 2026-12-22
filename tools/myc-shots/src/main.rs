@@ -434,6 +434,27 @@ fn menu(ui: &AppWindow, window: &MinimalSoftwareWindow, design: DesignMode, out:
     ui.set_menu_open(false);
 }
 
+/// Sizes the window, in logical pixels.
+fn resize(window: &MinimalSoftwareWindow, width: f32, height: f32) {
+    window.set_size(slint::PhysicalSize::new((width * SCALE) as u32, (height * SCALE) as u32));
+}
+
+/// The pages in the smallest window, where the longest texts have the least room:
+/// `smallest-<page>-<name>.png`.
+fn smallest(ui: &AppWindow, window: &MinimalSoftwareWindow, out: &Path, name: &str) {
+    let theme = ui.global::<Theme>();
+    resize(window, theme.get_window_min_w(), theme.get_window_min_h());
+    for (view, page) in [(0, "servers"), (4, "matches"), (5, "library"), (1, "misc"), (2, "options"), (3, "about")] {
+        ui.set_view(view);
+        snapshot(window, &out.join(format!("smallest-{page}-{name}.png")));
+    }
+    ui.set_view(0);
+    ui.set_popover_open(true);
+    snapshot(window, &out.join(format!("smallest-popover-{name}.png")));
+    ui.set_popover_open(false);
+    resize(window, 860.0, 640.0);
+}
+
 /// The Splash screens view on `tab`.
 fn library(ui: &AppWindow, window: &MinimalSoftwareWindow, tab: i32, out: &Path) {
     ui.set_view(5);
@@ -445,7 +466,7 @@ fn library(ui: &AppWindow, window: &MinimalSoftwareWindow, tab: i32, out: &Path)
 fn open_window(headless: &Headless, s: &State) -> (AppWindow, Rc<MinimalSoftwareWindow>) {
     let ui = AppWindow::new().expect("window");
     let window = headless.windows.borrow().last().cloned().expect("adapter");
-    window.set_size(slint::PhysicalSize::new((860.0 * SCALE) as u32, (640.0 * SCALE) as u32));
+    resize(&window, 860.0, 640.0);
     ui.show().expect("show");
     fill(&ui, s);
     (ui, window)
@@ -778,6 +799,14 @@ fn main() {
             let name = lang.map_or("auto", |l| l.code());
             let y = if design == DesignMode::Winui { winui } else { adwaita };
             languages(&ui, &window, y, &out.join(format!("languages-{name}-{mode}.png")));
+        }
+
+        // The smallest window in every language. Its layout is the same in both themes.
+        if !dark {
+            for lang in Lang::ALL {
+                fill(&ui, &sample_state(Some(lang), look));
+                smallest(&ui, &window, &out, lang.code());
+            }
         }
 
         // Long-text check in other languages.

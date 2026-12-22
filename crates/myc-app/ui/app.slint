@@ -747,8 +747,14 @@ export component AppWindow inherits Window {
     title: "Make Your Choice";
     icon: Icons.logo;
     no-frame: true;
-    width: 860px;
-    height: Theme.window-h;
+    preferred-width: 860px;
+    preferred-height: 640px;
+    min-width: Theme.window-min-w;
+    min-height: Theme.window-min-h;
+    // The strip along the edge that resizes the window; a maximized one has none.
+    resize-border-width: root.maximized ? 0 : 5px;
+    init => { Theme.window-h = root.height; }
+    changed height => { Theme.window-h = root.height; }
     background: Theme.window-bg;
     default-font-family: Theme.font;
     default-font-size: Theme.fs;
@@ -1366,9 +1372,9 @@ export component AppWindow inherits Window {
         }
         // The page's title (Title), and on Splash art the SelectorBar under it.
         Text {
-            x: 36px;
+            x: Theme.side(root.page-w);
             y: 28px + root.page-shift;
-            width: parent.width - 72px;
+            width: parent.width - self.x - 36px;
             text: root.titles[root.content-page];
             opacity: root.page-fade;
             font-size: Theme.fs-title-1;
@@ -1378,7 +1384,7 @@ export component AppWindow inherits Window {
             accessible-role: none;
         }
         if root.content-page == 5: Rectangle {
-            x: 24px;
+            x: Theme.side(root.page-w) - 12px;
             y: 72px + root.page-shift;
             height: 40px;
             width: selector.preferred-width;
