@@ -8,7 +8,8 @@ use slint::{Model, ModelRc, VecModel};
 
 use crate::model::{BuildInfo, State, UpdatePhase};
 use crate::{
-    AppTray, AppWindow, KeyValue, MatchDay, RegionGroup, T, Theme, TrayFlyout, accent, letterforms, licenses, tx_from,
+    AppTray, AppWindow, Design, KeyValue, MatchDay, RegionGroup, T, Theme, TrayFlyout, accent, letterforms, licenses,
+    tx_from,
 };
 
 /// Whether a list model already shows exactly these rows (so it isn't rebuilt for nothing).
@@ -20,16 +21,22 @@ pub fn rgb(c: [u8; 3]) -> slint::Color {
     slint::Color::from_rgb_u8(c[0], c[1], c[2])
 }
 
-/// Light or dark, and the accent colors.
+/// The design language, light or dark, and the accent colors of both designs.
 pub fn theme(theme: Theme<'_>, state: &State) {
     let tokens = accent::tokens(state.accent_base());
+    let win = state.win_accent();
+    theme.set_design(if state.winui() { Design::Winui } else { Design::Adwaita });
     theme.set_dark(state.dark());
     theme.set_window_border(cfg!(not(windows)));
-    theme.set_ac(rgb(tokens.ac));
-    theme.set_acs_light(rgb(tokens.acs_light));
-    theme.set_acx_light(rgb(tokens.acx_light));
-    theme.set_acs_dark(rgb(tokens.acs_dark));
-    theme.set_acx_dark(rgb(tokens.acx_dark));
+    theme.set_adw_ac(rgb(tokens.ac));
+    theme.set_adw_acs_light(rgb(tokens.acs_light));
+    theme.set_adw_acx_light(rgb(tokens.acx_light));
+    theme.set_adw_acs_dark(rgb(tokens.acs_dark));
+    theme.set_adw_acx_dark(rgb(tokens.acx_dark));
+    theme.set_win_ac_light(rgb(win.ac_light));
+    theme.set_win_acx_light(rgb(win.acx_light));
+    theme.set_win_ac_dark(rgb(win.ac_dark));
+    theme.set_win_acx_dark(rgb(win.acx_dark));
 }
 
 /// Every string of the current language.
@@ -89,6 +96,8 @@ pub fn window(ui: &AppWindow, s: &State, build: &BuildInfo) {
         ThemeMode::Light => 1,
         ThemeMode::Dark => 2,
     });
+    ui.set_design_mode(s.design_index());
+    ui.set_design_hint(s.design_hint().into());
     ui.set_accent_mode(if s.settings.accent == Accent::Slate { 1 } else { 0 });
     ui.set_accent_hint(s.accent_hint().into());
     ui.set_lang_index(s.lang_index());

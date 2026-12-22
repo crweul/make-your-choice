@@ -1,4 +1,4 @@
-//! Strict mode on Linux: an nftables table that drops UDP game-port traffic to unchosen regions.
+//! Enforced mode on Linux: an nftables table that drops UDP game-port traffic to unchosen regions.
 //!
 //! Linux can't match traffic to an executable the way Windows Firewall can (the game runs under
 //! Proton/Wine), so the rule covers all programs, but only UDP ports 7770–7820 to AWS game-server

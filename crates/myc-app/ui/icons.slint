@@ -1,35 +1,66 @@
-// Lucide icons (ISC license, see assets/icons/LICENSE) and the two brand marks.
+// The icons, named after the freedesktop icon naming spec so each name says what the icon is for.
+// Each design shows its own: Adwaita's symbolic icons (GNU LGPL v3 or CC BY-SA 3.0, see
+// assets/icons/LICENSE) or Microsoft's Fluent UI System Icons, the open set in the style of
+// WinUI's Segoe Fluent Icons (MIT, see assets/icons/fluent/LICENSE).
+
+import { Theme } from "theme.slint";
 
 export global Icons {
-    out property <image> app-window: @image-url("../../../assets/icons/app-window.svg");
-    out property <image> check: @image-url("../../../assets/icons/check.svg");
-    out property <image> check-bold: @image-url("../../../assets/icons/check-bold.svg");
-    out property <image> chevron-down: @image-url("../../../assets/icons/chevron-down.svg");
-    out property <image> circle-arrow-up: @image-url("../../../assets/icons/circle-arrow-up.svg");
-    out property <image> circle-check: @image-url("../../../assets/icons/circle-check.svg");
-    out property <image> circle-check-big: @image-url("../../../assets/icons/circle-check-big.svg");
-    out property <image> circle-alert: @image-url("../../../assets/icons/circle-exclamation-point.svg");
-    out property <image> circle-minus: @image-url("../../../assets/icons/circle-minus.svg");
-    out property <image> rotate-cw: @image-url("../../../assets/icons/rotate-cw.svg");
-    out property <image> download: @image-url("../../../assets/icons/download.svg");
-    out property <image> external-link: @image-url("../../../assets/icons/external-link.svg");
-    out property <image> folder-open: @image-url("../../../assets/icons/folder-open.svg");
-    out property <image> globe: @image-url("../../../assets/icons/globe.svg");
-    out property <image> hourglass: @image-url("../../../assets/icons/hourglass.svg");
-    out property <image> info: @image-url("../../../assets/icons/info.svg");
-    out property <image> layout-grid: @image-url("../../../assets/icons/layout-grid.svg");
-    out property <image> loader: @image-url("../../../assets/icons/loader-circle.svg");
-    out property <image> minus: @image-url("../../../assets/icons/minus.svg");
-    out property <image> power: @image-url("../../../assets/icons/power.svg");
-    out property <image> sliders: @image-url("../../../assets/icons/sliders-horizontal.svg");
-    out property <image> triangle-alert: @image-url("../../../assets/icons/triangle-exclamation-point.svg");
-    out property <image> history: @image-url("../../../assets/icons/history.svg");
-    out property <image> circle-help: @image-url("../../../assets/icons/circle-question-mark.svg");
-    out property <image> trash: @image-url("../../../assets/icons/trash.svg");
-    out property <image> x: @image-url("../../../assets/icons/x.svg");
-    out property <image> plus: @image-url("../../../assets/icons/plus.svg");
-    out property <image> image: @image-url("../../../assets/icons/image.svg");
+    out property <image> action-unavailable: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_prohibited_16_regular.svg") : @image-url("../../../assets/icons/action-unavailable-symbolic.svg");
+    out property <image> avatar-default: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_person_16_regular.svg") : @image-url("../../../assets/icons/avatar-default-symbolic.svg");
+    out property <image> dialog-error: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_error_circle_16_regular.svg") : @image-url("../../../assets/icons/dialog-error-symbolic.svg");
+    out property <image> dialog-information: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_info_16_regular.svg") : @image-url("../../../assets/icons/dialog-information-symbolic.svg");
+    out property <image> dialog-question: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_question_circle_16_regular.svg") : @image-url("../../../assets/icons/dialog-question-symbolic.svg");
+    out property <image> dialog-warning: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_warning_16_regular.svg") : @image-url("../../../assets/icons/dialog-warning-symbolic.svg");
+    out property <image> document-open-recent: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_history_16_regular.svg") : @image-url("../../../assets/icons/document-open-recent-symbolic.svg");
+    out property <image> external-link: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_open_16_regular.svg") : @image-url("../../../assets/icons/external-link-symbolic.svg");
+    out property <image> folder-open: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_folder_open_16_regular.svg") : @image-url("../../../assets/icons/folder-open-symbolic.svg");
+    out property <image> go-next: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_chevron_right_16_regular.svg") : @image-url("../../../assets/icons/go-next-symbolic.svg");
+    out property <image> go-previous: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_arrow_left_16_regular.svg") : @image-url("../../../assets/icons/go-previous-symbolic.svg");
+    out property <image> image-x-generic: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_image_16_regular.svg") : @image-url("../../../assets/icons/image-x-generic-symbolic.svg");
+    out property <image> list-add: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_add_16_regular.svg") : @image-url("../../../assets/icons/list-add-symbolic.svg");
+    out property <image> object-select: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_checkmark_16_regular.svg") : @image-url("../../../assets/icons/object-select-symbolic.svg");
+    // The main menu's button: Adwaita's open-menu, WinUI's More (three dots).
+    out property <image> open-menu: Theme.winui ? @image-url("../../../assets/icons/more-horizontal-16-regular.svg") : @image-url("../../../assets/icons/open-menu-symbolic.svg");
+    out property <image> pan-down: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_chevron_down_16_regular.svg") : @image-url("../../../assets/icons/pan-down-symbolic.svg");
+    out property <image> preferences-system-time: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_history_16_regular.svg") : @image-url("../../../assets/icons/preferences-system-time-symbolic.svg");
+    out property <image> server-rack: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_server_multiple_20_regular.svg") : @image-url("../../../assets/icons/server-rack-symbolic.svg");
+    out property <image> software-update-available: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_arrow_download_16_regular.svg") : @image-url("../../../assets/icons/software-update-available-symbolic.svg");
+    out property <image> user-trash: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_delete_16_regular.svg") : @image-url("../../../assets/icons/user-trash-symbolic.svg");
+    out property <image> view-grid: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_grid_16_regular.svg") : @image-url("../../../assets/icons/view-grid-symbolic.svg");
+    out property <image> view-refresh: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_arrow_clockwise_16_regular.svg") : @image-url("../../../assets/icons/view-refresh-symbolic.svg");
+    out property <image> window-close: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_dismiss_16_regular.svg") : @image-url("../../../assets/icons/window-close-symbolic.svg");
+    out property <image> window-minimize: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_subtract_16_regular.svg") : @image-url("../../../assets/icons/window-minimize-symbolic.svg");
+
+    // The large icons of empty pages. Adwaita scales its symbolic icon; Fluent draws a 48px one,
+    // whose lines stay thin.
+    out property <image> document-open-recent-large: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_history_48_regular.svg") : @image-url("../../../assets/icons/document-open-recent-symbolic.svg");
+    out property <image> image-x-generic-large: Theme.winui ? @image-url("../../../assets/icons/fluent/ic_fluent_image_48_regular.svg") : @image-url("../../../assets/icons/image-x-generic-symbolic.svg");
+
+    // WinUI only: the InfoBar's severity icons.
+    out property <image> info-filled: @image-url("../../../assets/icons/fluent/ic_fluent_info_16_filled.svg");
+    out property <image> success-filled: @image-url("../../../assets/icons/fluent/ic_fluent_checkmark_circle_16_filled.svg");
+    out property <image> warning-filled: @image-url("../../../assets/icons/fluent/ic_fluent_warning_16_filled.svg");
+    out property <image> error-filled: @image-url("../../../assets/icons/fluent/ic_fluent_error_circle_16_filled.svg");
+
+    // WinUI only: the header icons of settings cards. Adwaita's rows have none.
+    // Enforced mode's firewall: a brick wall with a globe, drawn in Fluent's style (Fluent has no wall).
+    out property <image> card-strict: @image-url("../../../assets/icons/brick-wall-globe-20-regular.svg");
+    out property <image> card-appearance: @image-url("../../../assets/icons/fluent/ic_fluent_dark_theme_20_regular.svg");
+    out property <image> card-accent: @image-url("../../../assets/icons/fluent/ic_fluent_color_20_regular.svg");
+    out property <image> card-design: @image-url("../../../assets/icons/fluent/ic_fluent_paint_brush_20_regular.svg");
+    out property <image> card-language: @image-url("../../../assets/icons/fluent/ic_fluent_local_language_20_regular.svg");
+    out property <image> card-letterforms: @image-url("../../../assets/icons/fluent/ic_fluent_text_font_20_regular.svg");
+    out property <image> card-startup: @image-url("../../../assets/icons/fluent/ic_fluent_power_20_regular.svg");
+    out property <image> card-tray: @image-url("../../../assets/icons/fluent/ic_fluent_arrow_minimize_20_regular.svg");
+    out property <image> card-notify: @image-url("../../../assets/icons/fluent/ic_fluent_alert_20_regular.svg");
+    out property <image> card-folder: @image-url("../../../assets/icons/fluent/ic_fluent_folder_20_regular.svg");
+    out property <image> card-reset: @image-url("../../../assets/icons/fluent/ic_fluent_arrow_reset_20_regular.svg");
+    out property <image> card-trailer: @image-url("../../../assets/icons/fluent/ic_fluent_video_clip_20_regular.svg");
+    out property <image> card-hosts: @image-url("../../../assets/icons/fluent/ic_fluent_document_20_regular.svg");
+    out property <image> card-about: @image-url("../../../assets/icons/fluent/ic_fluent_info_20_regular.svg");
+
+    // Ko-fi's mark, on its support button.
     out property <image> kofi: @image-url("../../../assets/icons/kofi.svg");
-    out property <image> github: @image-url("../../../assets/icons/github.svg");
     out property <image> logo: @image-url("../../../assets/logo.png");
 }

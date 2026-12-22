@@ -5,6 +5,18 @@ pub struct Appearance {
     pub dark: bool,
     /// The system accent color, when the system has one.
     pub accent: Option<[u8; 3]>,
+    /// Windows: the shades of the accent that WinUI's controls use, from the system.
+    pub shades: Option<AccentShades>,
+}
+
+/// The shades of the system accent that WinUI uses: Dark1 fills accent buttons and Dark2 colors
+/// accent text on the light theme, Light2 and Light3 do so on the dark theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AccentShades {
+    pub dark1: [u8; 3],
+    pub dark2: [u8; 3],
+    pub light2: [u8; 3],
+    pub light3: [u8; 3],
 }
 
 pub fn read() -> Appearance {
@@ -30,8 +42,18 @@ fn read_windows() -> Appearance {
         .and_then(|k| k.get_u32("AppsUseLightTheme"))
         .map(|v| v == 0)
         .unwrap_or(false);
-    let accent = UISettings::new().and_then(|s| s.GetColorValue(UIColorType::Accent)).ok().map(|c| [c.R, c.G, c.B]);
-    Appearance { dark, accent }
+    let settings = UISettings::new().ok();
+    let color = |kind: UIColorType| settings.as_ref()?.GetColorValue(kind).ok().map(|c| [c.R, c.G, c.B]);
+    let accent = color(UIColorType::Accent);
+    let shades = (|| {
+        Some(AccentShades {
+            dark1: color(UIColorType::AccentDark1)?,
+            dark2: color(UIColorType::AccentDark2)?,
+            light2: color(UIColorType::AccentLight2)?,
+            light3: color(UIColorType::AccentLight3)?,
+        })
+    })();
+    Appearance { dark, accent, shades }
 }
 
 #[cfg(target_os = "linux")]
@@ -68,7 +90,7 @@ fn read_linux() -> Appearance {
         .is_some_and(|s| s.contains("dark")),
     };
     let accent = portal("accent-color").as_deref().and_then(parse_rgb_tuple);
-    Appearance { dark, accent }
+    Appearance { dark, accent, shades: None }
 }
 
 /// Reads `(<<uint32 1>>,)` or `(<uint32 1>,)`.

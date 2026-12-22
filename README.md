@@ -45,8 +45,8 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 
 ## Features
 
-- **Region selection.** Pick one or more regions in Europe, the Americas, Asia and Oceania. The game uses the closest one you picked.
-- **Strict mode.** Also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default.
+- **Region selection.** Pick one or more regions in Europe, the Americas, Asia and Oceania. The game uses the one with the lowest latency.
+- **Enforced mode.** Also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default.
 - **Ping and status.** Every region shows its ping and whether it's online. You can get a notification when a region you picked comes back online.
 - **Queue times.** The region you're connected to shows the current killer and survivor queue times.
 - **Match history.** Your current match and your last 65 matches, each with its region, its duration and whether it was in your regions. It's kept on your PC only.
@@ -70,7 +70,7 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
   </tr>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/misc.png" alt="The Misc view"><br><b>Misc.</b> Skip the launch trailer, and open or reset the hosts file.</td>
-    <td width="50%"><img src="assets/readme/screenshots/options.png" alt="The Options view"><br><b>Options.</b> Strict mode, theme, accent color, language and startup.</td>
+    <td width="50%"><img src="assets/readme/screenshots/options.png" alt="The Options view"><br><b>Options.</b> Enforced mode, theme, accent color, language and startup.</td>
   </tr>
   <tr>
     <td width="50%"><img src="assets/readme/screenshots/tray.png" alt="The tray menu"><br><b>Tray menu.</b> Your status and the region you're on, one click away.</td>
@@ -110,7 +110,7 @@ cd make-your-choice
 makepkg -si
 ```
 
-For Strict mode, install `nftables` as well.
+For Enforced mode, install `nftables` as well.
 
 **Any other distribution:** download the [AppImage](https://github.com/crweul/make-your-choice/releases/latest/download/MakeYourChoice-Linux-x86_64.AppImage), make it executable and run it.
 
@@ -119,7 +119,7 @@ chmod +x MakeYourChoice-Linux-x86_64.AppImage
 ./MakeYourChoice-Linux-x86_64.AppImage
 ```
 
-On Linux, Strict mode uses nftables. Its rules cover every app, but only the game's ports (UDP 7770–7820), and they're cleared when you restart your computer, so open Make Your Choice and apply again after a restart. Showing the server of your current match needs the `CAP_NET_RAW` capability. Everything else works without it.
+On Linux, Enforced mode uses nftables. Its rules cover every app, but only the game's ports (UDP 7770–7820), and they're cleared when you restart your computer, so open Make Your Choice and apply again after a restart. Showing the server of your current match needs the `CAP_NET_RAW` capability. Everything else works without it.
 
 Every download has a `.sha256` file next to it on the [releases page](https://github.com/crweul/make-your-choice/releases/latest), if you want to check it.
 
@@ -141,7 +141,7 @@ Coming from version 2? Version 3 takes over from it and keeps your regions and s
 <details>
   <summary><b>What does Make Your Choice change on my computer?</b></summary>
   <br>
-  It adds entries to your hosts file that block the game's servers in the regions you didn't pick. With Strict mode on, it also adds firewall rules for those regions. It doesn't read or change the game's memory or its network traffic. The splash art and launch trailer options only replace the splash art image and the trailer video in the game folder.
+  It adds entries to your hosts file that block the game's servers in the regions you didn't pick. With Enforced mode on, it also adds firewall rules for those regions. It doesn't read or change the game's memory or its network traffic. The splash art and launch trailer options only replace the splash art image and the trailer video in the game folder.
   <br><br>
 </details>
 
@@ -174,9 +174,9 @@ Coming from version 2? Version 3 takes over from it and keeps your regions and s
 </details>
 
 <details>
-  <summary><b>What is Strict mode?</b></summary>
+  <summary><b>What is Enforced mode?</b></summary>
   <br>
-  The hosts file alone steers matchmaking, but the game can sometimes still fall back to another region. Strict mode also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default, and you can turn it off in Options.
+  The hosts file alone steers matchmaking, but the game can sometimes still fall back to another region. Enforced mode also adds firewall rules so the game can't fall back to a region you didn't pick. It's on by default, and you can turn it off in Options.
   <br><br>
 </details>
 
@@ -251,7 +251,7 @@ Make Your Choice is free software under the [GNU GPL 3.0](LICENSE). It's made by
 - [Slint](https://slint.dev) for the interface
 - [Zürich Sans](https://github.com/crweul/zurich-sans), the font
 - [Noto Sans SC](https://github.com/notofonts/noto-cjk), the font for Chinese
-- [Lucide](https://lucide.dev) icons
+- [Adwaita](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) icons, by the GNOME Project
 - [Dead by Queue](https://deadbyqueue.com) for region status and queue times
 
 The full list, with licenses, is in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -1,0 +1,102 @@
+// Adwaita's named colors, after libadwaita 1.10's stylesheet, for the light and the dark theme.
+// Theme picks the set in use; the widgets read it through Theme.
+
+export struct AdwPalette {
+    window-bg: color,
+    view-bg: color,
+    headerbar-bg: color,
+    headerbar-shade: color,
+    sidebar-bg: color,
+    sidebar-border: color,
+    // Cards are white at 8% in the dark theme: here solid, as they look on the window and in
+    // dialogs and popovers.
+    card-bg: color,
+    card-shade: color,
+    dialog-bg: color,
+    dialog-card-bg: color,
+    popover-bg: color,
+    thumbnail-bg: color,
+    // What dims the window behind a dialog: the shade color at twice its alpha.
+    scrim: color,
+    // AdwBanner: #7d7d83 at 30% over the window.
+    banner-bg: color,
+    // The knob of a switch: white at 80% over the view.
+    slider: color,
+    // currentColor before its alpha: every hover, pressed and selected tint is this at some
+    // opacity.
+    ink: color,
+    // Text: the foreground, dimmed (55%), dimmer (30%), and borders (15%).
+    fg: color,
+    dim: color,
+    faint: color,
+    border: color,
+    // Semantic colors: the fills, and the standalone variants for text and icons.
+    success-bg: color,
+    success: color,
+    warning-bg: color,
+    warning: color,
+    error-bg: color,
+    error: color,
+    purple: color,
+}
+
+export global Adwaita {
+    out property <AdwPalette> light: {
+        window-bg: #fafafb,
+        view-bg: #ffffff,
+        headerbar-bg: #ffffff,
+        headerbar-shade: #0000061f,
+        sidebar-bg: #ebebed,
+        sidebar-border: #00000612,
+        card-bg: #ffffff,
+        card-shade: #00000612,
+        dialog-bg: #fafafb,
+        dialog-card-bg: #ffffff,
+        popover-bg: #ffffff,
+        thumbnail-bg: #ffffff,
+        scrim: #00000624,
+        banner-bg: #d5d5d7,
+        slider: #ffffff,
+        ink: #000006,
+        fg: #000006cc,
+        dim: #00000670,
+        faint: #0000063d,
+        border: #0000061f,
+        success-bg: #2ec27e,
+        success: #007c3d,
+        warning-bg: #e5a50a,
+        warning: #905400,
+        error-bg: #e01b24,
+        error: #c30000,
+        purple: #9141ac,
+    };
+    out property <AdwPalette> dark: {
+        window-bg: #222226,
+        view-bg: #1d1d20,
+        headerbar-bg: #2e2e32,
+        headerbar-shade: #0000065c,
+        sidebar-bg: #2e2e32,
+        sidebar-border: #0000065c,
+        card-bg: #343437,
+        card-shade: #0000065c,
+        dialog-bg: #36363a,
+        dialog-card-bg: #46464a,
+        popover-bg: #36363a,
+        thumbnail-bg: #39393d,
+        scrim: #00000680,
+        banner-bg: #3d3d42,
+        slider: #d2d2d2,
+        ink: #ffffff,
+        fg: #ffffff,
+        dim: #ffffff8c,
+        faint: #ffffff4d,
+        border: #ffffff26,
+        success-bg: #26a269,
+        success: #78e9ab,
+        warning-bg: #cd9309,
+        warning: #ffc252,
+        error-bg: #c01c28,
+        error: #ff938c,
+        purple: #dc8add,
+    };
+}

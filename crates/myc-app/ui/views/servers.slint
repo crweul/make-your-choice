@@ -1,15 +1,27 @@
+// Servers: a list per region group with a check in front of each region, and a bottom bar
+// with the page's actions.
+
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { RegionGroup, RegionRow, Note } from "../structs.slint";
-import { Icon, Dot, Button, ButtonKind, Checkbox, Card, ScrollArea, LinkButton } from "../widgets.slint";
+import { Icon, Dot, Button, ButtonKind, Checkbox, BoxedList, ListRow, GroupHeader, ScrollArea, LinkButton, Clamp, Tag } from "../widgets.slint";
 import { QueueLine } from "../status.slint";
 
-component RegionLine inherits Rectangle {
+global Cols {
+    out property <length> latency: 70px;
+    out property <length> status: 108px;
+}
+
+// A region: the whole row ticks it. Adwaita: a row of the group's boxed list. WinUI: a clickable
+// card of its own.
+component RegionItem inherits ListRow {
     in property <RegionRow> region;
     callback toggle();
-    min-height: 32px;
-    background: ta.has-hover ? Theme.sf2 : transparent;
+    min-height: Theme.winui ? 60px : 54px;
+    activatable: true;
+    hot: ta.has-hover;
+    down: ta.pressed;
 
     accessible-role: checkbox;
     accessible-checkable: true;
@@ -18,76 +30,79 @@ component RegionLine inherits Rectangle {
     accessible-description: root.region.latency + ", " + root.region.status;
     accessible-action-default => { root.toggle(); }
 
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+    ta := TouchArea {
+        clicked => { root.toggle(); }
         HorizontalLayout {
-            horizontal-stretch: 1;
-            spacing: 10px;
+            padding-left: Theme.winui ? 16px : 12px;
+            padding-right: Theme.winui ? 16px : 14px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: Theme.winui ? 16px : 14px;
             Checkbox {
                 y: (parent.height - self.height) / 2;
                 checked: root.region.checked;
+                hover: ta.has-hover;
+                pressed: ta.pressed;
             }
             VerticalLayout {
+                horizontal-stretch: 1;
                 alignment: center;
-                padding-top: 2px;
-                padding-bottom: 2px;
+                spacing: 2px;
+                Text {
+                    text: root.region.city;
+                    color: Theme.fg;
+                    overflow: elide;
+                }
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;
                     Text {
-                        text: root.region.city;
-                        font-weight: 500;
-                        color: Theme.tx;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                    Text {
                         text: root.region.code;
                         font-family: Theme.mono;
-                        font-size: 11px;
-                        color: Theme.fa;
+                        font-size: Theme.fs-caption;
+                        color: Theme.dim;
                         vertical-alignment: center;
                     }
+                    if root.region.connected && root.region.queue != "": QueueLine {
+                        text: root.region.queue;
+                    }
                 }
-                if root.region.connected && root.region.queue != "": QueueLine {
-                    text: root.region.queue;
-                    font-size: 11.5px;
-                }
-            }
-        }
-        Text {
-            width: 88px;
-            text: root.region.latency;
-            font-weight: 500;
-            vertical-alignment: center;
-            color: root.region.lat-level == 0 ? Theme.ok
-                : root.region.lat-level == 1 ? Theme.wa
-                : root.region.lat-level == 2 ? Theme.ba
-                : root.region.lat-level == 3 ? Theme.te : Theme.fa;
-        }
-        HorizontalLayout {
-            width: 112px;
-            spacing: 6px;
-            Dot {
-                y: (parent.height - self.height) / 2;
-                tint: root.region.status-kind == 0 || root.region.status-kind == 3 ? Theme.ok
-                    : root.region.status-kind == 1 ? Theme.ba : Theme.fa;
             }
             Text {
-                text: root.region.status;
-                color: Theme.mu;
-                font-weight: root.region.status-kind == 3 ? 600 : 400;
+                width: Cols.latency;
+                text: root.region.latency;
+                horizontal-alignment: right;
                 vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
+                color: root.region.lat-level == 0 ? Theme.success
+                    : root.region.lat-level == 1 ? Theme.warning
+                    : root.region.lat-level == 2 ? Theme.error
+                    : root.region.lat-level == 3 ? Theme.purple : Theme.dim;
+            }
+            HorizontalLayout {
+                width: Cols.status;
+                padding-left: 10px;
+                spacing: 7px;
+                if root.region.status-kind == 3: Tag {
+                    y: (parent.height - self.height) / 2;
+                    text: root.region.status;
+                    ink: Theme.success;
+                    tint: Theme.success-tint;
+                }
+                if root.region.status-kind != 3: Dot {
+                    y: (parent.height - self.height) / 2;
+                    hollow: root.region.status-kind == 2;
+                    tint: root.region.status-kind == 0 ? Theme.success-bg
+                        : root.region.status-kind == 1 ? Theme.error-bg : Theme.dim;
+                }
+                if root.region.status-kind != 3: Text {
+                    text: root.region.status;
+                    color: root.region.status-kind == 1 ? Theme.error : Theme.dim;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
             }
         }
-    }
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.toggle(); }
     }
 }
 
@@ -103,113 +118,105 @@ export component ServersView inherits VerticalLayout {
     callback disable();
     callback undo();
 
-    HorizontalLayout {
-        padding-left: 22px;
-        padding-right: 22px;
-        padding-top: 2px;
+    ScrollArea {
         vertical-stretch: 1;
-        Card {
-            VerticalLayout {
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    padding-top: 9px;
-                    padding-bottom: 9px;
-                    Text { text: T.tx.server; font-size: 12px; font-weight: 600; color: Theme.fa; horizontal-stretch: 1; }
-                    Text { text: T.tx.latency; font-size: 12px; font-weight: 600; color: Theme.fa; width: 88px; }
-                    Text { text: T.tx.status; font-size: 12px; font-weight: 600; color: Theme.fa; width: 112px; }
+        content-height: body.preferred-height;
+        body := Clamp {
+            width: parent.width;
+            for group in root.groups: VerticalLayout {
+                spacing: 12px;
+                GroupHeader {
+                    title: group.name;
+                    Text {
+                        text: group.count;
+                        color: Theme.dim;
+                        vertical-alignment: bottom;
+                    }
                 }
-                Rectangle { height: 1px; background: Theme.bd; }
-                ScrollArea {
-                    vertical-stretch: 1;
-                    content-height: list.preferred-height;
-                    list := VerticalLayout {
-                        width: parent.width;
-                        padding-top: 2px;
-                        padding-bottom: 6px;
-                        for group in root.groups: VerticalLayout {
-                            HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                padding-top: 10px;
-                                padding-bottom: 4px;
-                                Text {
-                                    text: group.name.to-uppercase();
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                    letter-spacing: 0.55px;
-                                    color: Theme.fa;
-                                    horizontal-stretch: 1;
-                                }
-                                Text {
-                                    text: group.count;
-                                    font-size: 11px;
-                                    font-weight: 500;
-                                    color: Theme.fa;
-                                }
-                            }
-                            for region in group.regions: RegionLine {
-                                region: region;
-                                toggle => { root.toggle-region(region.code); }
-                            }
-                        }
+                BoxedList {
+                    for region[i] in group.regions: RegionItem {
+                        region: region;
+                        line: i > 0;
+                        toggle => { root.toggle-region(region.code); }
                     }
                 }
             }
         }
     }
 
-    HorizontalLayout {
-        padding-left: 22px;
-        padding-right: 22px;
-        padding-top: 12px;
-        padding-bottom: 16px;
-        spacing: 10px;
+    // The bottom bar. Adwaita: a raised AdwToolbarView bar, its shade falling upward onto the
+    // page; Disable, then the suggested action at the end. WinUI: a command area on the lighter
+    // layer under a 1px divider; the accent button first, as in Windows' dialogs.
+    Rectangle {
+        background: Theme.headerbar-bg;
+        if !Theme.winui: Rectangle {
+            y: -4px;
+            height: 4px;
+            background: @linear-gradient(0deg, Theme.headerbar-shade.transparentize(0.75) 0%, Theme.headerbar-shade.transparentize(1) 100%);
+        }
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: Theme.winui ? Theme.headerbar-shade : Theme.headerbar-shade.transparentize(0.5);
+        }
         HorizontalLayout {
-            horizontal-stretch: 1;
-            spacing: 7px;
-            alignment: start;
-            if root.dirty: Dot {
-                y: (parent.height - self.height) / 2;
-                tint: Theme.ac;
-            }
-            if root.dirty: Text {
-                text: T.tx.dirty;
-                font-size: 12px;
-                font-weight: 600;
-                color: Theme.acx;
-                vertical-alignment: center;
-            }
-            if root.dirty: LinkButton {
-                y: (parent.height - self.height) / 2;
-                text: T.tx.undo;
-                clicked => { root.undo(); }
-            }
-            if !root.dirty: Text {
-                text: root.note.text;
-                font-size: 12px;
-                font-weight: root.note.kind == 0 ? 400 : 500;
-                color: root.note.kind == 1 ? Theme.ok : root.note.kind == 2 ? Theme.wa : root.note.kind == 3 ? Theme.ba : Theme.fa;
-                vertical-alignment: center;
-                wrap: word-wrap;
+            padding: Theme.winui ? 16px : 6px;
+            padding-left: Theme.winui ? 36px : 12px;
+            padding-right: Theme.winui ? 36px : 6px;
+            spacing: Theme.winui ? 8px : 6px;
+            HorizontalLayout {
                 horizontal-stretch: 1;
+                padding-right: Theme.winui ? 8px : 6px;
+                spacing: 8px;
+                alignment: start;
+                if root.dirty: Dot {
+                    y: (parent.height - self.height) / 2;
+                    tint: Theme.ac;
+                }
+                if root.dirty: Text {
+                    text: T.tx.dirty;
+                    font-size: Theme.fs-caption;
+                    color: Theme.fg;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.dirty: LinkButton {
+                    y: (parent.height - self.height) / 2;
+                    text: T.tx.undo;
+                    font-size: Theme.fs-caption;
+                    clicked => { root.undo(); }
+                }
+                // What the last change did, or until then, that more than one region can be picked.
+                if !root.dirty: Text {
+                    text: root.note.text;
+                    font-size: Theme.fs-caption;
+                    color: root.note.kind == 1 ? Theme.success : root.note.kind == 2 ? Theme.warning : root.note.kind == 3 ? Theme.error : Theme.dim;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
             }
-        }
-        Button {
-            y: (parent.height - self.height) / 2;
-            text: T.tx.disable;
-            enabled: root.can-disable && !root.busy;
-            clicked => { root.disable(); }
-        }
-        Button {
-            y: (parent.height - self.height) / 2;
-            kind: ButtonKind.primary;
-            text: root.busy ? T.tx.applying : T.tx.apply;
-            busy: root.busy;
-            enabled: root.can-apply && !root.busy;
-            min-width: 96px;
-            pad: 16px;
-            clicked => { root.apply(); }
+            if !Theme.winui: Button {
+                y: (parent.height - self.height) / 2;
+                text: T.tx.disable;
+                enabled: root.can-disable && !root.busy;
+                clicked => { root.disable(); }
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                kind: ButtonKind.suggested;
+                text: root.busy ? T.tx.applying : T.tx.apply;
+                busy: root.busy;
+                enabled: root.can-apply && !root.busy;
+                min-width: 120px;
+                clicked => { root.apply(); }
+            }
+            if Theme.winui: Button {
+                y: (parent.height - self.height) / 2;
+                text: T.tx.disable;
+                enabled: root.can-disable && !root.busy;
+                clicked => { root.disable(); }
+            }
         }
     }
 }

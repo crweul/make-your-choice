@@ -1,63 +1,55 @@
+// Matches: the current match as a card, then the history as one boxed list per day, or a status
+// page while there is none.
+
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { MatchNow, MatchRow, MatchDay } from "../structs.slint";
-import { Icon, Button, Card, ScrollArea } from "../widgets.slint";
+import { Icon, Button, ButtonKind, Card, BoxedList, ListRow, GroupHeader, ScrollArea, Clamp, StatusPage, Tag } from "../widgets.slint";
 
-// Widths of the history columns after the server; the server takes the rest.
-global Cols {
-    out property <length> time: 104px;
-    out property <length> latency: 78px;
-    out property <length> duration: 100px;
-    out property <length> check: 22px;
-}
-
-component Heading inherits Text {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.55px;
-    color: Theme.fa;
-    vertical-alignment: center;
-    overflow: elide;
-}
-
-component Chip inherits Rectangle {
-    in property <int> check;
-    in property <string> text;
-    height: 22px;
-    border-radius: Theme.r-small;
-    background: check == 0 ? Theme.oks : check == 1 ? Theme.was : Theme.sf2;
-    horizontal-stretch: 0;
-    HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 9px;
-        spacing: 5px;
-        Icon {
-            y: (parent.height - self.height) / 2;
-            source: root.check == 0 ? Icons.circle-check : root.check == 1 ? Icons.circle-alert : Icons.circle-minus;
-            size: 12px;
-            colorize: root.check == 0 ? Theme.ok : root.check == 1 ? Theme.wa : Theme.mu;
-        }
-        Text {
-            text: root.text;
-            font-size: 11.5px;
-            font-weight: 650;
-            color: root.check == 0 ? Theme.ok : root.check == 1 ? Theme.wa : Theme.mu;
-            vertical-alignment: center;
-        }
+global Look {
+    public pure function lat(level: int) -> color {
+        if (level == 0) { return Theme.success; }
+        if (level == 1) { return Theme.warning; }
+        if (level == 2) { return Theme.error; }
+        if (level == 3) { return Theme.purple; }
+        return Theme.dim;
+    }
+    // 0 in your regions, 1 not one of them, 2 selection off, 3 region unknown
+    public pure function check-icon(check: int) -> image {
+        if (check == 0) { return Icons.object-select; }
+        if (check == 1) { return Icons.dialog-warning; }
+        if (check == 2) { return Icons.action-unavailable; }
+        return Icons.dialog-question;
+    }
+    public pure function check-ink(check: int) -> color {
+        if (check == 0) { return Theme.success; }
+        if (check == 1) { return Theme.warning; }
+        return Theme.dim;
+    }
+    public pure function check-tint(check: int) -> color {
+        if (check == 0) { return Theme.success-tint; }
+        if (check == 1) { return Theme.warning-tint; }
+        return Theme.neutral-tint;
     }
 }
 
+// A label over a large value.
 component Stat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
-    in property <color> color: Theme.tx;
-    spacing: 3px;
-    Heading { text: root.label.to-uppercase(); }
+    in property <color> color: Theme.fg;
+    spacing: 2px;
+    horizontal-stretch: 1;
+    Text {
+        text: root.label;
+        font-size: Theme.fs-caption;
+        color: Theme.dim;
+    }
     Text {
         text: root.value;
-        font-size: 15px;
-        font-weight: 600;
+        font-size: Theme.fs-title-4;
+        font-weight: Theme.bold;
         color: root.color;
     }
 }
@@ -69,73 +61,92 @@ component CurrentCard inherits Card {
     accessible-label: T.tx.current-match;
 
     VerticalLayout {
-        padding-left: 18px;
-        padding-right: 18px;
-        padding-top: 16px;
-        padding-bottom: 16px;
-        spacing: 12px;
-        HorizontalLayout {
-            spacing: 8px;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                border-radius: 7px;
-                background: Theme.oks;
+        VerticalLayout {
+            padding: 18px;
+            padding-bottom: 16px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                // A live dot: the match is on now.
                 Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: Theme.ok;
+                    y: (parent.height - self.height) / 2;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: Theme.success-tint;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.success-bg;
+                    }
+                }
+                Text {
+                    text: T.tx.current-match;
+                    font-size: Theme.fs-caption;
+                    font-weight: Theme.bold;
+                    color: Theme.success;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.match.started;
+                    font-size: Theme.fs-caption;
+                    color: Theme.dim;
+                    vertical-alignment: center;
                 }
             }
-            Heading {
-                text: T.tx.current-match.to-uppercase();
-                color: Theme.ok;
-                horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: root.match.city;
+                    font-size: Theme.fs-title-1;
+                    font-weight: Theme.heavy;
+                    color: Theme.fg;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 5px;
+                    Text {
+                        text: root.match.code;
+                        font-family: Theme.mono;
+                        font-size: Theme.fs-caption;
+                        color: Theme.dim;
+                    }
+                }
             }
-            Text {
-                text: root.match.started;
-                font-size: 12px;
-                color: Theme.fa;
-                vertical-alignment: center;
-            }
-        }
-        HorizontalLayout {
-            spacing: 10px;
-            alignment: start;
-            Text {
-                text: root.match.city;
-                font-size: 20px;
-                font-weight: 650;
-                letter-spacing: -0.2px;
-                color: Theme.tx;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                text: root.match.code;
-                font-family: Theme.mono;
-                font-size: 12px;
-                color: Theme.fa;
-                vertical-alignment: center;
-            }
-            if root.match.check != 3: Chip {
-                y: (parent.height - self.height) / 2;
-                check: root.match.check;
-                text: root.match.check-text;
+            if root.match.check != 3: HorizontalLayout {
+                alignment: start;
+                padding-top: 2px;
+                Tag {
+                    text: root.match.check-text;
+                    icon: Look.check-icon(root.match.check);
+                    ink: Look.check-ink(root.match.check);
+                    tint: Look.check-tint(root.match.check);
+                }
             }
         }
+        Rectangle {
+            height: 1px;
+            background: Theme.card-shade;
+        }
         HorizontalLayout {
-            spacing: 32px;
-            alignment: start;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 12px;
+            padding-bottom: 14px;
+            spacing: 18px;
             Stat {
                 label: T.tx.latency;
                 value: root.match.latency;
-                color: root.match.lat-level == 0 ? Theme.ok
-                    : root.match.lat-level == 1 ? Theme.wa
-                    : root.match.lat-level == 2 ? Theme.ba
-                    : root.match.lat-level == 3 ? Theme.te : Theme.fa;
+                color: Look.lat(root.match.lat-level);
+            }
+            Rectangle {
+                width: 1px;
+                background: Theme.card-shade;
             }
             Stat {
                 label: T.tx.duration;
@@ -149,129 +160,100 @@ component IdleCard inherits Card {
     accessible-role: groupbox;
     accessible-label: T.tx.current-match;
     HorizontalLayout {
+        padding: 16px;
         padding-left: 18px;
-        padding-right: 18px;
-        padding-top: 14px;
-        padding-bottom: 14px;
-        spacing: 12px;
+        spacing: 14px;
         Rectangle {
             y: (parent.height - self.height) / 2;
-            width: 8px;
-            height: 8px;
-            border-radius: 4px;
-            background: Theme.so;
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            background: Theme.neutral-tint;
+            Icon {
+                source: Icons.preferences-system-time;
+                size: 18px;
+                colorize: Theme.dim;
+            }
         }
         VerticalLayout {
-            spacing: 1px;
+            spacing: 2px;
             horizontal-stretch: 1;
+            alignment: center;
             Text {
                 text: T.tx.no-match;
-                font-weight: 600;
-                color: Theme.tx;
+                font-weight: Theme.bold;
+                color: Theme.fg;
             }
             Text {
                 text: T.tx.idle-d;
-                font-size: 12px;
-                color: Theme.mu;
+                font-size: Theme.fs-caption;
+                color: Theme.dim;
                 wrap: word-wrap;
             }
         }
     }
 }
 
-component DayHeader inherits HorizontalLayout {
-    in property <string> title;
-    height: 30px;
-    padding-top: 6px;
-    padding-left: 14px;
-    padding-right: 14px;
-    Heading {
-        width: Cols.time;
-        text: root.title.to-uppercase();
-        color: Theme.mu;
-    }
-    Heading { text: T.tx.server; horizontal-stretch: 1; }
-    Heading { text: T.tx.latency; width: Cols.latency; }
-    Heading { text: T.tx.duration; width: Cols.duration; }
-    Rectangle { width: Cols.check; }
-}
-
-component HistoryLine inherits Rectangle {
+component HistoryItem inherits ListRow {
     in property <MatchRow> item;
-    min-height: 32px;
-    background: ta.has-hover ? Theme.sf2 : transparent;
+    min-height: 54px;
 
     accessible-role: list-item;
     accessible-label: root.item.time + ", " + root.item.city + ", " + root.item.latency + ", " + root.item.duration + ", " + root.item.check-text;
 
-    ta := TouchArea { }
-
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        Text {
-            width: Cols.time;
-            text: root.item.time;
-            color: Theme.mu;
-            vertical-alignment: center;
+        padding-left: Theme.winui ? 16px : 14px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 14px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            size: 18px;
+            source: Look.check-icon(root.item.check);
+            colorize: Look.check-ink(root.item.check);
         }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            padding-top: 3px;
-            padding-bottom: 3px;
+            spacing: 2px;
             HorizontalLayout {
-                spacing: 10px;
+                spacing: 8px;
                 alignment: start;
                 Text {
                     text: root.item.city;
-                    font-weight: 500;
-                    color: Theme.tx;
+                    color: Theme.fg;
                     vertical-alignment: center;
                     overflow: elide;
                 }
                 Text {
                     text: root.item.code;
                     font-family: Theme.mono;
-                    font-size: 11px;
-                    color: Theme.fa;
+                    font-size: Theme.fs-caption;
+                    color: Theme.dim;
                     vertical-alignment: center;
                 }
             }
-            if root.item.note != "": Text {
-                text: root.item.note;
-                font-size: 11.5px;
-                color: root.item.check == 1 ? Theme.wa : Theme.mu;
+            Text {
+                text: root.item.note != "" ? root.item.time + " · " + root.item.note : root.item.time;
+                font-size: Theme.fs-caption;
+                color: root.item.check == 1 && root.item.note != "" ? Theme.warning : Theme.dim;
                 overflow: elide;
             }
         }
         Text {
-            width: Cols.latency;
+            width: 64px;
             text: root.item.latency;
-            font-weight: 500;
-            color: root.item.lat-level == 0 ? Theme.ok
-                : root.item.lat-level == 1 ? Theme.wa
-                : root.item.lat-level == 2 ? Theme.ba
-                : root.item.lat-level == 3 ? Theme.te : Theme.fa;
+            color: Look.lat(root.item.lat-level);
+            horizontal-alignment: right;
             vertical-alignment: center;
         }
         Text {
-            width: Cols.duration;
+            width: 72px;
             text: root.item.duration;
-            color: Theme.mu;
+            color: Theme.dim;
+            horizontal-alignment: right;
             vertical-alignment: center;
-        }
-        HorizontalLayout {
-            width: Cols.check;
-            alignment: end;
-            Icon {
-                y: (parent.height - self.height) / 2;
-                size: 15px;
-                source: root.item.check == 0 ? Icons.circle-check
-                    : root.item.check == 1 ? Icons.circle-alert
-                    : root.item.check == 2 ? Icons.circle-minus : Icons.circle-help;
-                colorize: root.item.check == 0 ? Theme.ok : root.item.check == 1 ? Theme.wa : Theme.fa;
-            }
         }
     }
 }
@@ -282,96 +264,64 @@ export component MatchesView inherits VerticalLayout {
     in property <string> summary;
     callback clear-history();
 
-    padding-left: 22px;
-    padding-right: 22px;
-    padding-top: 2px;
-    padding-bottom: 22px;
-    spacing: 14px;
-
-    if root.current.active: CurrentCard { match: root.current; }
-    if !root.current.active: IdleCard { }
-
-    VerticalLayout {
+    if root.days.length > 0: ScrollArea {
         vertical-stretch: 1;
-        spacing: 8px;
-        HorizontalLayout {
-            height: 26px;
-            spacing: 10px;
-            Heading {
-                text: T.tx.history.to-uppercase();
-                horizontal-stretch: 1;
-            }
-            if root.summary != "": Text {
-                text: root.summary;
-                font-size: 12px;
-                color: Theme.mu;
-                vertical-alignment: center;
-            }
-            Button {
-                height: 26px;
-                pad: 10px;
-                font-size: 12px;
-                icon: Icons.trash;
-                text: T.tx.clear-history;
-                enabled: root.days.length > 0;
-                clicked => { root.clear-history(); }
-            }
-        }
+        content-height: body.preferred-height;
+        body := Clamp {
+            width: parent.width;
 
-        if root.days.length > 0: Card {
-            vertical-stretch: 1;
-            ScrollArea {
-                x: 1px;
-                y: 1px;
-                width: parent.width - 2px;
-                height: parent.height - 2px;
-                content-height: lines.preferred-height;
-                lines := VerticalLayout {
-                    width: parent.width;
-                    padding-bottom: 4px;
-                    accessible-role: list;
-                    accessible-label: T.tx.history;
-                    for day in root.days: VerticalLayout {
-                        DayHeader { title: day.title; }
-                        for item in day.rows: HistoryLine { item: item; }
-                    }
-                }
-            }
-        }
+            if root.current.active: CurrentCard { match: root.current; }
+            if !root.current.active: IdleCard { }
 
-        if root.days.length == 0: Card {
-            vertical-stretch: 1;
             VerticalLayout {
-                alignment: center;
-                padding: 24px;
-                spacing: 6px;
-                HorizontalLayout {
-                    alignment: center;
-                    Icon {
-                        source: Icons.history;
-                        size: 30px;
-                        colorize: Theme.so;
+                spacing: 18px;
+                GroupHeader {
+                    title: T.tx.history;
+                    description: root.summary;
+                    Button {
+                        kind: ButtonKind.flat;
+                        height: 30px;
+                        pad: 10px;
+                        font-size: Theme.fs-caption;
+                        icon: Icons.user-trash;
+                        icon-size: 15px;
+                        text: T.tx.clear-history;
+                        clicked => { root.clear-history(); }
                     }
                 }
-                Text {
-                    text: T.tx.empty-t;
-                    font-size: 14px;
-                    font-weight: 600;
-                    color: Theme.tx;
-                    horizontal-alignment: center;
-                }
-                HorizontalLayout {
-                    alignment: center;
+                for day in root.days: VerticalLayout {
+                    spacing: 8px;
                     Text {
-                        max-width: 360px;
-                        text: T.tx.empty-d;
-                        font-size: 12.5px;
-                        color: Theme.mu;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
+                        text: day.title;
+                        font-size: Theme.fs-caption;
+                        font-weight: Theme.bold;
+                        color: Theme.dim;
+                    }
+                    BoxedList {
+                        accessible-role: list;
+                        accessible-label: day.title;
+                        for item[i] in day.rows: HistoryItem {
+                            item: item;
+                            line: i > 0;
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // No history yet: the current match, and a status page under it.
+    if root.days.length == 0: Clamp {
+        vertical-stretch: 1;
+        fill: true;
+        if root.current.active: CurrentCard { match: root.current; }
+        if !root.current.active: IdleCard { }
+        StatusPage {
+            vertical-stretch: 1;
+            icon: Icons.document-open-recent-large;
+            compact: true;
+            title: T.tx.empty-t;
+            description: T.tx.empty-d;
         }
     }
 }

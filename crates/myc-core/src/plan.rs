@@ -12,7 +12,7 @@ use crate::regions::Catalog;
 pub struct Plan {
     /// Regions the game may use. Never empty.
     pub allowed: BTreeSet<String>,
-    /// Also add firewall rules (Strict mode).
+    /// Also add firewall rules (Enforced mode).
     pub strict: bool,
 }
 
@@ -79,7 +79,7 @@ pub struct Observed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LastApply {
     pub strict: bool,
-    /// False when Strict mode was on but no game executable was found to scope the rules to.
+    /// False when Enforced mode was on but no game executable was found to scope the rules to.
     pub game_found: bool,
 }
 

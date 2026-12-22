@@ -1,48 +1,57 @@
 // The Splash art view: the official splash art, the game's own first (Official), and your images
-// (Custom), as a grid of previews. Picking one puts it in place.
+// (Custom), as a grid of previews like GNOME's wallpaper picker. Picking one puts it in place.
+// The header bar's view switcher picks the tab.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { Note, SplashTile } from "../structs.slint";
-import { Icon, ScrollArea, Segment, SegmentGroup } from "../widgets.slint";
+import { Icon, Spinner, ScrollArea, Clamp, ProgressBar, StatusPage, Note as NoteLine } from "../widgets.slint";
 
-// A preview, 190 × 107 (16:9 like the 800 × 450 splash screen): three fill the view's width.
 global Grid {
-    out property <length> w: 190px;
-    out property <length> h: 107px;
-    out property <length> gap: 12px;
-    out property <length> caption: 22px;
-    // How far the selection ring sits outside the image.
-    out property <length> margin: 4px;
+    out property <length> gap: 14px;
+    out property <length> caption: 24px;
+    out property <length> radius: Theme.winui ? 8px : 10px;
 }
 
 component Thumb inherits Rectangle {
     in property <SplashTile> tile;
     in property <bool> captioned;
+    in property <length> w;
+    in property <length> h;
     callback pick();
     callback remove();
-    width: Grid.w;
-    height: Grid.h + (captioned ? Grid.caption : 0);
+    width: w;
+    height: h + (captioned ? Grid.caption : 0);
 
     private property <bool> hover: ta.has-hover || xta.has-hover;
 
+    accessible-role: button;
+    accessible-label: root.tile.caption != "" ? root.tile.caption : T.tx.lib-custom;
+    accessible-checkable: true;
+    accessible-checked: root.tile.selected;
+    accessible-action-default => { root.pick(); }
+
+    // The selection ring: the accent, 3px wide, 3px out from the picture.
     if tile.selected: Rectangle {
-        x: -Grid.margin;
-        y: -Grid.margin;
-        width: Grid.w + 2 * Grid.margin;
-        height: Grid.h + 2 * Grid.margin;
-        border-radius: Theme.r-card + Grid.margin;
-        border-width: 2px;
+        x: -6px;
+        y: -6px;
+        width: root.w + 12px;
+        height: root.h + 12px;
+        border-radius: Grid.radius + 6px;
+        border-width: 3px;
         border-color: Theme.ac;
     }
     Rectangle {
         x: 0;
         y: 0;
-        width: Grid.w;
-        height: Grid.h;
-        border-radius: Theme.r-card;
-        background: Theme.sf2;
+        width: root.w;
+        height: root.h;
+        border-radius: Grid.radius;
+        background: Theme.thumbnail-bg;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: Theme.dark ? #00000650 : #00000620;
         clip: true;
         Image {
             width: parent.width;
@@ -51,170 +60,109 @@ component Thumb inherits Rectangle {
             image-fit: cover;
         }
         Rectangle {
-            background: ta.pressed ? #00000038 : root.hover ? #0000001c : transparent;
+            background: ta.pressed ? #00000633 : root.hover ? #0000061a : transparent;
         }
-    }
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: Grid.w;
-        height: Grid.h;
-        border-radius: Theme.r-card;
-        border-width: 1px;
-        border-color: root.hover && !root.tile.selected ? Theme.so : Theme.bd;
     }
     ta := TouchArea {
         x: 0;
         y: 0;
-        width: Grid.w;
-        height: Grid.h;
-        mouse-cursor: pointer;
+        width: root.w;
+        height: root.h;
         clicked => { root.pick(); }
     }
-    // The game's own now.
+    // The game's own now: an OSD label.
     if tile.current: Rectangle {
-        x: 6px;
-        y: 6px;
-        width: badge.preferred-width + 14px;
-        height: 20px;
-        border-radius: Theme.r-small;
-        background: #000000b3;
-        border-width: 1px;
-        border-color: #ffffff24;
+        x: 8px;
+        y: 8px;
+        width: badge.preferred-width + 18px;
+        height: 22px;
+        border-radius: 11px;
+        background: #000006b3;
         badge := Text {
             text: T.tx.lib-current;
-            font-size: 10.5px;
-            font-weight: 600;
+            font-size: Theme.fs-caption;
+            font-weight: Theme.bold;
             color: #ffffff;
         }
     }
+    // The selected one's check emblem.
     if tile.selected: Rectangle {
-        x: Grid.w - 26px;
-        y: Grid.h - 26px;
-        width: 20px;
-        height: 20px;
-        border-radius: 10px;
-        background: Theme.ac;
-        border-width: 1.5px;
-        border-color: Theme.act;
-        Icon {
-            source: Icons.check;
-            size: 12px;
-            colorize: Theme.act;
-        }
-    }
-    // Yours can be removed: an X in the corner while the pointer is over the image.
-    Rectangle {
-        x: Grid.w - 28px;
-        y: 6px;
+        x: root.w - 30px;
+        y: root.h - 30px;
         width: 22px;
         height: 22px;
         border-radius: 11px;
+        background: Theme.ac;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 3px;
+        drop-shadow-color: #00000640;
+        Icon {
+            source: Icons.object-select;
+            size: 13px;
+            colorize: Theme.act;
+        }
+    }
+    // Yours can be removed: an OSD button in the corner while the pointer is over the picture.
+    Rectangle {
+        x: root.w - 34px;
+        y: 8px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
         visible: root.tile.tab == 1 && root.hover;
-        background: xta.has-hover ? Theme.dng : #000000a6;
+        background: xta.pressed ? #000006e6 : xta.has-hover ? Theme.error-bg : #000006a6;
         accessible-role: button;
         accessible-label: T.tx.lib-remove;
         accessible-action-default => { root.remove(); }
         Icon {
-            source: Icons.x;
-            size: 13px;
+            source: Icons.window-close;
+            size: 16px;
             colorize: #ffffff;
         }
         xta := TouchArea {
-            mouse-cursor: pointer;
             clicked => { root.remove(); }
         }
     }
     if captioned: Text {
-        x: 1px;
-        y: Grid.h + 6px;
-        width: Grid.w - 2px;
+        x: 2px;
+        y: root.h + 7px;
+        width: root.w - 4px;
         text: root.tile.caption;
-        font-size: 11.5px;
-        color: root.tile.selected ? Theme.tx : Theme.mu;
-        font-weight: root.tile.selected ? 600 : 400;
+        font-size: Theme.fs-caption;
+        color: root.tile.selected ? Theme.fg : Theme.dim;
+        font-weight: root.tile.selected ? Theme.bold : 400;
+        horizontal-alignment: center;
         overflow: elide;
     }
 }
 
-// What the official splash art download is doing, and a bar: how far it got, or a sweep while
-// that isn't known yet.
-component FetchProgress inherits Rectangle {
-    in property <string> text;
-    // 0 to 1, or below 0 while it isn't known yet.
-    in property <float> progress;
-    in property <bool> running;
-    in property <TextHorizontalAlignment> align: right;
-    preferred-height: lay.preferred-height;
-    accessible-role: progress-indicator;
-    accessible-label: root.text;
-    lay := VerticalLayout {
-        alignment: center;
-        spacing: 7px;
-        Text {
-            text: root.text;
-            font-size: 11.5px;
-            color: Theme.mu;
-            horizontal-alignment: root.align;
-            overflow: elide;
-        }
-        track := Rectangle {
-            height: 4px;
-            border-radius: 2px;
-            background: Theme.bd;
-            clip: true;
-            Rectangle {
-                x: 0;
-                y: 0;
-                width: track.width * clamp(root.progress, 0, 1);
-                height: track.height;
-                border-radius: 2px;
-                background: Theme.ac;
-                visible: root.progress >= 0;
-                animate width { duration: 250ms; easing: ease-out; }
-            }
-            if root.running && root.progress < 0: Rectangle {
-                width: track.width * 0.3;
-                x: Math.mod(animation-tick() / 1300ms, 1) * (track.width + self.width) - self.width;
-                y: 0;
-                height: track.height;
-                border-radius: 2px;
-                background: Theme.ac;
-            }
-        }
-    }
-}
-
-// The first tile on Custom: a dashed outline with a plus, to add images.
+// The first tile on Custom, to add images.
 component AddTile inherits Rectangle {
+    in property <length> w;
+    in property <length> h;
     callback clicked;
-    width: Grid.w;
-    height: Grid.h;
-    border-radius: Theme.r-card;
-    background: ta.pressed ? Theme.sf2.darker(0.04) : ta.has-hover ? Theme.sf2 : transparent;
+    width: w;
+    height: h;
+    border-radius: Grid.radius;
+    background: ta.pressed ? Theme.a(0.16) : ta.has-hover ? Theme.a(0.1) : Theme.a(0.06);
     accessible-role: button;
     accessible-label: T.tx.lib-add;
     accessible-action-default => { root.clicked(); }
-    Path {
-        width: Grid.w;
-        height: Grid.h;
-        viewbox-width: 190;
-        viewbox-height: 107;
-        commands: "M 8.75 0.75 L 181.25 0.75 A 8 8 0 0 1 189.25 8.75 L 189.25 98.25 A 8 8 0 0 1 181.25 106.25 L 8.75 106.25 A 8 8 0 0 1 0.75 98.25 L 0.75 8.75 A 8 8 0 0 1 8.75 0.75 Z";
-        fill: transparent;
-        stroke: ta.has-hover ? Theme.mu : Theme.so;
-        stroke-width: 1.5px;
-        stroke-dash-array: [6px, 4px];
-    }
     VerticalLayout {
         alignment: center;
-        spacing: 6px;
+        spacing: 8px;
         HorizontalLayout {
             alignment: center;
-            Icon {
-                source: Icons.plus;
-                size: 20px;
-                colorize: ta.has-hover ? Theme.tx : Theme.mu;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: Theme.a(0.1);
+                Icon {
+                    source: Icons.list-add;
+                    size: 18px;
+                    colorize: Theme.fg;
+                }
             }
         }
         HorizontalLayout {
@@ -222,21 +170,20 @@ component AddTile inherits Rectangle {
             padding-right: 12px;
             Text {
                 text: T.tx.lib-add;
-                font-size: 12px;
-                font-weight: 500;
-                color: ta.has-hover ? Theme.tx : Theme.mu;
+                font-size: Theme.fs-caption;
+                font-weight: Theme.bold;
+                color: Theme.fg;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
         }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-export component SplashScreensView inherits ScrollArea {
+export component SplashScreensView inherits VerticalLayout {
     in property <[SplashTile]> tiles;
     // Tiles on each tab; Custom counts the add tile.
     in property <[int]> counts: [0, 1];
@@ -252,89 +199,129 @@ export component SplashScreensView inherits ScrollArea {
     callback add();
 
     private property <bool> captioned: root.tab == 0;
-    // With nothing on the tab yet, the progress shows where the images will be.
-    private property <bool> busy-center: root.busy && root.counts[root.tab] == 0;
-    private property <length> row-h: Grid.h + (self.captioned ? Grid.caption : 0);
+    private property <bool> has-tiles: root.counts[root.tab] > 0;
+    // Three previews fill the column (as wide as the Clamp's: at most 600px in Adwaita, 1000px in
+    // WinUI, inside 12px or 36px at the sides), 16:9 like the 800 × 450 splash screen.
+    private property <length> column: Theme.winui ? min(1000px, root.width - 72px) : min(600px, root.width - 24px);
+    private property <length> col-w: (self.column - 2 * Grid.gap) / 3;
+    private property <length> col-h: self.col-w * 9 / 16;
+    private property <length> row-h: self.col-h + (self.captioned ? Grid.caption : 0);
     private property <int> rows: Math.ceil(root.counts[root.tab] / 3);
+    private property <string> description: root.tab == 0 ? T.tx.lib-official-d : T.tx.lib-custom-d;
+    private property <string> hint: root.note.text != "" ? root.note.text : T.tx.lib-hint;
+    private property <int> hint-kind: root.note.text != "" ? root.note.kind : 0;
 
-    content-height: body.preferred-height;
+    if root.has-tiles: ScrollArea {
+        vertical-stretch: 1;
+        content-height: body.preferred-height;
+        body := Clamp {
+            width: parent.width;
+            margin-top: 20px;
 
-    body := VerticalLayout {
-        width: parent.width;
-        padding-left: 22px;
-        padding-right: 22px;
-        padding-top: 2px;
-        padding-bottom: 22px;
-        spacing: 12px;
-        alignment: start;
-
-        HorizontalLayout {
-            spacing: 16px;
-            HorizontalLayout {
-                alignment: start;
-                SegmentGroup {
-                    Segment { text: T.tx.lib-official; selected: root.tab == 0; picked => { root.tab = 0; } }
-                    Segment { text: T.tx.lib-custom; selected: root.tab == 1; picked => { root.tab = 1; } }
+            VerticalLayout {
+                spacing: 14px;
+                Text {
+                    text: root.description;
+                    color: Theme.dim;
+                    wrap: word-wrap;
+                }
+                // Downloading more while some are shown already.
+                if root.busy: VerticalLayout {
+                    spacing: 8px;
+                    accessible-role: progress-indicator;
+                    accessible-label: root.status;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Spinner {
+                            y: (parent.height - self.height) / 2;
+                            size: 14px;
+                        }
+                        Text {
+                            text: root.status;
+                            font-size: Theme.fs-caption;
+                            color: Theme.dim;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+                    ProgressBar {
+                        progress: root.progress;
+                    }
+                }
+                Rectangle {
+                    height: root.rows * root.row-h + max(0, root.rows - 1) * Grid.gap + 12px;
+                    for t in root.tiles: Thumb {
+                        x: Math.mod(t.pos, 3) * (root.col-w + Grid.gap);
+                        y: 6px + Math.floor(t.pos / 3) * (root.row-h + Grid.gap);
+                        w: root.col-w;
+                        h: root.col-h;
+                        visible: t.tab == root.tab;
+                        tile: t;
+                        captioned: root.captioned;
+                        pick => { root.pick(t.id); }
+                        remove => { root.remove(t.id); }
+                    }
+                    if root.tab == 1: AddTile {
+                        x: 0;
+                        y: 6px;
+                        w: root.col-w;
+                        h: root.col-h;
+                        clicked => { root.add(); }
+                    }
                 }
             }
-            FetchProgress {
-                width: 230px;
-                text: root.status;
-                progress: root.progress;
-                running: root.busy && !root.busy-center;
-                opacity: self.running ? 1 : 0;
-                animate opacity { duration: 180ms; }
+
+            NoteLine {
+                text: root.hint;
+                kind: root.hint-kind;
             }
         }
+    }
+
+    // Nothing on the tab yet: the first download where the images will be, or a status page.
+    if !root.has-tiles: Clamp {
+        vertical-stretch: 1;
+        fill: true;
+        margin-top: 20px;
         Text {
-            text: root.tab == 0 ? T.tx.lib-official-d : T.tx.lib-custom-d;
-            font-size: 12px;
-            color: Theme.mu;
+            text: root.description;
+            color: Theme.dim;
             wrap: word-wrap;
         }
-        if root.counts[root.tab] > 0: Rectangle {
-            height: root.rows * root.row-h + max(0, root.rows - 1) * Grid.gap + Grid.margin;
-            for t in root.tiles: Thumb {
-                x: Math.mod(t.pos, 3) * (Grid.w + Grid.gap);
-                y: Grid.margin + Math.floor(t.pos / 3) * (root.row-h + Grid.gap);
-                visible: t.tab == root.tab;
-                tile: t;
-                captioned: root.captioned;
-                pick => { root.pick(t.id); }
-                remove => { root.remove(t.id); }
-            }
-            if root.tab == 1: AddTile {
-                x: 0;
-                y: Grid.margin;
-                clicked => { root.add(); }
-            }
-        }
-        if root.busy-center: HorizontalLayout {
-            height: 2 * Grid.h;
+        if root.busy: VerticalLayout {
+            vertical-stretch: 1;
             alignment: center;
-            FetchProgress {
-                width: 260px;
+            spacing: 14px;
+            accessible-role: progress-indicator;
+            accessible-label: root.status;
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    size: 32px;
+                }
+            }
+            Text {
                 text: root.status;
-                progress: root.progress;
-                running: true;
-                align: center;
+                color: Theme.dim;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                ProgressBar {
+                    width: 240px;
+                    progress: root.progress;
+                }
             }
         }
-        if root.counts[root.tab] == 0 && !root.busy: Text {
-            height: 2 * Grid.h;
-            text: T.tx.lib-official-empty;
-            font-size: 12.5px;
-            color: Theme.fa;
-            wrap: word-wrap;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        if !root.busy: StatusPage {
+            vertical-stretch: 1;
+            icon: Icons.image-x-generic-large;
+            compact: true;
+            description: T.tx.lib-official-empty;
         }
-        Text {
-            text: root.note.text != "" ? root.note.text : T.tx.lib-hint;
-            font-size: 12px;
-            color: root.note.text == "" ? Theme.fa
-                : root.note.kind == 1 ? Theme.ok : root.note.kind == 3 ? Theme.ba : root.note.kind == 2 ? Theme.wa : Theme.mu;
-            wrap: word-wrap;
+        NoteLine {
+            text: root.hint;
+            kind: root.hint-kind;
         }
     }
 }

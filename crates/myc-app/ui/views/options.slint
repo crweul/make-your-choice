@@ -1,90 +1,22 @@
+// Preferences. Adwaita: a preferences page in the Preferences dialog, with the style swatches of
+// the main menu. WinUI: the Settings page, its rows settings cards with header icons, the
+// appearance picked on small desktops, and About at the end.
+
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { T } from "tx.slint";
 import { Note } from "../structs.slint";
-import { Icon, Button, ButtonKind, Card, Switch, SettingRow, SectionTitle, ScrollArea, Segment, SegmentGroup } from "../widgets.slint";
-
-component LanguagePicker inherits Rectangle {
-    in property <[string]> options;
-    in property <int> current;
-    callback picked(int);
-
-    width: 214px;
-    height: 32px;
-    border-radius: Theme.r-btn;
-    background: Theme.btn;
-    border-width: 1px;
-    border-color: ta.has-hover ? Theme.fa : Theme.btnbd;
-    drop-shadow-offset-y: 1px;
-    drop-shadow-blur: 2px;
-    drop-shadow-color: Theme.btn-shadow;
-    accessible-role: combobox;
-    accessible-label: T.tx.lang-t;
-    accessible-value: root.options[root.current];
-    accessible-action-default => { menu.show(); }
-
-    Text {
-        x: 11px;
-        width: parent.width - 41px;
-        text: root.options[root.current];
-        color: Theme.tx;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    Icon {
-        x: parent.width - 24px;
-        source: Icons.chevron-down;
-        size: 14px;
-        colorize: Theme.mu;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { menu.show(); }
-    }
-
-    menu := PopupWindow {
-        x: 0;
-        y: root.height + 4px;
-        width: root.width;
-        Rectangle {
-            background: Theme.sf;
-            border-width: 1px;
-            border-color: Theme.bd;
-            border-radius: Theme.r-card;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: Theme.shadow;
-            VerticalLayout {
-                padding: 4px;
-                for option[i] in root.options: Rectangle {
-                    height: 30px;
-                    border-radius: Theme.r-small;
-                    background: i == root.current ? Theme.acs : item-ta.has-hover ? Theme.sf2 : transparent;
-                    Text {
-                        x: 9px;
-                        text: option;
-                        color: i == root.current ? Theme.acx : Theme.tx;
-                        font-weight: i == root.current ? 600 : 400;
-                        vertical-alignment: center;
-                    }
-                    item-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.picked(i);
-                            menu.close();
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+import { Icon, Dot, Button, ButtonKind, Switch, ScrollArea, Clamp, Group, BoxedList, ListRow, ActionRow, SwitchRow, ButtonRow, ComboRow, Toggle, ToggleGroup, StyleSwitcher, DesktopPicker, Tag } from "../widgets.slint";
 
 export component OptionsView inherits ScrollArea {
+    // The cards' color: in a dialog, the dialog's card color.
+    in property <color> card: Theme.card-bg;
     in property <bool> strict;
     in property <bool> strict-pending;
     in property <string> strict-desc;
     in property <int> theme-mode;
+    in property <int> design-mode;
+    in property <string> design-hint;
     in property <int> accent-mode;
     in property <color> system-accent;
     in property <string> accent-hint;
@@ -99,9 +31,14 @@ export component OptionsView inherits ScrollArea {
     in property <bool> notify;
     in property <string> folder-path;
     in property <Note> folder-note;
+    // WinUI's About card: the version, and a dot while an update needs attention.
+    in property <string> version;
+    in property <bool> update-flag;
+    in property <color> update-flag-color;
     callback toggle-strict();
     callback go-servers();
     callback set-theme(int);
+    callback set-design(int);
     callback set-accent(int);
     callback set-lang(int);
     callback toggle-letterforms();
@@ -110,62 +47,79 @@ export component OptionsView inherits ScrollArea {
     callback toggle-notify();
     callback change-folder();
     callback restore-defaults();
+    callback open-about();
 
     content-height: body.preferred-height;
 
     // Shown only in Russian, so it is written here and not in lang/.
     private property <string> letterforms-t: "Альтернативные формы букв";
 
-    body := VerticalLayout {
+    body := Clamp {
         width: parent.width;
-        padding-left: 22px;
-        padding-right: 22px;
-        padding-top: 2px;
-        padding-bottom: 22px;
-        spacing: 18px;
-        alignment: start;
 
-        VerticalLayout {
-            spacing: 8px;
-            SectionTitle { text: T.tx.sec-connection.to-uppercase(); }
-            Card {
-                VerticalLayout {
-                    Rectangle {
-                        min-height: 60px;
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: 12px;
-                            padding-bottom: 12px;
-                            spacing: 16px;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 3px;
-                                horizontal-stretch: 1;
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    alignment: start;
-                                    Text { text: T.tx.strict-t; font-weight: 600; color: Theme.tx; vertical-alignment: center; }
-                                    Rectangle {
-                                        y: (parent.height - self.height) / 2;
-                                        height: 18px;
-                                        border-radius: Theme.r-small;
-                                        background: Theme.acs;
-                                        preferred-width: badge.preferred-width + 14px;
-                                        badge := Text {
-                                            text: T.tx.recommended;
-                                            color: Theme.acx;
-                                            font-size: 11px;
-                                            font-weight: 600;
-                                        }
-                                    }
-                                }
+        Group {
+            fill: root.card;
+            title: T.tx.sec-connection;
+            // Enforced mode, with its tag beside the title.
+            ListRow {
+                min-height: Theme.winui ? 68px : 50px;
+                activatable: !Theme.winui;
+                hot: strict-ta.has-hover;
+                down: strict-ta.pressed;
+                accessible-role: switch;
+                accessible-checkable: true;
+                accessible-checked: root.strict;
+                accessible-label: T.tx.strict-t;
+                accessible-description: root.strict-desc;
+                accessible-action-default => { root.toggle-strict(); }
+                strict-ta := TouchArea {
+                    enabled: !Theme.winui;
+                    clicked => { root.toggle-strict(); }
+                    HorizontalLayout {
+                        padding-left: Theme.winui ? 16px : 12px;
+                        padding-right: Theme.winui ? 16px : 12px;
+                        padding-top: Theme.winui ? 12px : 10px;
+                        padding-bottom: Theme.winui ? 12px : 10px;
+                        spacing: Theme.winui ? 16px : 12px;
+                        if Theme.winui: HorizontalLayout {
+                            padding-left: 2px;
+                            padding-right: 4px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.card-strict;
+                                size: 20px;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
                                 Text {
-                                    text: root.strict-desc;
-                                    font-size: 12px;
-                                    color: Theme.mu;
-                                    wrap: word-wrap;
+                                    text: T.tx.strict-t;
+                                    color: Theme.fg;
+                                    vertical-alignment: center;
                                 }
+                                Tag {
+                                    y: (parent.height - self.height) / 2;
+                                    text: T.tx.recommended;
+                                }
+                            }
+                            Text {
+                                text: root.strict-desc;
+                                font-size: Theme.fs-small;
+                                color: Theme.dim;
+                                wrap: word-wrap;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            if Theme.winui: Text {
+                                text: root.strict ? T.tx.switch-on : T.tx.switch-off;
+                                color: Theme.fg;
+                                vertical-alignment: center;
                             }
                             Switch {
                                 y: (parent.height - self.height) / 2;
@@ -175,201 +129,200 @@ export component OptionsView inherits ScrollArea {
                             }
                         }
                     }
-                    if root.strict-pending: Rectangle {
-                        background: Theme.acs;
-                        Rectangle { y: 0; height: 1px; background: Theme.bd; }
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 10px;
-                            padding-top: 9px;
-                            padding-bottom: 9px;
-                            spacing: 10px;
-                            Icon {
-                                y: (parent.height - self.height) / 2;
-                                source: Icons.info;
-                                size: 16px;
-                                colorize: Theme.acx;
-                            }
-                            Text {
-                                text: T.tx.strict-changed;
-                                font-size: 12px;
-                                color: Theme.acx;
-                                vertical-alignment: center;
-                                wrap: word-wrap;
-                                horizontal-stretch: 1;
-                            }
-                            Button {
-                                y: (parent.height - self.height) / 2;
-                                kind: ButtonKind.primary;
-                                height: 28px;
-                                radius: 9px;
-                                pad: 10px;
-                                font-size: 12px;
-                                text: T.tx.go-servers;
-                                clicked => { root.go-servers(); }
-                            }
-                        }
+                }
+            }
+            // The change takes effect once applied. Adwaita: a tinted strip in the group's
+            // card. WinUI: an informational InfoBar.
+            if root.strict-pending: ListRow {
+                background: Theme.winui ? Theme.win.attention-bg : Theme.acs;
+                HorizontalLayout {
+                    padding-left: Theme.winui ? 15px : 12px;
+                    padding-right: 8px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 12px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Theme.winui ? Icons.info-filled : Icons.dialog-information;
+                        size: 16px;
+                        colorize: Theme.winui ? Theme.ac : Theme.acx;
+                    }
+                    Text {
+                        text: T.tx.strict-changed;
+                        font-size: Theme.winui ? Theme.fs : Theme.fs-caption;
+                        color: Theme.fg;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        y: (parent.height - self.height) / 2;
+                        kind: Theme.winui ? ButtonKind.regular : ButtonKind.suggested;
+                        height: Theme.winui ? 32px : 30px;
+                        pad: Theme.winui ? 11px : 12px;
+                        font-size: Theme.winui ? Theme.fs : Theme.fs-caption;
+                        text: T.tx.go-servers;
+                        clicked => { root.go-servers(); }
                     }
                 }
             }
         }
 
-        VerticalLayout {
-            spacing: 8px;
-            SectionTitle { text: T.tx.sec-appearance.to-uppercase(); }
-            Card {
-                VerticalLayout {
-                    SettingRow {
-                        min-height: 56px;
-                        title: T.tx.theme-t;
-                        SegmentGroup {
-                            Segment { text: T.tx.theme-system; selected: root.theme-mode == 0; picked => { root.set-theme(0); } }
-                            Segment { text: T.tx.theme-light; selected: root.theme-mode == 1; picked => { root.set-theme(1); } }
-                            Segment { text: T.tx.theme-dark; selected: root.theme-mode == 2; picked => { root.set-theme(2); } }
-                        }
+        Group {
+            fill: root.card;
+            title: T.tx.sec-display;
+            // Adwaita: the same swatches as the main menu. WinUI: a small desktop for each choice.
+            if !Theme.winui: ActionRow {
+                title: T.tx.appearance-t;
+                StyleSwitcher {
+                    // Further apart than in the menu, and with room above and below, so that
+                    // they don't crowd the row.
+                    spacing: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    mode: root.theme-mode;
+                    labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+                    picked(i) => { root.set-theme(i); }
+                }
+            }
+            if Theme.winui: ActionRow {
+                title: T.tx.appearance-t;
+                card-icon: Icons.card-appearance;
+                DesktopPicker {
+                    mode: root.theme-mode;
+                    labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+                    picked(i) => { root.set-theme(i); }
+                }
+            }
+            // The design names are the same in every language.
+            ComboRow {
+                line: true;
+                title: T.tx.design-t;
+                subtitle: root.design-hint;
+                card-icon: Icons.card-design;
+                options: [T.tx.design-system, "Adwaita", "WinUI"];
+                current: root.design-mode;
+                picked(i) => { root.set-design(i); }
+            }
+            ActionRow {
+                line: true;
+                title: T.tx.accent-t;
+                subtitle: root.accent-hint;
+                card-icon: Icons.card-accent;
+                ToggleGroup {
+                    Toggle {
+                        text: T.tx.accent-system;
+                        has-swatch: true;
+                        swatch: root.system-accent;
+                        selected: root.accent-mode == 0;
+                        picked => { root.set-accent(0); }
                     }
-                    SettingRow {
-                        line: true;
-                        title: T.tx.accent-t;
-                        desc: root.accent-hint;
-                        SegmentGroup {
-                            Segment {
-                                text: T.tx.accent-system;
-                                has-swatch: true;
-                                swatch: root.system-accent;
-                                selected: root.accent-mode == 0;
-                                picked => { root.set-accent(0); }
-                            }
-                            Segment {
-                                text: T.tx.accent-slate;
-                                has-swatch: true;
-                                swatch: #5d6e79;
-                                selected: root.accent-mode == 1;
-                                picked => { root.set-accent(1); }
-                            }
-                        }
-                    }
-                    SettingRow {
-                        line: true;
-                        title: T.tx.lang-t;
-                        desc: root.lang-hint;
-                        LanguagePicker {
-                            options: root.lang-options;
-                            current: root.lang-index;
-                            picked(i) => { root.set-lang(i); }
-                        }
-                    }
-                    if root.letterforms-shown: SettingRow {
-                        line: true;
-                        title: root.letterforms-t;
-                        Switch {
-                            label: root.letterforms-t;
-                            checked: root.alt-letterforms;
-                            toggled => { root.toggle-letterforms(); }
-                        }
+                    Toggle {
+                        text: T.tx.accent-slate;
+                        has-swatch: true;
+                        swatch: #5d6e79;
+                        selected: root.accent-mode == 1;
+                        picked => { root.set-accent(1); }
                     }
                 }
             }
         }
 
-        VerticalLayout {
-            spacing: 8px;
-            SectionTitle { text: T.tx.sec-app.to-uppercase(); }
-            Card {
-                VerticalLayout {
-                    SettingRow {
-                        title: T.tx.start-t;
-                        desc: T.tx.start-d;
-                        Switch {
-                            label: T.tx.start-t;
-                            checked: root.start-login;
-                            toggled => { root.toggle-start(); }
-                        }
-                    }
-                    SettingRow {
-                        line: true;
-                        title: T.tx.tray-t;
-                        desc: T.tx.tray-d;
-                        Switch {
-                            label: T.tx.tray-t;
-                            checked: root.to-tray;
-                            toggled => { root.toggle-tray(); }
-                        }
-                    }
-                    SettingRow {
-                        line: true;
-                        title: T.tx.notify-t;
-                        desc: T.tx.notify-d;
-                        Switch {
-                            label: T.tx.notify-t;
-                            checked: root.notify;
-                            toggled => { root.toggle-notify(); }
-                        }
-                    }
+        Group {
+            fill: root.card;
+            title: T.tx.sec-general;
+            ComboRow {
+                title: T.tx.lang-t;
+                subtitle: root.lang-hint;
+                card-icon: Icons.card-language;
+                options: root.lang-options;
+                current: root.lang-index;
+                picked(i) => { root.set-lang(i); }
+            }
+            if root.letterforms-shown: SwitchRow {
+                line: true;
+                title: root.letterforms-t;
+                card-icon: Icons.card-letterforms;
+                checked: root.alt-letterforms;
+                toggled => { root.toggle-letterforms(); }
+            }
+        }
+
+        Group {
+            fill: root.card;
+            title: T.tx.sec-app;
+            SwitchRow {
+                title: T.tx.start-t;
+                subtitle: T.tx.start-d;
+                card-icon: Icons.card-startup;
+                checked: root.start-login;
+                toggled => { root.toggle-start(); }
+            }
+            SwitchRow {
+                line: true;
+                title: T.tx.tray-t;
+                subtitle: T.tx.tray-d;
+                card-icon: Icons.card-tray;
+                checked: root.to-tray;
+                toggled => { root.toggle-tray(); }
+            }
+            SwitchRow {
+                line: true;
+                title: T.tx.notify-t;
+                subtitle: T.tx.notify-d;
+                card-icon: Icons.card-notify;
+                checked: root.notify;
+                toggled => { root.toggle-notify(); }
+            }
+        }
+
+        Group {
+            fill: root.card;
+            title: T.tx.sec-folder;
+            ActionRow {
+                icon: Icons.folder-open;
+                icon-color: Theme.dim;
+                card-icon: Icons.card-folder;
+                title: root.folder-path;
+                title-mono: true;
+                subtitle: root.folder-note.text;
+                subtitle-color: root.folder-note.kind == 1 ? Theme.success : Theme.warning;
+                Button {
+                    text: T.tx.change;
+                    clicked => { root.change-folder(); }
                 }
             }
         }
 
-        VerticalLayout {
-            spacing: 8px;
-            SectionTitle { text: T.tx.sec-folder.to-uppercase(); }
-            Card {
-                Rectangle {
-                    min-height: 60px;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        padding-top: 11px;
-                        padding-bottom: 11px;
-                        spacing: 16px;
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 3px;
-                            horizontal-stretch: 1;
-                            Text {
-                                text: root.folder-path;
-                                font-family: Theme.mono;
-                                font-size: 12px;
-                                color: Theme.tx;
-                                overflow: elide;
-                            }
-                            HorizontalLayout {
-                                spacing: 5px;
-                                alignment: start;
-                                Icon {
-                                    y: (parent.height - self.height) / 2;
-                                    source: root.folder-note.kind == 1 ? Icons.check : Icons.triangle-alert;
-                                    size: 13px;
-                                    colorize: root.folder-note.kind == 1 ? Theme.ok : Theme.wa;
-                                }
-                                Text {
-                                    text: root.folder-note.text;
-                                    font-size: 12px;
-                                    color: root.folder-note.kind == 1 ? Theme.ok : Theme.wa;
-                                    wrap: word-wrap;
-                                    horizontal-stretch: 1;
-                                }
-                            }
-                        }
-                        Button {
-                            y: (parent.height - self.height) / 2;
-                            height: 32px;
-                            pad: 12px;
-                            text: T.tx.change;
-                            clicked => { root.change-folder(); }
-                        }
-                    }
-                }
-            }
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            Button {
-                height: 32px;
-                pad: 12px;
+        BoxedList {
+            fill: root.card;
+            ButtonRow {
                 text: T.tx.restore;
+                icon: Theme.winui ? Icons.card-reset : @image-url("");
                 clicked => { root.restore-defaults(); }
+            }
+        }
+
+        // WinUI: About opens from the end of Settings, as in Windows' own apps.
+        if Theme.winui: Group {
+            title: T.tx.about;
+            ActionRow {
+                title: T.tx.about-app;
+                subtitle: root.version;
+                card-icon: Icons.card-about;
+                activatable: true;
+                activated => { root.open-about(); }
+                accessible-role: button;
+                accessible-label: T.tx.about-app;
+                accessible-action-default => { root.open-about(); }
+                if root.update-flag: Dot {
+                    tint: root.update-flag-color;
+                }
+                Icon {
+                    source: Icons.go-next;
+                    size: 14px;
+                    colorize: Theme.dim;
+                }
             }
         }
     }

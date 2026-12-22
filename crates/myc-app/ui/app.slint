@@ -1,302 +1,742 @@
 // Make Your Choice: the main window, the tray flyout (Windows) and the tray icon.
+//
+// The window takes the shape of the design language in use, around the same pages:
+//
+// Adwaita follows the GNOME HIG: a split view with a sidebar (the app's name and main menu, the
+// pages, the connection status at the bottom) and the page under a flat header bar, which holds
+// the page's title or view switcher and the window controls. Preferences and About are dialogs
+// opened from the main menu, confirmations are alert dialogs, and a downloaded update is a banner
+// at the bottom of the window.
+//
+// WinUI follows Windows 11's apps: a 48px title bar across the window with its caption buttons,
+// a NavigationView pane on the Mica (the pages, then the connection status at its foot) and the
+// page on the content layer under its title. The title bar's More button opens the main menu.
+// Settings is a page, About and confirmations are ContentDialogs, and a downloaded update is an
+// InfoBar at the bottom of the page.
+//
+// Each page exists once and is placed where the design puts it, so switching designs keeps the
+// page, its scroll position and anything typed.
 
 import "../../../assets/fonts/ZurichSans-Variable.ttf";
 
-import { Theme } from "theme.slint";
+import { Theme, Design } from "theme.slint";
 import { Icons } from "icons.slint";
 import { T, Tx } from "tx.slint";
 import { StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile } from "structs.slint";
-import { Icon, Spinner, Dot, Button, ButtonKind, Card, Panel, ScrollArea, SectionTitle, Divider, BrandButton } from "widgets.slint";
-import { StatusCard, StatusIcon, StatusLook, MatchLine, QueueLine } from "status.slint";
+import { Icon, Spinner, Dot, Button, ButtonKind, Popover, PopoverItem, PopoverSeparator, StyleSwitcher } from "widgets.slint";
+import { StatusCard, StatusIcon, StatusBadge, StatusLook, MatchLine, QueueLine } from "status.slint";
 import { ServersView } from "views/servers.slint";
 import { MiscView } from "views/misc.slint";
 import { OptionsView } from "views/options.slint";
-import { AboutView } from "views/about.slint";
+import { AboutDialog } from "views/about.slint";
 import { MatchesView } from "views/matches.slint";
 import { SplashScreensView } from "views/splash.slint";
 
-export { Theme, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile }
+export { Theme, Design, T, Tx, StatusInfo, StatusKind, MatchKind, RegionGroup, RegionRow, Person, KeyValue, Note, UpdateInfo, MatchNow, MatchRow, MatchDay, SplashTile }
 
-component NavButton inherits Rectangle {
+// ── Adwaita ────────────────────────────────────────────
+
+// A row of the sidebar's page list (AdwSidebar): 36px, inset 6px, the menu radius; the current
+// page is tinted, never bold.
+component SidebarRow inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> current;
     callback clicked;
     height: 36px;
     border-radius: Theme.r-btn;
-    background: current ? Theme.acs : ta.has-hover ? Theme.sf2 : transparent;
+    background: ta.pressed ? Theme.a(root.current ? 0.19 : 0.16)
+        : root.current ? Theme.a(ta.has-hover ? 0.13 : 0.1)
+        : ta.has-hover ? Theme.a(0.07) : transparent;
     accessible-role: button;
     accessible-label: text;
     accessible-item-selected: current;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
         Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 18px;
-            colorize: root.current ? Theme.acx : Theme.mu;
         }
         Text {
             text: root.text;
-            color: root.current ? Theme.acx : Theme.mu;
-            font-weight: root.current ? 600 : 500;
+            color: Theme.fg;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
         }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-component GhostButton inherits Rectangle {
+// The connection status at the bottom of the sidebar: opens the status popover.
+component StatusButton inherits Rectangle {
+    in property <StatusInfo> status;
+    in property <bool> open;
+    callback clicked;
+    height: 56px;
+    border-radius: Theme.r-btn;
+    background: ta.pressed ? Theme.a(root.open ? 0.19 : 0.16)
+        : root.open ? Theme.a(ta.has-hover ? 0.13 : 0.1)
+        : ta.has-hover ? Theme.a(0.07) : transparent;
+    accessible-role: button;
+    accessible-label: status.pill-label + ". " + (status.match-kind == MatchKind.idle ? T.tx.no-match : status.match-city + (status.match-ms == "" ? "" : ", " + status.match-ms));
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 12px;
+        StatusBadge {
+            y: (parent.height - self.height) / 2;
+            kind: root.status.kind;
+            size: 36px;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.status.pill-label;
+                font-weight: Theme.bold;
+                color: Theme.fg;
+                overflow: elide;
+            }
+            MatchLine {
+                status: root.status;
+                font-size: Theme.fs-small;
+                show-ms: false;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A header bar button: flat, its background shows while hovered, pressed or its menu is open.
+component HeaderButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
+    in property <bool> checked;
+    // A dot on the icon: something needs attention.
+    in property <bool> dot;
+    in property <color> dot-color: Theme.ac;
     callback clicked;
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
     border-radius: Theme.r-btn;
-    background: ta.has-hover ? Theme.sf2 : transparent;
+    background: ta.pressed ? Theme.a(root.checked ? 0.19 : 0.16)
+        : root.checked ? Theme.a(ta.has-hover ? 0.13 : 0.1)
+        : ta.has-hover ? Theme.a(0.07) : transparent;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.clicked(); }
     Icon {
         source: root.icon;
-        size: 15px;
-        colorize: Theme.fa;
+    }
+    if root.dot: Rectangle {
+        x: 22px;
+        y: 6px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.dot-color;
     }
     ta := TouchArea {
         clicked => { root.clicked(); }
     }
 }
 
-// The merged status pill in the header: state on the left, the current match on the right.
-component StatusPill inherits Rectangle {
-    in property <StatusInfo> status;
-    in property <bool> open;
-    callback clicked;
-    height: 32px;
-    border-radius: Theme.r-btn;
-    background: Theme.btn;
-    border-width: 1px;
-    border-color: ta.has-hover || open ? Theme.fa : Theme.btnbd;
-    drop-shadow-offset-y: 1px;
-    drop-shadow-blur: 2px;
-    drop-shadow-color: Theme.btn-shadow;
-    clip: true;
-    min-width: lay.preferred-width;
-    preferred-width: lay.preferred-width;
-    horizontal-stretch: 0;
-    accessible-role: button;
-    accessible-label: status.pill-label + ". " + (status.match-kind == MatchKind.idle ? T.tx.no-match : status.match-city + (status.match-ms == "" ? "" : ", " + status.match-ms));
-    accessible-action-default => { root.clicked(); }
-
-    lay := HorizontalLayout {
-        Rectangle {
-            background: StatusLook.bg(root.status.kind);
-            preferred-width: state.preferred-width;
-            state := HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 6px;
-                StatusIcon {
-                    y: (parent.height - self.height) / 2;
-                    kind: root.status.kind;
-                    size: 14px;
-                }
-                Text {
-                    text: root.status.pill-label;
-                    color: StatusLook.fg(root.status.kind);
-                    font-size: 12px;
-                    font-weight: 650;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 8px;
-            spacing: 6px;
-            MatchLine {
-                status: root.status;
-                font-size: 12px;
-            }
-            Icon {
-                y: (parent.height - self.height) / 2;
-                source: Icons.chevron-down;
-                size: 14px;
-                colorize: Theme.fa;
-            }
-        }
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component Dialog inherits Rectangle {
-    in property <length> card-width: 400px;
-    callback dismissed();
-    background: Theme.scrim;
-    TouchArea {
-        clicked => { root.dismissed(); }
-    }
-    Rectangle {
-        width: root.card-width;
-        height: content.preferred-height;
-        background: Theme.sf;
-        border-width: 1px;
-        border-color: Theme.bd;
-        border-radius: Theme.r-panel;
-        drop-shadow-offset-y: 10px;
-        drop-shadow-blur: 30px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }
-        content := VerticalLayout {
-            padding: 20px;
-            spacing: 10px;
-            @children
-        }
-    }
-}
-
-// The sidebar's version when an update is ready (green) or couldn't be downloaded (red).
-component VersionLink inherits Rectangle {
-    in property <string> text;
-    in property <string> label;
+// The window's minimize and close buttons (GtkWindowControls): icons on 24px circles.
+component WindowButton inherits Rectangle {
     in property <image> icon;
-    in property <color> ink;
+    in property <string> label;
     callback clicked;
-    height: 22px;
-    preferred-width: lay.preferred-width;
-    horizontal-stretch: 0;
-    border-radius: Theme.r-small;
-    background: ta.has-hover ? Theme.sf2 : transparent;
+    width: 34px;
+    height: 34px;
     accessible-role: button;
-    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: Theme.a(ta.pressed ? 0.3 : ta.has-hover ? 0.15 : 0.1);
+        Icon {
+            source: root.icon;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A button of the header bar's view switcher (AdwViewSwitcher, wide): icon and label.
+component SwitcherButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked;
+    height: 34px;
+    preferred-width: lay.preferred-width;
+    min-width: lay.preferred-width;
+    border-radius: Theme.r-btn;
+    background: ta.pressed ? Theme.a(root.selected ? 0.19 : 0.16)
+        : root.selected ? Theme.a(ta.has-hover ? 0.13 : 0.1)
+        : ta.has-hover ? Theme.a(0.07) : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
     accessible-action-default => { root.clicked(); }
     lay := HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
-        spacing: 5px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
         Icon {
             y: (parent.height - self.height) / 2;
             source: root.icon;
-            size: 13px;
-            colorize: root.ink;
         }
         Text {
             text: root.text;
-            color: root.ink;
-            font-size: 11px;
-            font-weight: 650;
+            font-weight: Theme.bold;
+            color: Theme.fg;
             vertical-alignment: center;
         }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// The green bar across the bottom of the window once a new version is downloaded.
+// A dialog's flat header bar: its bold title in the middle and a close button at the end.
+component DialogHeader inherits Rectangle {
+    in property <string> title;
+    callback close();
+    height: 47px;
+    Text {
+        x: 56px;
+        width: parent.width - 112px;
+        height: parent.height;
+        text: root.title;
+        font-weight: Theme.bold;
+        color: Theme.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    WindowButton {
+        x: parent.width - self.width - 6px;
+        y: (parent.height - self.height) / 2;
+        icon: Icons.window-close;
+        label: T.tx.close;
+        clicked => { root.close(); }
+    }
+}
+
+// ── WinUI ──────────────────────────────────────────────
+
+// A caption button of the title bar: 46px wide, a subtle fill while hovered; Close turns red.
+component CaptionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> close;
+    callback clicked;
+    width: 46px;
+    background: root.close ? (ta.pressed ? #c42b1ce6 : ta.has-hover ? #c42b1c : transparent)
+        : ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover ? Theme.win.subtle-fill-secondary : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        source: root.icon;
+        colorize: root.close && ta.pressed ? #ffffffb3 : root.close && ta.has-hover ? #ffffff : Theme.fg;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A subtle button in the title bar, the size of NavigationView's pane button: 40 × 36px, 4px
+// corners, a 16px icon. A dot on the icon (an InfoBadge) asks for attention.
+component TitleBarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> dot;
+    in property <color> dot-color: Theme.ac;
+    callback clicked;
+    width: 40px;
+    height: 36px;
+    border-radius: Theme.r-btn;
+    background: ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover ? Theme.win.subtle-fill-secondary : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        source: root.icon;
+        colorize: ta.pressed ? Theme.dim : Theme.fg;
+    }
+    if root.dot: Rectangle {
+        x: 22px;
+        y: 6px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.dot-color;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A MenuFlyout: 8px corners, a 1px flyout stroke and the flyout shadow, 2px inside the stroke
+// above and below its items, at least 96px wide. It opens like WinUI's (MenuPopupThemeTransition):
+// its surface grows down to its full height in 250ms (fast out, slow in), from `closed-ratio` of
+// that height short of it, and its items ride the surface's bottom edge.
+component MenuFlyout inherits Rectangle {
+    in property <float> closed-ratio: 0.5;
+    // The pointer is over the menu, its items included.
+    out property <bool> hovered: ta.has-hover;
+    private property <float> opened: 0;
+    init => { self.opened = 1; }
+    animate opened { duration: 250ms; easing: cubic-bezier(0, 0, 0, 1); }
+    private property <length> full-h: lay.preferred-height;
+    private property <length> cut: root.full-h * root.closed-ratio * (1 - root.opened);
+    width: max(96px, lay.preferred-width);
+    height: root.full-h;
+    accessible-role: list;
+    // Takes the clicks between the items, so they don't close the menu.
+    ta := TouchArea {
+        Rectangle {
+            y: 0;
+            height: root.full-h - root.cut;
+            border-radius: Theme.r-popover;
+            background: Theme.popover-bg;
+            border-width: 1px;
+            border-color: Theme.win.flyout-stroke;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.dark ? #00000061 : #00000024;
+        }
+        Rectangle {
+            y: 0;
+            height: root.full-h - root.cut;
+            clip: true;
+            lay := VerticalLayout {
+                y: -root.cut;
+                width: root.width;
+                height: root.full-h;
+                padding: 1px;
+                padding-top: 3px;
+                padding-bottom: 3px;
+                @children
+            }
+        }
+    }
+}
+
+// The room around a menu item: 4px at its sides, 2px above and below.
+component MenuSlot inherits HorizontalLayout {
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+}
+
+// A MenuFlyoutSeparator: in an item's room, a 1px line across the menu with 1px above and below.
+component MenuSeparator inherits Rectangle {
+    height: 7px;
+    Rectangle {
+        y: 3px;
+        height: 1px;
+        background: Theme.win.divider;
+    }
+}
+
+// A NavigationViewItem: 36px, 4px corners, a subtle fill while hovered or selected (at once, as
+// WinUI's items change). The pane draws the accent pill at the start of the selected one. A dot
+// on the icon (an InfoBadge) asks for attention.
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> current;
+    in property <bool> dot;
+    in property <color> dot-color: Theme.ac;
+    callback clicked;
+    height: 36px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.win.subtle-fill-tertiary
+        : root.current && ta.has-hover ? Theme.win.subtle-fill-tertiary
+        : root.current || ta.has-hover ? Theme.win.subtle-fill-secondary : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    // Pressed: the pane's selection pill squeezes while the selected item is.
+    out property <bool> down: ta.pressed;
+    Icon {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+    }
+    if root.dot: Rectangle {
+        x: 23px;
+        y: 7px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.dot-color;
+    }
+    Text {
+        x: 44px;
+        width: parent.width - 56px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.fg;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The connection status at the foot of the navigation pane, a taller item: its badge in the icon
+// column, then the status and the match. Opens the status flyout.
+component StatusNavItem inherits Rectangle {
+    in property <StatusInfo> status;
+    in property <bool> open;
+    callback clicked;
+    height: 56px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.win.subtle-fill-tertiary
+        : root.open && ta.has-hover ? Theme.win.subtle-fill-tertiary
+        : root.open || ta.has-hover ? Theme.win.subtle-fill-secondary : transparent;
+    accessible-role: button;
+    accessible-label: status.pill-label + ". " + (status.match-kind == MatchKind.idle ? T.tx.no-match : status.match-city + (status.match-ms == "" ? "" : ", " + status.match-ms));
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 12px;
+        StatusBadge {
+            y: (parent.height - self.height) / 2;
+            kind: root.status.kind;
+            size: 24px;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.status.pill-label;
+                color: Theme.fg;
+                overflow: elide;
+            }
+            MatchLine {
+                status: root.status;
+                font-size: Theme.fs-small;
+                show-ms: false;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A SelectorBarItem: icon and label, the selected one in primary text over an accent pill.
+component SelectorItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked;
+    height: 40px;
+    preferred-width: lay.preferred-width;
+    min-width: lay.preferred-width;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover ? Theme.win.subtle-fill-secondary : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.clicked(); }
+    lay := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: root.selected ? Theme.fg : Theme.dim;
+        }
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.fg : Theme.dim;
+            vertical-alignment: center;
+        }
+    }
+    // When the item is picked, the pill grows in place from a quarter of its width and fades in,
+    // 167ms (fast out, slow in). It goes at once, and shows at once in a new item. Hover and
+    // press change at once.
+    Rectangle {
+        property <float> grown: root.selected ? 1 : 0;
+        animate grown { duration: root.selected ? 167ms : 0ms; easing: cubic-bezier(0, 0, 0, 1); }
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 3px;
+        width: 16px * (0.25 + 0.75 * self.grown);
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.ac;
+        opacity: self.grown;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// ── Both ───────────────────────────────────────────────
+
+// A new version is downloaded. Adwaita: AdwBanner across the window's foot, a bold centered
+// title, then Close and the suggested Restart now, in GNOME's order. WinUI: an informational
+// InfoBar docked at the foot of the page, its icon and title, then the accent Restart now and
+// Close, in Windows' order.
 component UpdateBanner inherits Rectangle {
     in property <bool> restarting;
-    // The window's width: the banner's own comes from the layout, which needs the message's.
-    in property <length> window-width;
     callback restart();
     callback close();
-    background: Theme.upd;
-    min-height: 40px;
+    // Its height: one row of buttons, more while the message wraps.
+    out property <length> want-h: max(Theme.winui ? 64px : 46px, lay.preferred-height);
+    background: Theme.banner-bg;
+    // While it slides in or out, only its top shows.
+    clip: true;
     accessible-role: text;
     accessible-label: msg.text;
 
-    // Measures the link, so the message wraps before it rather than under it.
-    probe := Text {
-        visible: false;
-        text: T.tx.banner-restart;
-        font-size: 12.5px;
-        font-weight: 700;
+    if Theme.winui: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.win.card-stroke;
     }
-
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: root.restarting ? 14px : 6px;
-        padding-top: 6px;
-        padding-bottom: 6px;
-        spacing: 10px;
-        if !root.restarting: Icon {
-            y: (parent.height - self.height) / 2;
-            source: Icons.circle-check-big;
-            size: 16px;
-            colorize: Theme.updx;
-        }
-        if root.restarting: Spinner {
-            y: (parent.height - self.height) / 2;
-            size: 16px;
-            tint: Theme.updx;
-        }
+    lay := HorizontalLayout {
+        y: 0;
+        height: root.want-h;
+        padding: Theme.winui ? 16px : 6px;
+        padding-left: Theme.winui ? 16px : 12px;
+        padding-right: Theme.winui ? 16px : 6px;
+        spacing: Theme.winui ? 8px : 6px;
         HorizontalLayout {
             horizontal-stretch: 1;
-            alignment: start;
-            spacing: 5px;
+            alignment: Theme.winui ? LayoutAlignment.start : LayoutAlignment.center;
+            padding-right: Theme.winui ? 8px : 0;
+            spacing: Theme.winui ? 12px : 8px;
+            if root.restarting: Spinner {
+                y: (parent.height - self.height) / 2;
+            }
+            // InfoBar's severity icon: the glyph cut out of a filled circle, white beneath.
+            if Theme.winui && !root.restarting: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Theme.act;
+                }
+                Icon {
+                    source: Icons.info-filled;
+                    colorize: Theme.ac;
+                }
+            }
             msg := Text {
                 text: root.restarting ? T.tx.banner-restarting : T.tx.banner-t;
-                // Less the padding, the icon, the link and the close button.
-                max-width: root.restarting ? root.window-width - 54px
-                    : root.window-width - 69px - probe.preferred-width - 5px - 38px;
-                color: Theme.updx;
-                font-size: 12.5px;
-                wrap: word-wrap;
+                font-weight: Theme.bold;
+                color: Theme.fg;
+                horizontal-alignment: Theme.winui ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
                 vertical-alignment: center;
-            }
-            if !root.restarting: Rectangle {
-                width: probe.preferred-width;
-                accessible-role: button;
-                accessible-label: T.tx.banner-restart;
-                accessible-action-default => { root.restart(); }
-                link := Text {
-                    text: T.tx.banner-restart;
-                    color: Theme.updx;
-                    font-size: 12.5px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                // Underline.
-                Rectangle {
-                    y: (parent.height + link.font-size) / 2 + 1px;
-                    height: 1px;
-                    background: Theme.updx;
-                }
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.restart(); }
-                }
+                wrap: word-wrap;
+                horizontal-stretch: Theme.winui ? 1 : 0;
             }
         }
-        if !root.restarting: Rectangle {
+        if !Theme.winui && !root.restarting: Button {
             y: (parent.height - self.height) / 2;
-            width: 28px;
-            height: 28px;
-            border-radius: Theme.r-btn;
-            background: x-ta.has-hover ? #ffffff24 : transparent;
-            accessible-role: button;
-            accessible-label: T.tx.close;
-            accessible-action-default => { root.close(); }
-            Icon {
-                source: Icons.x;
-                size: 16px;
-                colorize: Theme.updx;
+            text: T.tx.close;
+            clicked => { root.close(); }
+        }
+        if !root.restarting: Button {
+            y: (parent.height - self.height) / 2;
+            kind: ButtonKind.suggested;
+            text: T.tx.restart-now;
+            clicked => { root.restart(); }
+        }
+        if Theme.winui && !root.restarting: Button {
+            y: (parent.height - self.height) / 2;
+            text: T.tx.close;
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// How a dialog comes and goes, while `open` changes; the dialog stays while `shown`, scaled by
+// `scale` and faded by `fade`, with the dimming under it. Adwaita: AdwDialog's floating sheet, a
+// spring (damping ratio 0.62, stiffness 500, mass 1: Slint's spring with a 281ms period and 0.38
+// bounce) that scales it from 80% with a slight overshoot and fades it in. Closing, it's clamped:
+// the dialog goes once the spring first reaches its end, after about 126ms. (The spring's next
+// swing back peaks at 0.7%, under the 1% at which it goes.) WinUI: ContentDialog, scaled from
+// 105% in 250ms and back out in 167ms (fast out, slow in), faded in and out in 83ms (linear).
+component DialogMotion {
+    in property <bool> open;
+    private property <float> adw: root.open ? 1 : 0;
+    animate adw { duration: 281ms; easing: spring(0.38); }
+    private property <float> grow: root.open ? 1 : 0;
+    animate grow { duration: root.open ? 250ms : 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+    private property <float> appear: root.open ? 1 : 0;
+    animate appear { duration: 83ms; easing: linear; }
+    // Reads `grow` too: Slint starts an animation from a binding's last computed value, so it is
+    // computed all the way back, also while the dialog is gone.
+    out property <bool> shown: root.grow >= 0 && (Theme.winui ? root.appear > 0 : root.adw > 0.01);
+    // For `transform-scale`: 1 is the dialog's own size.
+    out property <float> scale: Theme.winui ? 1.05 - 0.05 * root.grow : 0.8 + 0.2 * root.adw;
+    out property <float> fade: Theme.winui ? root.appear : clamp(root.adw, 0, 1);
+}
+
+// The surface of a dialog. Adwaita: AdwDialog's floating sheet, three soft shadows and a 1px
+// light line just inside, which shows on the dark theme. WinUI: a ContentDialog, 8px corners,
+// a 1px surface stroke and a deep shadow.
+component DialogSheet inherits Rectangle {
+    in property <length> radius: Theme.r-dialog;
+    background: Theme.dialog-bg;
+    border-radius: root.radius;
+    border-width: 1px;
+    border-color: Theme.window-outline;
+    drop-shadow-blur: Theme.winui ? 32px : 7px;
+    drop-shadow-offset-y: Theme.winui ? 16px : 0;
+    drop-shadow-color: Theme.winui ? (Theme.dark ? #00000080 : #00000038) : #0000061a;
+}
+
+// What lies under a dialog: Adwaita's wide faint shadow and a 1px ring around the sheet, which
+// casts its own. WinUI's ContentDialog casts its shadow itself.
+component DialogShadow inherits Rectangle {
+    in property <length> radius: Theme.r-dialog;
+    if !Theme.winui: Rectangle {
+        border-radius: root.radius;
+        background: Theme.dialog-bg;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000608;
+    }
+    if !Theme.winui: Rectangle {
+        x: -1px;
+        y: -1px;
+        width: root.width + 2px;
+        height: root.height + 2px;
+        border-radius: root.radius + 1px;
+        border-width: 1px;
+        border-color: #0000000d;
+    }
+}
+
+// A confirmation over a dimmed window. Adwaita: AdwAlertDialog, its heading and body centered and
+// the responses side by side, Cancel first. WinUI: a ContentDialog, its title and content at the
+// start, and in its command area the accent response first, then Cancel.
+component AlertDialog inherits Rectangle {
+    in property <string> heading;
+    in property <string> body;
+    in property <string> confirm;
+    callback cancel();
+    callback confirmed();
+    // From its DialogMotion.
+    in property <float> scale: 1;
+    in property <float> fade: 1;
+    background: Theme.scrim.transparentize(1 - root.fade);
+    TouchArea {
+        clicked => { root.cancel(); }
+    }
+    private property <length> sheet-w: Theme.winui ? min(548px, root.width - 48px) : 372px;
+    private property <length> sheet-h: lay.preferred-height;
+    DialogShadow {
+        width: root.sheet-w;
+        height: root.sheet-h;
+        radius: Theme.r-alert;
+        transform-scale: root.scale;
+        opacity: root.fade;
+    }
+    DialogSheet {
+        width: root.sheet-w;
+        height: root.sheet-h;
+        radius: Theme.r-alert;
+        transform-scale: root.scale;
+        opacity: root.fade;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: root.heading;
+        TouchArea { }
+        lay := VerticalLayout {
+            VerticalLayout {
+                padding-top: Theme.winui ? 24px : 32px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: Theme.winui ? 24px : 9px;
+                spacing: Theme.winui ? 12px : 10px;
+                Text {
+                    text: root.heading;
+                    font-size: Theme.fs-title-2;
+                    font-weight: Theme.heavy;
+                    color: Theme.fg;
+                    horizontal-alignment: Theme.winui ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.body;
+                    color: Theme.fg;
+                    horizontal-alignment: Theme.winui ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
+                    wrap: word-wrap;
+                }
             }
-            x-ta := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.close(); }
+            if !Theme.winui: HorizontalLayout {
+                padding: 24px;
+                padding-top: 12px;
+                spacing: 12px;
+                Button {
+                    width: (root.sheet-w - 60px) / 2;
+                    height: 44px;
+                    radius: 12px;
+                    text: T.tx.cancel;
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    width: (root.sheet-w - 60px) / 2;
+                    height: 44px;
+                    radius: 12px;
+                    kind: ButtonKind.destructive;
+                    text: root.confirm;
+                    clicked => { root.confirmed(); }
+                }
+            }
+            if Theme.winui: Rectangle {
+                background: Theme.win.solid-base;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.win.card-stroke;
+                }
+                HorizontalLayout {
+                    padding: 24px;
+                    spacing: 8px;
+                    Button {
+                        width: (root.sheet-w - 56px) / 2;
+                        kind: ButtonKind.suggested;
+                        text: root.confirm;
+                        clicked => { root.confirmed(); }
+                    }
+                    Button {
+                        width: (root.sheet-w - 56px) / 2;
+                        text: T.tx.cancel;
+                        clicked => { root.cancel(); }
+                    }
+                }
             }
         }
     }
@@ -306,16 +746,18 @@ export component AppWindow inherits Window {
     title: "Make Your Choice";
     icon: Icons.logo;
     no-frame: true;
-    width: 800px;
-    height: 620px;
-    background: Theme.bg;
+    width: 860px;
+    height: 640px;
+    background: Theme.window-bg;
     default-font-family: Theme.font;
-    default-font-size: 13px;
+    default-font-size: Theme.fs;
 
     // Navigation and header
     in-out property <int> view: 0;
     in property <StatusInfo> status;
     in-out property <bool> popover-open: false;
+    // Adwaita's main menu, opened from the sidebar's header bar.
+    in-out property <bool> menu-open: false;
     in property <string> version;
     in property <UpdateInfo> upd;
 
@@ -351,6 +793,9 @@ export component AppWindow inherits Window {
     in property <bool> strict-pending;
     in property <string> strict-desc;
     in property <int> theme-mode;
+    // The design language picked: 0 System, 1 Adwaita, 2 WinUI.
+    in property <int> design-mode;
+    in property <string> design-hint;
     in property <int> accent-mode;
     in property <color> system-accent: #8a8a93;
     in property <string> accent-hint;
@@ -372,7 +817,8 @@ export component AppWindow inherits Window {
     in property <Person> creator;
     in property <[Person]> thanks;
     in property <[KeyValue]> build-rows;
-    in-out property <bool> licenses-open: false;
+    // The about dialog's page: 0 the main page, 1 contributors, 2 this build, 3 licenses.
+    in-out property <int> about-page: 0;
     in property <[KeyValue]> licenses;
 
     // Matches
@@ -399,6 +845,7 @@ export component AppWindow inherits Window {
     callback open-url(string);
     callback toggle-strict();
     callback set-theme(int);
+    callback set-design(int);
     callback set-accent(int);
     callback set-lang(int);
     callback toggle-letterforms();
@@ -413,324 +860,848 @@ export component AppWindow inherits Window {
     callback close-banner();
     callback release-notes();
 
-    // Views: 0 Servers, 1 Misc, 2 Options, 3 About, 4 Matches, 5 Splash screens.
-    private property <[string]> titles: [T.tx.servers, T.tx.misc, T.tx.options, T.tx.about, T.tx.matches, T.tx.lib-title];
+    // Views: 0 Servers, 1 Misc, 2 Preferences, 3 About, 4 Matches, 5 Splash screens. `page` is
+    // the page in the window: About is a dialog over it in both designs, and so is Preferences in
+    // Adwaita, while in WinUI Settings is a page of its own.
+    private property <int> page: 0;
+    changed view => {
+        if (root.view == 3 || (root.view == 2 && !Theme.winui)) {
+            root.menu-open = false;
+        } else {
+            root.page = root.view;
+        }
+    }
+    // Switching designs from Preferences keeps it open: as the Settings page in WinUI, as the
+    // dialog over Servers in Adwaita.
+    private property <bool> winui: Theme.winui;
+    changed winui => {
+        root.menu-open = false;
+        root.popover-open = false;
+        if (root.winui && root.view == 2) {
+            root.page = 2;
+        }
+        if (!root.winui && root.page == 2) {
+            root.page = 0;
+        }
+        // No transition: the preferences stay as they are.
+        page-swap.running = false;
+        root.content-page = root.page;
+        root.leaving = false;
+        root.leave-p = 0;
+        root.enter-p = 1;
+    }
+
+    // The page whose content shows, which follows `page`. Adwaita: at once, as AdwViewStack
+    // switches without a transition. WinUI: a Frame's default (Entrance) transition. The old page
+    // fades out in 150ms (speeding up); then the new one is there at once and rises 140px into
+    // place in 300ms (fast at first, slowing down). The values are set, not bound, so that each
+    // animation starts from where the last one left off.
+    private property <int> content-page: 0;
+    private property <bool> leaving;
+    private property <bool> entering;
+    private property <float> leave-p: 0;
+    animate leave-p { duration: root.leaving ? 150ms : 0ms; easing: cubic-bezier(0.7, 0, 1, 0.5); }
+    private property <float> enter-p: 1;
+    animate enter-p { duration: root.entering ? 300ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    private property <length> page-shift: Theme.winui ? 140px * (1 - root.enter-p) : 0;
+    private property <float> page-fade: Theme.winui ? 1 - root.leave-p : 1;
+    changed page => {
+        if (Theme.winui && root.content-page != root.page) {
+            root.leaving = true;
+            root.leave-p = 1;
+            page-swap.running = true;
+        } else {
+            root.content-page = root.page;
+        }
+    }
+    page-swap := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.content-page = root.page;
+            root.leaving = false;
+            root.leave-p = 0;
+            root.entering = false;
+            root.enter-p = 0;
+            root.entering = true;
+            root.enter-p = 1;
+        }
+    }
+    private property <[string]> titles: [T.tx.servers, T.tx.misc, Theme.winui ? T.tx.settings : T.tx.preferences, T.tx.about, T.tx.matches, T.tx.lib-title];
     // Bumped when the language or the letterforms change. The Skia renderer can keep a text's old
-    // width after its text changes, so the header pill is rebuilt (and measured afresh) each time.
+    // width after its text changes, so text-sized buttons are rebuilt (and measured afresh) then.
     in property <int> text-epoch;
+    // About is marked while an update is ready (accent) or couldn't be downloaded (red): in
+    // the main menu (both designs: on its button and on About) and on WinUI's About card.
+    private property <bool> update-flag: (root.upd.state == 2 && !root.upd.banner) || root.upd.state == 4 || root.upd.state == 5;
+    private property <color> update-flag-color: root.upd.state == 4 ? Theme.error-bg : Theme.ac;
+
+    // ── Geometry ───────────────────────────────────────
+    // The window's own 1px edge on Linux; the sidebar or navigation pane; WinUI's title bar and,
+    // on the content layer, the page's title (and Splash art's selector bar).
+    private property <length> edge: Theme.window-border ? 1px : 0px;
+    private property <length> sidebar-w: Theme.winui ? 260px : 236px;
+    private property <length> title-h: 48px;
+    private property <length> header-h: Theme.winui ? (root.content-page == 5 ? 116px : 76px) : 47px;
+    // Motion: Adwaita's banner slides in and out (a GtkRevealer, 250ms, ease-out-cubic); WinUI's
+    // InfoBar shows and hides at once.
+    private property <length> banner-h: root.upd.banner ? banner.want-h : 0;
+    animate banner-h { duration: Theme.winui ? 0ms : 250ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    // WinUI's content layer, and the open page: in WinUI inside the layer's 1px stroke.
+    private property <length> layer-x: root.edge + root.sidebar-w;
+    private property <length> page-x: root.layer-x + (Theme.winui ? 1px : 0);
+    private property <length> page-y: root.edge + (Theme.winui ? root.title-h : 0) + root.header-h;
+    private property <length> page-w: root.width - root.edge - root.page-x;
+    private property <length> page-h: root.height - root.edge - root.page-y - root.banner-h;
+    // Adwaita's Preferences dialog.
+    private property <length> prefs-w: min(640px, root.width - 48px);
+    private property <length> prefs-h: min(576px, root.height - 64px);
+    private property <length> prefs-x: (root.width - root.prefs-w) / 2;
+    private property <length> prefs-y: (root.height - root.prefs-h) / 2;
 
     if Theme.window-border: Rectangle {
         border-width: 1px;
-        border-color: Theme.bd;
+        border-color: Theme.border;
     }
 
-    VerticalLayout {
-        padding: Theme.window-border ? 1px : 0px;
-
-        HorizontalLayout {
-            vertical-stretch: 1;
-
-            // ── Rail ───────────────────────────────────────
+    // ── Adwaita: sidebar and header bar ────────────────
+    if !Theme.winui: Rectangle {
+        x: root.edge;
+        y: root.edge;
+        width: root.sidebar-w;
+        height: root.height - 2 * root.edge - root.banner-h;
+        background: Theme.sidebar-bg;
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.sidebar-border;
+        }
+        VerticalLayout {
+            // The sidebar's header bar: the app's name and its main menu.
             Rectangle {
-                width: 160px;
-                background: Theme.sf;
-                Rectangle {
-                    x: parent.width - 1px;
-                    width: 1px;
-                    background: Theme.bd;
+                height: 47px;
+                TouchArea {
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            root.drag-window();
+                        }
+                    }
                 }
-                VerticalLayout {
-                    padding-left: 12px;
-                    padding-right: 13px;
-                    padding-top: 14px;
-                    padding-bottom: 12px;
-                    spacing: 4px;
-
-                    HorizontalLayout {
-                        padding-left: 2px;
-                        padding-bottom: 14px;
-                        spacing: 9px;
-                        Image {
-                            source: Icons.logo;
-                            width: 38px;
-                            height: 38px;
-                        }
-                        Text {
-                            text: "Make Your\nChoice";
-                            font-weight: 650;
-                            font-size: 13px;
-                            color: Theme.tx;
-                            vertical-alignment: center;
-                        }
-                    }
-
-                    NavButton {
-                        text: T.tx.servers;
-                        icon: Icons.globe;
-                        current: root.view == 0;
-                        clicked => { root.navigate(0); }
-                    }
-                    NavButton {
-                        text: T.tx.matches;
-                        icon: Icons.history;
-                        current: root.view == 4;
-                        clicked => { root.navigate(4); }
-                    }
-                    NavButton {
-                        text: T.tx.lib-title;
-                        icon: Icons.image;
-                        current: root.view == 5;
-                        clicked => {
-                            root.library-tab = root.splash-tab;
-                            root.navigate(5);
-                        }
-                    }
-                    NavButton {
-                        text: T.tx.misc;
-                        icon: Icons.layout-grid;
-                        current: root.view == 1;
-                        clicked => { root.navigate(1); }
-                    }
-                    NavButton {
-                        text: T.tx.options;
-                        icon: Icons.sliders;
-                        current: root.view == 2;
-                        clicked => { root.navigate(2); }
-                    }
-
-                    Rectangle { vertical-stretch: 1; }
-
-                    VerticalLayout {
-                        spacing: 6px;
-                        BrandButton {
-                            text: "GitHub";
-                            icon: Icons.github;
-                            top: #7a60a1;
-                            bottom: #634a88;
-                            edge: #523d73;
-                            ink: #ffffff;
-                            clicked => { root.open-url("https://github.com/crweul/make-your-choice"); }
-                        }
-                        Button {
-                            icon: Icons.info;
-                            text: T.tx.about;
-                            font-size: 12.5px;
-                            font-weight: 600;
-                            pad: 12px;
-                            selected: root.view == 3;
-                            text-color: root.view == 3 ? Theme.acx : Theme.tx;
-                            clicked => { root.navigate(3); }
-                        }
-                        if root.upd.state == 2 && !root.upd.banner: HorizontalLayout {
-                            alignment: center;
-                            VersionLink {
-                                text: root.upd.ready-label;
-                                label: root.upd.title;
-                                icon: Icons.circle-arrow-up;
-                                ink: Theme.ok;
-                                clicked => { root.navigate(3); }
-                            }
-                        }
-                        if root.upd.state == 4: HorizontalLayout {
-                            alignment: center;
-                            VersionLink {
-                                text: "v" + root.version;
-                                label: root.upd.title;
-                                icon: Icons.circle-alert;
-                                ink: Theme.ba;
-                                clicked => { root.navigate(3); }
-                            }
-                        }
-                        if !(root.upd.state == 2 && !root.upd.banner) && root.upd.state != 4: Text {
-                            height: 22px;
-                            text: "v" + root.version;
-                            font-size: 11px;
-                            color: Theme.fa;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                Text {
+                    x: 46px;
+                    width: parent.width - 92px;
+                    height: parent.height;
+                    text: "Make Your Choice";
+                    font-weight: Theme.bold;
+                    color: Theme.fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                HeaderButton {
+                    x: parent.width - self.width - 7px;
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.open-menu;
+                    label: T.tx.main-menu;
+                    checked: root.menu-open;
+                    dot: root.update-flag;
+                    dot-color: root.update-flag-color;
+                    clicked => {
+                        root.popover-open = false;
+                        root.menu-open = !root.menu-open;
                     }
                 }
             }
 
-            // ── Content ────────────────────────────────────
             VerticalLayout {
-                horizontal-stretch: 1;
-
-                Rectangle {
-                    height: 58px;
-                    // Dragging the empty header moves the window.
-                    TouchArea {
-                        pointer-event(ev) => {
-                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
-                                root.drag-window();
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        padding-left: 22px;
-                        padding-right: 12px;
-                        spacing: 10px;
-                        Text {
-                            text: root.titles[root.view];
-                            font-size: 19px;
-                            font-weight: 650;
-                            letter-spacing: -0.2px;
-                            color: Theme.tx;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                            accessible-role: none;
-                        }
-                        for epoch in [root.text-epoch]: StatusPill {
-                            y: (parent.height - self.height) / 2;
-                            status: root.status;
-                            open: root.popover-open;
-                            clicked => { root.popover-open = !root.popover-open; }
-                        }
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            spacing: 2px;
-                            GhostButton {
-                                y: (parent.height - self.height) / 2;
-                                icon: Icons.minus;
-                                label: T.tx.minimize;
-                                clicked => { root.minimize(); }
-                            }
-                            GhostButton {
-                                y: (parent.height - self.height) / 2;
-                                icon: Icons.x;
-                                label: T.tx.close;
-                                clicked => { root.close-window(); }
-                            }
-                        }
+                padding-left: 6px;
+                padding-right: 7px;
+                padding-top: 6px;
+                spacing: 2px;
+                accessible-role: list;
+                accessible-label: T.tx.main-nav;
+                SidebarRow {
+                    text: T.tx.servers;
+                    icon: Icons.server-rack;
+                    current: root.page == 0;
+                    clicked => { root.navigate(0); }
+                }
+                SidebarRow {
+                    text: T.tx.matches;
+                    icon: Icons.document-open-recent;
+                    current: root.page == 4;
+                    clicked => { root.navigate(4); }
+                }
+                SidebarRow {
+                    text: T.tx.lib-title;
+                    icon: Icons.image-x-generic;
+                    current: root.page == 5;
+                    clicked => {
+                        root.library-tab = root.splash-tab;
+                        root.navigate(5);
                     }
                 }
-
-                if root.view == 0: ServersView {
-                    vertical-stretch: 1;
-                    groups: root.groups;
-                    dirty: root.dirty;
-                    note: root.servers-note;
-                    can-apply: root.can-apply;
-                    can-disable: root.can-disable;
-                    busy: root.busy;
-                    toggle-region(code) => { root.toggle-region(code); }
-                    apply => { root.apply(); }
-                    disable => { root.disable(); }
-                    undo => { root.undo(); }
-                }
-                if root.view == 1: MiscView {
-                    vertical-stretch: 1;
-                    trailer-skipped: root.trailer-skipped;
-                    has-folder: root.has-folder;
-                    game-note: root.game-note;
-                    hosts-note: root.hosts-note;
-                    toggle-trailer => { root.toggle-trailer(); }
-                    open-hosts-folder => { root.open-hosts-folder(); }
-                    reset-hosts => { root.reset-dialog-open = true; }
-                }
-                if root.view == 5: SplashScreensView {
-                    vertical-stretch: 1;
-                    tiles: root.splash-tiles;
-                    counts: root.splash-counts;
-                    busy: root.presets-busy;
-                    status: root.presets-status;
-                    progress: root.presets-progress;
-                    tab <=> root.library-tab;
-                    note: root.game-note;
-                    pick(id) => { root.pick-splash(id); }
-                    remove(id) => { root.remove-splash(id); }
-                    add => { root.add-splash(); }
-                }
-                if root.view == 2: OptionsView {
-                    vertical-stretch: 1;
-                    strict: root.strict;
-                    strict-pending: root.strict-pending;
-                    strict-desc: root.strict-desc;
-                    theme-mode: root.theme-mode;
-                    accent-mode: root.accent-mode;
-                    system-accent: root.system-accent;
-                    accent-hint: root.accent-hint;
-                    lang-options: root.lang-options;
-                    lang-index: root.lang-index;
-                    lang-hint: root.lang-hint;
-                    letterforms-shown: root.letterforms-shown;
-                    alt-letterforms: root.alt-letterforms;
-                    start-login: root.start-login;
-                    to-tray: root.to-tray;
-                    notify: root.notify;
-                    folder-path: root.folder-path;
-                    folder-note: root.folder-note;
-                    toggle-strict => { root.toggle-strict(); }
-                    go-servers => { root.navigate(0); }
-                    set-theme(i) => { root.set-theme(i); }
-                    set-accent(i) => { root.set-accent(i); }
-                    set-lang(i) => { root.set-lang(i); }
-                    toggle-letterforms => { root.toggle-letterforms(); }
-                    toggle-start => { root.toggle-start(); }
-                    toggle-tray => { root.toggle-tray(); }
-                    toggle-notify => { root.toggle-notify(); }
-                    change-folder => { root.change-folder(); }
-                    restore-defaults => { root.restore-defaults(); }
-                }
-                if root.view == 4: MatchesView {
-                    vertical-stretch: 1;
-                    current: root.match-now;
-                    days: root.match-days;
-                    summary: root.match-summary;
-                    clear-history => { root.clear-dialog-open = true; }
-                }
-                if root.view == 3: AboutView {
-                    vertical-stretch: 1;
-                    version: root.version;
-                    checking: root.checking;
-                    up-to-date: root.up-to-date;
-                    update-note: root.update-note;
-                    upd: root.upd;
-                    creator: root.creator;
-                    thanks: root.thanks;
-                    build-rows: root.build-rows;
-                    check-updates => { root.check-updates(); }
-                    restart-update => { root.restart-update(); }
-                    retry-update => { root.retry-update(); }
-                    release-notes => { root.release-notes(); }
-                    open-url(url) => { root.open-url(url); }
-                    show-licenses => { root.licenses-open = true; }
+                SidebarRow {
+                    text: T.tx.misc;
+                    icon: Icons.view-grid;
+                    current: root.page == 1;
+                    clicked => { root.navigate(1); }
                 }
             }
-            }
 
-        // ── Update banner ──────────────────────────────
-        if root.upd.banner: UpdateBanner {
-            window-width: root.width - (Theme.window-border ? 2px : 0px);
-            restarting: root.upd.state == 3;
-            restart => { root.restart-update(); }
-            close => { root.close-banner(); }
+            Rectangle { vertical-stretch: 1; }
+
+            for epoch in [root.text-epoch]: VerticalLayout {
+                padding: 6px;
+                padding-right: 7px;
+                StatusButton {
+                    status: root.status;
+                    open: root.popover-open;
+                    clicked => {
+                        root.menu-open = false;
+                        root.popover-open = !root.popover-open;
+                    }
+                }
+            }
+        }
+    }
+
+    // The page's header bar: its title, or the view switcher, and the window controls.
+    if !Theme.winui: Rectangle {
+        x: root.page-x;
+        y: root.edge;
+        width: root.page-w;
+        height: 47px;
+        TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.drag-window();
+                }
+            }
+        }
+        if root.page != 5: Text {
+            x: 84px;
+            width: parent.width - 168px;
+            height: parent.height;
+            text: root.titles[root.page];
+            font-weight: Theme.bold;
+            color: Theme.fg;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.page == 5: HorizontalLayout {
+            alignment: center;
+            accessible-role: tab-list;
+            for epoch in [root.text-epoch]: HorizontalLayout {
+                spacing: 4px;
+                SwitcherButton {
+                    y: (parent.height - self.height) / 2;
+                    text: T.tx.lib-official;
+                    icon: Icons.image-x-generic;
+                    selected: root.library-tab == 0;
+                    clicked => { root.library-tab = 0; }
+                }
+                SwitcherButton {
+                    y: (parent.height - self.height) / 2;
+                    text: T.tx.lib-custom;
+                    icon: Icons.avatar-default;
+                    selected: root.library-tab == 1;
+                    clicked => { root.library-tab = 1; }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: parent.width - self.width - 7px;
+            width: self.preferred-width;
+            spacing: 0;
+            WindowButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.window-minimize;
+                label: T.tx.minimize;
+                clicked => { root.minimize(); }
+            }
+            WindowButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.window-close;
+                label: T.tx.close;
+                clicked => { root.close-window(); }
+            }
+        }
+    }
+
+    // ── WinUI: title bar, navigation pane, content layer ─
+    if Theme.winui: Rectangle {
+        x: root.edge;
+        y: root.edge;
+        width: root.width - 2 * root.edge;
+        height: root.title-h;
+        TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.drag-window();
+                }
+            }
+        }
+        Image {
+            x: 16px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: Icons.logo;
+            accessible-role: none;
+        }
+        Text {
+            x: 48px;
+            width: more.x - 16px - self.x;
+            height: parent.height;
+            text: "Make Your Choice";
+            font-size: Theme.fs-caption;
+            color: Theme.fg;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        // The main menu's button, 4px before the caption buttons.
+        more := TitleBarButton {
+            x: parent.width - 92px - 4px - self.width;
+            y: (parent.height - self.height) / 2;
+            icon: Icons.open-menu;
+            label: T.tx.main-menu;
+            dot: root.update-flag;
+            dot-color: root.update-flag-color;
+            clicked => {
+                root.popover-open = false;
+                root.menu-open = !root.menu-open;
+            }
+        }
+        HorizontalLayout {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            CaptionButton {
+                icon: Icons.window-minimize;
+                label: T.tx.minimize;
+                clicked => { root.minimize(); }
+            }
+            CaptionButton {
+                icon: Icons.window-close;
+                label: T.tx.close;
+                close: true;
+                clicked => { root.close-window(); }
+            }
+        }
+    }
+
+    if Theme.winui: pane := Rectangle {
+        x: root.edge;
+        y: root.edge + root.title-h;
+        width: root.sidebar-w;
+        height: root.height - 2 * root.edge - root.title-h;
+        VerticalLayout {
+            padding: 4px;
+            spacing: 4px;
+            nav := VerticalLayout {
+                spacing: 4px;
+                accessible-role: list;
+                accessible-label: T.tx.main-nav;
+                nav-servers := NavItem {
+                    text: T.tx.servers;
+                    icon: Icons.server-rack;
+                    current: root.page == 0;
+                    clicked => { root.navigate(0); }
+                }
+                nav-matches := NavItem {
+                    text: T.tx.matches;
+                    icon: Icons.document-open-recent;
+                    current: root.page == 4;
+                    clicked => { root.navigate(4); }
+                }
+                nav-splash := NavItem {
+                    text: T.tx.lib-title;
+                    icon: Icons.image-x-generic;
+                    current: root.page == 5;
+                    clicked => {
+                        root.library-tab = root.splash-tab;
+                        root.navigate(5);
+                    }
+                }
+                nav-misc := NavItem {
+                    text: T.tx.misc;
+                    icon: Icons.view-grid;
+                    current: root.page == 1;
+                    clicked => { root.navigate(1); }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            StatusNavItem {
+                status: root.status;
+                open: root.popover-open;
+                clicked => { root.popover-open = !root.popover-open; }
+            }
+        }
+
+        // NavigationView's selection pill, 3 × 16px, at the start of the selected item. Moving to
+        // another item takes 600ms: its leading end stretches to the new item in the first 200ms
+        // (speeding up), and its trailing end follows in the other 400ms (slowing down). It
+        // squeezes to 10px while the selected item is pressed. Settings, opened from the main
+        // menu, selects no item: the pill goes at once, and comes back at once on the item opened
+        // next.
+        property <bool> on-item: root.page == 0 || root.page == 4 || root.page == 5 || root.page == 1;
+        // The slot of the open item: 0 to 3, top to bottom.
+        property <float> slot: root.page == 0 ? 0 : root.page == 4 ? 1 : root.page == 5 ? 2 : 3;
+        property <int> at: root.page;
+        property <bool> was-on-item;
+        property <bool> glide;
+        property <float> lead;
+        animate lead { duration: self.glide ? 200ms : 0ms; easing: cubic-bezier(0.9, 0.1, 1, 0.2); }
+        property <float> trail;
+        animate trail {
+            delay: self.glide ? 200ms : 0ms;
+            duration: self.glide ? 400ms : 0ms;
+            easing: cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+        init => {
+            self.was-on-item = self.on-item;
+            self.lead = self.slot;
+            self.trail = self.slot;
+        }
+        changed at => {
+            if (self.on-item) {
+                self.glide = self.was-on-item;
+                self.lead = self.slot;
+                self.trail = self.slot;
+            }
+            self.was-on-item = self.on-item;
+        }
+        property <length> squeeze: (root.page == 0 && nav-servers.down) || (root.page == 4 && nav-matches.down)
+            || (root.page == 5 && nav-splash.down) || (root.page == 1 && nav-misc.down)
+            ? 3px : 0;
+        animate squeeze { duration: 167ms; easing: cubic-bezier(0, 0, 0, 1); }
+        // An item's top, from its slot; between two slots, in proportion.
+        function slot-y(s: float) -> length {
+            return s <= 1 ? nav.y + nav-servers.y + (nav-matches.y - nav-servers.y) * s
+                : s <= 2 ? nav.y + nav-matches.y + (nav-splash.y - nav-matches.y) * (s - 1)
+                : nav.y + nav-splash.y + (nav-misc.y - nav-splash.y) * (s - 2);
+        }
+        if self.on-item: Rectangle {
+            x: 4px;
+            y: pane.slot-y(min(pane.lead, pane.trail)) + 10px + pane.squeeze;
+            width: 3px;
+            height: pane.slot-y(max(pane.lead, pane.trail)) + 26px - pane.squeeze - self.y;
+            border-radius: 1.5px;
+            background: Theme.ac;
+        }
+    }
+
+    // The content layer on the Mica: 8px at its top-left corner, its stroke on the top and left
+    // edges (the others lie past the window's edge).
+    if Theme.winui: Rectangle {
+        x: root.layer-x;
+        y: root.edge + root.title-h;
+        width: root.width - root.edge - self.x;
+        height: root.height - root.edge - self.y;
+        clip: true;
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            border-top-left-radius: 8px;
+            background: Theme.win.layer;
+            border-width: 1px;
+            border-color: Theme.win.card-stroke;
+        }
+        // The page's title (Title), and on Splash art the SelectorBar under it.
+        Text {
+            x: 36px;
+            y: 28px + root.page-shift;
+            width: parent.width - 72px;
+            text: root.titles[root.content-page];
+            opacity: root.page-fade;
+            font-size: Theme.fs-title-1;
+            font-weight: Theme.bold;
+            color: Theme.fg;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.content-page == 5: Rectangle {
+            x: 24px;
+            y: 72px + root.page-shift;
+            height: 40px;
+            width: selector.preferred-width;
+            opacity: root.page-fade;
+            selector := HorizontalLayout {
+                accessible-role: tab-list;
+                for epoch in [root.text-epoch]: HorizontalLayout {
+                    spacing: 4px;
+                    SelectorItem {
+                        text: T.tx.lib-official;
+                        icon: Icons.image-x-generic;
+                        selected: root.library-tab == 0;
+                        clicked => { root.library-tab = 0; }
+                    }
+                    SelectorItem {
+                        text: T.tx.lib-custom;
+                        icon: Icons.avatar-default;
+                        selected: root.library-tab == 1;
+                        clicked => { root.library-tab = 1; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── The open page ──────────────────────────────────
+    // WinUI: it moves and fades with the page transition.
+    Rectangle {
+        x: root.page-x;
+        y: root.page-y + root.page-shift;
+        width: root.page-w;
+        height: root.page-h;
+        opacity: root.page-fade;
+        if root.content-page == 0: ServersView {
+            width: parent.width;
+            height: parent.height;
+            groups: root.groups;
+            dirty: root.dirty;
+            note: root.servers-note;
+            can-apply: root.can-apply;
+            can-disable: root.can-disable;
+            busy: root.busy;
+            toggle-region(code) => { root.toggle-region(code); }
+            apply => { root.apply(); }
+            disable => { root.disable(); }
+            undo => { root.undo(); }
+        }
+        if root.content-page == 1: MiscView {
+            width: parent.width;
+            height: parent.height;
+            trailer-skipped: root.trailer-skipped;
+            has-folder: root.has-folder;
+            game-note: root.game-note;
+            hosts-note: root.hosts-note;
+            toggle-trailer => { root.toggle-trailer(); }
+            open-hosts-folder => { root.open-hosts-folder(); }
+            reset-hosts => { root.reset-dialog-open = true; }
+        }
+        if root.content-page == 5: SplashScreensView {
+            width: parent.width;
+            height: parent.height;
+            tiles: root.splash-tiles;
+            counts: root.splash-counts;
+            busy: root.presets-busy;
+            status: root.presets-status;
+            progress: root.presets-progress;
+            tab <=> root.library-tab;
+            note: root.game-note;
+            pick(id) => { root.pick-splash(id); }
+            remove(id) => { root.remove-splash(id); }
+            add => { root.add-splash(); }
+        }
+        if root.content-page == 4: MatchesView {
+            width: parent.width;
+            height: parent.height;
+            current: root.match-now;
+            days: root.match-days;
+            summary: root.match-summary;
+            clear-history => { root.clear-dialog-open = true; }
+        }
+    }
+
+    // A new version is downloaded: across the window's foot (Adwaita) or the page's (WinUI).
+    banner := UpdateBanner {
+        visible: root.banner-h > 0;
+        x: Theme.winui ? root.page-x : root.edge;
+        y: root.height - root.edge - root.banner-h;
+        width: Theme.winui ? root.page-w : root.width - 2 * root.edge;
+        height: root.banner-h;
+        restarting: root.upd.state == 3;
+        restart => { root.restart-update(); }
+        close => { root.close-banner(); }
+    }
+
+    // ── Main menu (Adwaita) ────────────────────────────
+    if root.menu-open && !Theme.winui: TouchArea {
+        clicked => { root.menu-open = false; }
+    }
+    if root.menu-open && !Theme.winui: Popover {
+        x: root.sidebar-w - 24px - 125px;
+        y: 41px;
+        width: 250px;
+        arrow-x: 125px;
+        inset: 6px;
+        StyleSwitcher {
+            padding-top: 6px;
+            padding-bottom: 6px;
+            mode: root.theme-mode;
+            labels: [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark];
+            picked(i) => { root.set-theme(i); }
+        }
+        PopoverSeparator { }
+        PopoverItem {
+            text: "GitHub";
+            clicked => {
+                root.menu-open = false;
+                root.open-url("https://github.com/crweul/make-your-choice");
+            }
+        }
+        PopoverItem {
+            text: "Discord";
+            clicked => {
+                root.menu-open = false;
+                root.open-url("https://discord.gg/xEMyAA8gn8");
+            }
+        }
+        PopoverSeparator { }
+        PopoverItem {
+            text: T.tx.preferences;
+            clicked => {
+                root.menu-open = false;
+                root.navigate(2);
+            }
+        }
+        PopoverItem {
+            text: T.tx.about-app;
+            dot: root.update-flag;
+            dot-color: root.update-flag-color;
+            clicked => {
+                root.menu-open = false;
+                root.about-page = 0;
+                root.navigate(3);
+            }
+        }
+    }
+
+    // ── Main menu (WinUI) ──────────────────────────────
+    // A MenuFlyout from the title bar's More button: edge-aligned to its right, 4px under it, the
+    // same entries as Adwaita's main menu. It closes when an item is picked or on a click outside,
+    // fading out in 83ms. Appearance opens a submenu of radio items: after 400ms over it (Windows'
+    // default menu delay), or at once on a click. The submenu opens at the item's right, 4px over
+    // the menu, or at its left where the window has no room; it closes 400ms after the pointer has
+    // left both. Its surface grows from a third of its height.
+    private property <float> win-menu-shown: root.menu-open ? 1 : 0;
+    animate win-menu-shown { duration: root.menu-open ? 0ms : 83ms; easing: linear; }
+    if Theme.winui && root.menu-open: TouchArea {
+        clicked => { root.menu-open = false; }
+    }
+    if Theme.winui && (root.menu-open || root.win-menu-shown > 0): menu-layer := Rectangle {
+        opacity: root.win-menu-shown;
+        property <bool> sub-open;
+        property <bool> on-appearance: appearance.hovered;
+        changed on-appearance => {
+            sub-show.running = self.on-appearance && !self.sub-open;
+        }
+        sub-show := Timer {
+            interval: 400ms;
+            running: false;
+            triggered => {
+                self.running = false;
+                menu-layer.sub-open = true;
+            }
+        }
+        sub-close := Timer {
+            interval: 400ms;
+            running: false;
+            triggered => {
+                self.running = false;
+                menu-layer.sub-open = false;
+            }
+        }
+        // The More button's right edge, and 4px under its bottom.
+        menu := MenuFlyout {
+            x: root.width - root.edge - 96px - self.width;
+            y: root.edge + 46px;
+            MenuSlot {
+                appearance := PopoverItem {
+                    text: T.tx.appearance-t;
+                    submenu: true;
+                    opened: menu-layer.sub-open;
+                    clicked => {
+                        sub-show.running = false;
+                        menu-layer.sub-open = true;
+                    }
+                }
+            }
+            MenuSeparator { }
+            MenuSlot {
+                PopoverItem {
+                    text: "GitHub";
+                    clicked => {
+                        root.menu-open = false;
+                        root.open-url("https://github.com/crweul/make-your-choice");
+                    }
+                }
+            }
+            MenuSlot {
+                PopoverItem {
+                    text: "Discord";
+                    clicked => {
+                        root.menu-open = false;
+                        root.open-url("https://discord.gg/xEMyAA8gn8");
+                    }
+                }
+            }
+            MenuSeparator { }
+            MenuSlot {
+                PopoverItem {
+                    text: T.tx.settings;
+                    clicked => {
+                        root.menu-open = false;
+                        root.navigate(2);
+                    }
+                }
+            }
+            MenuSlot {
+                PopoverItem {
+                    text: T.tx.about-app;
+                    dot: root.update-flag;
+                    dot-color: root.update-flag-color;
+                    clicked => {
+                        root.menu-open = false;
+                        root.about-page = 0;
+                        root.navigate(3);
+                    }
+                }
+            }
+        }
+        if self.sub-open: MenuFlyout {
+            closed-ratio: 0.67;
+            // Appearance's item: 5px into the menu (the stroke and its room), 5px below its top edge.
+            property <length> item-x: menu.x + 5px;
+            property <length> item-w: menu.width - 10px;
+            property <length> right-room: root.width - root.edge - 4px - (self.item-x + self.item-w);
+            x: self.width <= self.right-room + 4px ? self.item-x + self.item-w - 4px : self.item-x - self.width + 4px;
+            y: menu.y + 5px;
+            // Closes 400ms after the pointer has left both it and Appearance's item.
+            property <bool> kept: appearance.hovered || self.hovered;
+            changed kept => {
+                sub-close.running = !self.kept;
+            }
+            for mode[i] in [T.tx.theme-system, T.tx.theme-light, T.tx.theme-dark]: MenuSlot {
+                PopoverItem {
+                    text: mode;
+                    radio: true;
+                    checked: root.theme-mode == i;
+                    clicked => {
+                        root.menu-open = false;
+                        root.set-theme(i);
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Preferences ────────────────────────────────────
+    // Adwaita: AdwPreferencesDialog, opened from the main menu, over the page that was open.
+    prefs-motion := DialogMotion { open: root.view == 2 && !Theme.winui; }
+    if (root.view == 2 || prefs-motion.shown) && !Theme.winui: Rectangle {
+        background: Theme.scrim.transparentize(1 - prefs-motion.fade);
+        TouchArea {
+            clicked => { root.navigate(root.page); }
+        }
+        DialogShadow {
+            x: root.prefs-x;
+            y: root.prefs-y;
+            width: root.prefs-w;
+            height: root.prefs-h;
+            transform-scale: prefs-motion.scale;
+            opacity: prefs-motion.fade;
+        }
+        DialogSheet {
+            x: root.prefs-x;
+            y: root.prefs-y;
+            width: root.prefs-w;
+            height: root.prefs-h;
+            transform-scale: prefs-motion.scale;
+            opacity: prefs-motion.fade;
+            accessible-role: groupbox;
+            accessible-label: T.tx.preferences;
+            // Swallows clicks, so they don't close the dialog.
+            TouchArea { }
+            DialogHeader {
+                y: 0;
+                title: T.tx.preferences;
+                close => { root.navigate(root.page); }
+            }
+        }
+    }
+    // The preferences themselves: in Adwaita's dialog under its header bar, clipped to its round
+    // corners, or as WinUI's Settings page. The same instance stays while the design changes, so
+    // the Design language row stays in view. In Adwaita it moves with the dialog, scaled around
+    // the dialog's middle.
+    if Theme.winui ? root.content-page == 2 : root.view == 2 || prefs-motion.shown: Rectangle {
+        x: Theme.winui ? root.page-x : root.prefs-x + 1px;
+        y: Theme.winui ? root.page-y + root.page-shift : root.prefs-y + 47px;
+        width: Theme.winui ? root.page-w : root.prefs-w - 2px;
+        height: Theme.winui ? root.page-h : root.prefs-h - 47px - 1px;
+        border-bottom-left-radius: Theme.winui ? 0 : Theme.r-dialog - 1px;
+        border-bottom-right-radius: Theme.winui ? 0 : Theme.r-dialog - 1px;
+        clip: true;
+        transform-scale: Theme.winui ? 1 : prefs-motion.scale;
+        transform-origin: { x: root.prefs-x + root.prefs-w / 2 - self.x, y: root.prefs-y + root.prefs-h / 2 - self.y };
+        opacity: Theme.winui ? root.page-fade : prefs-motion.fade;
+        OptionsView {
+            width: parent.width;
+            height: parent.height;
+            card: Theme.dialog-card-bg;
+            strict: root.strict;
+            strict-pending: root.strict-pending;
+            strict-desc: root.strict-desc;
+            theme-mode: root.theme-mode;
+            design-mode: root.design-mode;
+            design-hint: root.design-hint;
+            accent-mode: root.accent-mode;
+            system-accent: root.system-accent;
+            accent-hint: root.accent-hint;
+            lang-options: root.lang-options;
+            lang-index: root.lang-index;
+            lang-hint: root.lang-hint;
+            letterforms-shown: root.letterforms-shown;
+            alt-letterforms: root.alt-letterforms;
+            start-login: root.start-login;
+            to-tray: root.to-tray;
+            notify: root.notify;
+            folder-path: root.folder-path;
+            folder-note: root.folder-note;
+            version: root.version;
+            update-flag: root.update-flag;
+            update-flag-color: root.update-flag-color;
+            toggle-strict => { root.toggle-strict(); }
+            go-servers => { root.navigate(0); }
+            set-theme(i) => { root.set-theme(i); }
+            set-design(i) => { root.set-design(i); }
+            set-accent(i) => { root.set-accent(i); }
+            set-lang(i) => { root.set-lang(i); }
+            toggle-letterforms => { root.toggle-letterforms(); }
+            toggle-start => { root.toggle-start(); }
+            toggle-tray => { root.toggle-tray(); }
+            toggle-notify => { root.toggle-notify(); }
+            change-folder => { root.change-folder(); }
+            restore-defaults => { root.restore-defaults(); }
+            open-about => {
+                root.about-page = 0;
+                root.navigate(3);
+            }
         }
     }
 
     // ── Status popover ─────────────────────────────────
+    // Adwaita: a popover over the status button, its arrow pointing down at it. WinUI: a flyout
+    // above the status item.
     if root.popover-open: TouchArea {
         clicked => { root.popover-open = false; }
     }
-    if root.popover-open: Rectangle {
-        x: root.width - 88px - 340px;
-        y: 50px;
-        width: 340px;
-        height: card.preferred-height + 32px;
-        background: Theme.sf;
-        border-width: 1px;
-        border-color: Theme.bd;
-        border-radius: Theme.r-panel;
-        drop-shadow-offset-y: 10px;
-        drop-shadow-blur: 30px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }
-        card := StatusCard {
-            x: 16px;
-            y: 16px;
-            width: parent.width - 32px;
+    if root.popover-open: Popover {
+        x: Theme.winui ? root.edge + 8px : 6px;
+        y: Theme.winui ? root.height - root.edge - 104px - self.height : root.height - root.edge - root.banner-h - 62px - self.height;
+        width: 352px;
+        arrow-x: (root.sidebar-w - 1px) / 2 - 6px;
+        arrow-down: true;
+        inset: Theme.winui ? 16px : 12px;
+        StatusCard {
             status: root.status;
             disable => {
                 root.popover-open = false;
@@ -743,206 +1714,115 @@ export component AppWindow inherits Window {
         }
     }
 
+    // ── About ──────────────────────────────────────────
+    about-motion := DialogMotion { open: root.view == 3; }
+    if root.view == 3 || about-motion.shown: Rectangle {
+        background: Theme.scrim.transparentize(1 - about-motion.fade);
+        TouchArea {
+            clicked => {
+                root.about-page = 0;
+                root.navigate(root.page);
+            }
+        }
+        DialogShadow {
+            width: about.width;
+            height: about.height;
+            transform-scale: about-motion.scale;
+            opacity: about-motion.fade;
+        }
+        about := AboutDialog {
+            transform-scale: about-motion.scale;
+            opacity: about-motion.fade;
+            width: Theme.winui ? min(448px, root.width - 48px) : 360px;
+            height: min(Theme.winui ? 600px : 560px, root.height - 88px);
+            version: root.version;
+            checking: root.checking;
+            up-to-date: root.up-to-date;
+            update-note: root.update-note;
+            upd: root.upd;
+            creator: root.creator;
+            thanks: root.thanks;
+            build-rows: root.build-rows;
+            licenses: root.licenses;
+            page <=> root.about-page;
+            close => {
+                root.about-page = 0;
+                root.navigate(root.page);
+            }
+            check-updates => { root.check-updates(); }
+            restart-update => { root.restart-update(); }
+            retry-update => { root.retry-update(); }
+            release-notes => { root.release-notes(); }
+            open-url(url) => { root.open-url(url); }
+        }
+    }
+
     // ── Reset hosts dialog ─────────────────────────────
-    if root.reset-dialog-open: Dialog {
-        dismissed => { root.reset-dialog-open = false; }
-        HorizontalLayout {
-            spacing: 10px;
-            Rectangle {
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                background: Theme.was;
-                Icon {
-                    source: Icons.triangle-alert;
-                    size: 17px;
-                    colorize: Theme.wa;
-                }
-            }
-            Text {
-                text: T.tx.dlg-t;
-                font-size: 16px;
-                font-weight: 650;
-                color: Theme.tx;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-        }
-        Text {
-            text: T.tx.dlg-d;
-            color: Theme.mu;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            alignment: end;
-            Button {
-                text: T.tx.cancel;
-                clicked => { root.reset-dialog-open = false; }
-            }
-            Button {
-                kind: ButtonKind.danger;
-                text: T.tx.reset-confirm;
-                clicked => {
-                    root.reset-dialog-open = false;
-                    root.confirm-reset-hosts();
-                }
-            }
+    reset-motion := DialogMotion { open: root.reset-dialog-open; }
+    if root.reset-dialog-open || reset-motion.shown: AlertDialog {
+        scale: reset-motion.scale;
+        fade: reset-motion.fade;
+        heading: T.tx.dlg-t;
+        body: T.tx.dlg-d;
+        confirm: T.tx.reset-confirm;
+        cancel => { root.reset-dialog-open = false; }
+        confirmed => {
+            root.reset-dialog-open = false;
+            root.confirm-reset-hosts();
         }
     }
 
     // ── Clear match history dialog ─────────────────────
-    if root.clear-dialog-open: Dialog {
-        dismissed => { root.clear-dialog-open = false; }
-        HorizontalLayout {
-            spacing: 10px;
-            Rectangle {
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                background: Theme.bas;
-                Icon {
-                    source: Icons.trash;
-                    size: 16px;
-                    colorize: Theme.ba;
-                }
-            }
-            Text {
-                text: T.tx.clear-t;
-                font-size: 16px;
-                font-weight: 650;
-                color: Theme.tx;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                wrap: word-wrap;
-            }
-        }
-        Text {
-            text: T.tx.clear-d;
-            color: Theme.mu;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            alignment: end;
-            Button {
-                text: T.tx.cancel;
-                clicked => { root.clear-dialog-open = false; }
-            }
-            Button {
-                kind: ButtonKind.danger;
-                text: T.tx.clear-confirm;
-                clicked => {
-                    root.clear-dialog-open = false;
-                    root.clear-history();
-                }
-            }
-        }
-    }
-
-    // ── Third-party licenses ───────────────────────────
-    if root.licenses-open: Dialog {
-        card-width: 460px;
-        dismissed => { root.licenses-open = false; }
-        Text {
-            text: T.tx.licenses;
-            font-size: 16px;
-            font-weight: 650;
-            color: Theme.tx;
-        }
-        Text {
-            text: T.tx.licenses-intro;
-            color: Theme.mu;
-            wrap: word-wrap;
-        }
-        Rectangle {
-            height: 260px;
-            border-width: 1px;
-            border-color: Theme.bd;
-            border-radius: Theme.r-card;
-            ScrollArea {
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    width: parent.width;
-                    padding: 6px;
-                    for item in root.licenses: HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 12px;
-                        height: 26px;
-                        spacing: 12px;
-                        Text {
-                            text: item.k;
-                            color: Theme.tx;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: item.v;
-                            color: Theme.mu;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-            }
-        }
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            alignment: end;
-            Button {
-                icon: Icons.external-link;
-                icon-after: true;
-                text: T.tx.licenses-all;
-                clicked => { root.open-url("https://github.com/crweul/make-your-choice/blob/main/THIRD-PARTY.md"); }
-            }
-            Button {
-                kind: ButtonKind.primary;
-                text: T.tx.close;
-                clicked => { root.licenses-open = false; }
-            }
+    clear-motion := DialogMotion { open: root.clear-dialog-open; }
+    if root.clear-dialog-open || clear-motion.shown: AlertDialog {
+        scale: clear-motion.scale;
+        fade: clear-motion.fade;
+        heading: T.tx.clear-t;
+        body: T.tx.clear-d;
+        confirm: T.tx.clear-confirm;
+        cancel => { root.clear-dialog-open = false; }
+        confirmed => {
+            root.clear-dialog-open = false;
+            root.clear-history();
         }
     }
 }
 
+// A tray menu item, 32px, text only: a GTK menu item (Adwaita) or a MenuFlyoutItem (WinUI). The
+// update item ends in a dot, a busy one in a spinner.
 component TrayItem inherits Rectangle {
-    in property <image> icon;
     in property <string> text;
     in property <bool> busy;
     in property <bool> enabled: true;
-    in property <bool> accent;
-    in property <bool> good;
+    in property <bool> dot;
+    in property <color> dot-color: Theme.ac;
     callback clicked;
     height: 32px;
     border-radius: Theme.r-btn;
-    background: ta.has-hover && enabled ? Theme.sf2 : transparent;
+    background: !enabled ? transparent
+        : Theme.winui ? (ta.pressed ? Theme.win.subtle-fill-tertiary : ta.has-hover ? Theme.win.subtle-fill-secondary : transparent)
+        : ta.pressed ? Theme.a(0.19) : ta.has-hover ? Theme.a(0.1) : transparent;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { if (enabled) { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        if root.busy: Spinner {
-            y: (parent.height - self.height) / 2;
-            size: 16px;
-        }
-        if !root.busy: Icon {
-            y: (parent.height - self.height) / 2;
-            source: root.icon;
-            size: 16px;
-            colorize: root.good ? Theme.ok : root.accent ? Theme.acx : Theme.mu;
-        }
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
         Text {
             text: root.text;
-            color: !root.enabled ? Theme.mu : root.good ? Theme.ok : root.accent ? Theme.acx : Theme.tx;
-            font-weight: root.accent || root.good ? 600 : 400;
+            color: Theme.fg;
+            opacity: root.enabled ? 1 : 0.5;
             vertical-alignment: center;
             horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.busy: Spinner {
+            y: (parent.height - self.height) / 2;
+        }
+        if root.dot && !root.busy: Dot {
+            y: (parent.height - self.height) / 2;
+            tint: root.dot-color;
         }
     }
     ta := TouchArea {
@@ -951,16 +1831,17 @@ component TrayItem inherits Rectangle {
     }
 }
 
-// The small menu that opens from the tray icon on Windows (a native menu on Linux).
+// The small menu that opens from the tray icon on Windows (a native menu on Linux), drawn as a
+// GTK popover menu (Adwaita) or a MenuFlyout (WinUI).
 export component TrayFlyout inherits Window {
     title: "Make Your Choice tray";
     no-frame: true;
     always-on-top: true;
     width: 296px;
     height: lay.preferred-height + 2px;
-    background: Theme.sf;
+    background: Theme.popover-bg;
     default-font-family: Theme.font;
-    default-font-size: 13px;
+    default-font-size: Theme.fs;
 
     in property <StatusInfo> status;
     // Restart to update, or a version this copy can't install itself; empty: none.
@@ -973,89 +1854,47 @@ export component TrayFlyout inherits Window {
 
     if Theme.window-border: Rectangle {
         border-width: 1px;
-        border-color: Theme.bd;
+        border-color: Theme.border;
     }
 
     lay := VerticalLayout {
         x: Theme.window-border ? 1px : 0px;
         y: Theme.window-border ? 1px : 0px;
         width: root.width - (Theme.window-border ? 2px : 0px);
-        padding: 6px;
+        padding: Theme.winui ? 4px : 6px;
 
-        VerticalLayout {
+        HorizontalLayout {
             padding: 8px;
             padding-bottom: 10px;
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 8px;
-                Image {
-                    y: (parent.height - self.height) / 2;
-                    source: Icons.logo;
-                    width: 20px;
-                    height: 20px;
-                }
-                Text {
-                    text: "Make Your Choice";
-                    font-weight: 650;
-                    color: Theme.tx;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-                Rectangle {
-                    height: 22px;
-                    border-radius: Theme.r-small;
-                    background: StatusLook.bg(root.status.kind);
-                    min-width: chip.preferred-width;
-                    preferred-width: chip.preferred-width;
-                    chip := HorizontalLayout {
-                        padding-left: 7px;
-                        padding-right: 9px;
-                        spacing: 5px;
-                        StatusIcon {
-                            y: (parent.height - self.height) / 2;
-                            kind: root.status.kind;
-                            size: 12px;
-                        }
-                        Text {
-                            text: root.status.pill-label;
-                            color: StatusLook.fg(root.status.kind);
-                            font-size: 11.5px;
-                            font-weight: 650;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+            spacing: 12px;
+            StatusBadge {
+                y: 1px;
+                kind: root.status.kind;
+                size: 36px;
             }
             VerticalLayout {
-                padding-left: 28px;
                 spacing: 2px;
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.status.pill-label;
+                    font-weight: Theme.bold;
+                    color: Theme.fg;
+                    overflow: elide;
+                }
                 MatchLine { status: root.status; }
-                if root.status.match-kind == MatchKind.foreign: HorizontalLayout {
-                    padding-left: 20px;
-                    Text {
-                        text: T.tx.not-yours-short;
-                        font-size: 12px;
-                        color: Theme.wa;
-                    }
+                if root.status.match-kind == MatchKind.foreign: Text {
+                    text: T.tx.not-yours-short;
+                    font-size: Theme.fs-caption;
+                    color: Theme.warning;
                 }
                 if root.status.queue-text != "": QueueLine { text: root.status.queue-text; }
             }
         }
 
-        Rectangle {
-            height: 9px;
-            Rectangle {
-                x: 4px;
-                y: 0;
-                width: parent.width - 8px;
-                height: 1px;
-                background: Theme.bd;
-            }
-        }
+        PopoverSeparator { }
 
         if root.status.can-disable: TrayItem {
-            icon: Icons.circle-minus;
             text: T.tx.disable;
             clicked => { root.disable(); }
         }
@@ -1065,29 +1904,17 @@ export component TrayFlyout inherits Window {
             enabled: false;
         }
         if root.update-label != "": TrayItem {
-            icon: root.update-ready ? Icons.rotate-cw : Icons.download;
+            dot: true;
+            dot-color: root.update-ready ? Theme.success-bg : Theme.ac;
             text: root.update-label;
-            accent: !root.update-ready;
-            good: root.update-ready;
             clicked => { root.update(); }
         }
-        if root.status.kind != StatusKind.off || root.update-label != "": Rectangle {
-            height: 9px;
-            Rectangle {
-                x: 4px;
-                y: 4px;
-                width: parent.width - 8px;
-                height: 1px;
-                background: Theme.bd;
-            }
-        }
+        if root.status.kind != StatusKind.off || root.update-label != "": PopoverSeparator { }
         TrayItem {
-            icon: Icons.app-window;
             text: T.tx.tray-open;
             clicked => { root.open-app(); }
         }
         TrayItem {
-            icon: Icons.power;
             text: T.tx.quit;
             clicked => { root.quit(); }
         }

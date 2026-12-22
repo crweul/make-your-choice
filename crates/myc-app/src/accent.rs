@@ -106,9 +106,51 @@ pub fn tokens(base: [u8; 3]) -> AccentTokens {
     AccentTokens { ac, acs_light, acx_light, acs_dark, acx_dark }
 }
 
+/// WinUI's accent per theme: the fill of accent buttons (Windows' AccentDark1 on light, Light2 on
+/// dark) and accent text (Dark2, Light3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WinTokens {
+    pub ac_light: [u8; 3],
+    pub acx_light: [u8; 3],
+    pub ac_dark: [u8; 3],
+    pub acx_dark: [u8; 3],
+}
+
+/// The WinUI shades of an accent the system didn't shade itself (Slate, or a Linux accent): its
+/// lightness scaled the way Windows' own shades sit, then pushed until the text on the fill (white
+/// on light, black on dark) reads at 4.5:1.
+pub fn winui(base: [u8; 3]) -> WinTokens {
+    let (h, s, l) = to_hsl(base);
+    let mut dl = l * 0.87;
+    while contrast([255, 255, 255], from_hsl(h, s, dl)) < 4.5 && dl > 0.05 {
+        dl -= 0.01;
+    }
+    let mut ll = l + (1.0 - l) * 0.47;
+    while contrast([0, 0, 0], from_hsl(h, s, ll)) < 4.5 && ll < 0.95 {
+        ll += 0.01;
+    }
+    WinTokens {
+        ac_light: from_hsl(h, s, dl),
+        acx_light: from_hsl(h, s, dl * 0.79),
+        ac_dark: from_hsl(h, s, ll),
+        acx_dark: from_hsl(h, s, ll + (1.0 - ll) * 0.36),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_winui_accent_is_readable() {
+        for base in [SLATE, [0x35, 0x84, 0xe4], [0xe6, 0x61, 0x00], [0xff, 0xff, 0xff], [0, 0, 0]] {
+            let t = winui(base);
+            assert!(contrast([255, 255, 255], t.ac_light) >= 4.5, "white on {base:?}");
+            assert!(contrast([0, 0, 0], t.ac_dark) >= 4.5, "black on {base:?}");
+            assert!(contrast(t.acx_light, [0xf9, 0xf9, 0xf9]) >= 4.5, "light text {base:?}");
+            assert!(contrast(t.acx_dark, [0x27, 0x27, 0x27]) >= 4.5, "dark text {base:?}");
+        }
+    }
 
     #[test]
     fn slate_matches_the_mockup() {

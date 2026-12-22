@@ -20,7 +20,7 @@ use myc_core::matches::{Check, Connection, History, Record, Tracker};
 use myc_core::plan::{LastApply, Plan};
 use myc_core::regions::Catalog;
 use myc_core::reverse::ReverseNames;
-use myc_core::settings::{Accent, Settings, Theme as ThemeMode, import_v2};
+use myc_core::settings::{Accent, Design as DesignMode, Settings, Theme as ThemeMode, import_v2};
 use myc_core::update;
 use myc_core::{dns, probe};
 use myc_platform::engine::{self, EngineError};
@@ -363,6 +363,20 @@ impl App {
                 };
                 a.save();
                 a.apply_theme();
+                a.render();
+            });
+        });
+        ui.on_set_design(|i| {
+            with_app(|a| {
+                a.state.settings.design = match i {
+                    1 => DesignMode::Adwaita,
+                    2 => DesignMode::Winui,
+                    _ => DesignMode::System,
+                };
+                a.save();
+                a.apply_theme();
+                // The font size changes with the design: text-sized buttons are measured afresh.
+                a.ui.set_text_epoch(a.ui.get_text_epoch().wrapping_add(1));
                 a.render();
             });
         });

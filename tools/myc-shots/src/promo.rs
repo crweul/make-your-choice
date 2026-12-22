@@ -201,14 +201,14 @@ slint::slint! {
                         HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            Chip { icon: @image-url("../../assets/icons/globe.svg"); text: "Region selection"; }
-                            Chip { icon: @image-url("../../assets/icons/hourglass.svg"); text: "Queue times"; }
+                            Chip { icon: @image-url("../../assets/icons/server-rack-symbolic.svg"); text: "Region selection"; }
+                            Chip { icon: @image-url("../../assets/icons/preferences-system-time-symbolic.svg"); text: "Queue times"; }
                         }
                         HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            Chip { icon: @image-url("../../assets/icons/history.svg"); text: "Match history"; }
-                            Chip { icon: @image-url("../../assets/icons/image.svg"); text: "Splash art"; }
+                            Chip { icon: @image-url("../../assets/icons/document-open-recent-symbolic.svg"); text: "Match history"; }
+                            Chip { icon: @image-url("../../assets/icons/image-x-generic-symbolic.svg"); text: "Splash art"; }
                         }
                     }
                 }
