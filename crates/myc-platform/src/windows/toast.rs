@@ -33,7 +33,7 @@ pub fn unregister() {
     let _ = windows_registry::CURRENT_USER.remove_tree(format!(r"Software\Classes\AppUserModelId\{AUMID}"));
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 

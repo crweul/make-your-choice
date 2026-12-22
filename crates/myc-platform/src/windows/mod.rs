@@ -23,7 +23,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use crate::netinfo::{NetInfo, routed_v4};
 
-/// Process creation flag that keeps console tools (schtasks, ipconfig) from flashing a window.
+/// Process creation flag that keeps console tools (ipconfig) from flashing a window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A command that never shows a window.
