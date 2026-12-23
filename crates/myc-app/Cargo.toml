@@ -68,7 +68,8 @@ matchmaking through the hosts file and can block the other regions with nftables
 itself."""
 section = "games"
 priority = "optional"
-depends = "$auto, pkexec | policykit-1"
+# $auto finds only what the binary links. The rest are libraries it opens when it starts on X11.
+depends = "$auto, pkexec | policykit-1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0"
 recommends = "nftables"
 maintainer-scripts = "../../packaging/linux/debian/"
 assets = [
