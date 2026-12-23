@@ -20,6 +20,9 @@ export global Theme {
     // Windows draws the border, rounded corners and shadow of our frameless windows; Linux
     // compositors don't, so there the windows draw a 1px edge themselves.
     in-out property <bool> window-border: false;
+    // On Linux they round their corners as well, where the desktop shows what is behind them: Rust
+    // finds out (corners.rs).
+    in-out property <bool> window-rounded: false;
 
     // Each design's palette for the current theme.
     out property <AdwPalette> adw: dark ? Adwaita.dark : Adwaita.light;
@@ -124,7 +127,7 @@ export global Theme {
     out property <int> heavy: winui ? 600 : 800;
 
     // Shape: buttons and menu items, cards and boxed lists, toggles, popovers, dialogs, alert
-    // dialogs. WinUI: ControlCornerRadius (4) and OverlayCornerRadius (8).
+    // dialogs, the window. WinUI: ControlCornerRadius (4) and OverlayCornerRadius (8).
     out property <length> r-btn: winui ? 4px : 9px;
     out property <length> r-card: winui ? 8px : 12px;
     out property <length> r-panel: winui ? 8px : 12px;
@@ -132,6 +135,7 @@ export global Theme {
     out property <length> r-popover: winui ? 8px : 15px;
     out property <length> r-dialog: winui ? 8px : 15px;
     out property <length> r-alert: winui ? 8px : 18px;
+    out property <length> r-window: winui ? 8px : 15px;
     // The smallest window every page and language fits in.
     out property <length> window-min-w: 800px;
     out property <length> window-min-h: 540px;

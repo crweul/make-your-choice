@@ -2728,6 +2728,7 @@ dependencies = [
  "sys-locale",
  "toml",
  "wgpu",
+ "x11rb",
 ]
 
 [[package]]

@@ -53,6 +53,8 @@ toml.workspace = true
 # The version Slint draws with, so the app sees the same graphics drivers.
 [target.'cfg(target_os = "linux")'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
+# The version winit uses.
+x11rb = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

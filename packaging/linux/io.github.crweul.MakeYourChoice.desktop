@@ -23,4 +23,4 @@ Icon=make-your-choice
 Terminal=false
 Categories=Game;Utility;Network;
 Keywords=dbd;dead by daylight;region;server;ping;
-StartupWMClass=make-your-choice
+StartupWMClass=io.github.crweul.MakeYourChoice
