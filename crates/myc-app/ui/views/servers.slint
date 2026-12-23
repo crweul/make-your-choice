@@ -10,13 +10,44 @@ import { QueueLine } from "../status.slint";
 
 global Cols {
     out property <length> latency: 70px;
-    out property <length> status: 108px;
+}
+
+// The width of the status column: enough for the longest status in the UI language, measured on
+// copies that aren't drawn, so the column is equally wide in every row.
+component StatusWidth inherits Rectangle {
+    // The dot, the space after it and the longest of the words next to it.
+    private property <length> with-dot:
+        8px + 7px + max(on.preferred-width, off.preferred-width, unknown.preferred-width);
+    out property <length> needed: max(108px, 10px + max(root.with-dot, connected.preferred-width));
+    height: 0;
+    visible: false;
+    on := Text {
+        x: 0;
+        y: 0;
+        text: T.tx.on;
+    }
+    off := Text {
+        x: 0;
+        y: 0;
+        text: T.tx.off;
+    }
+    unknown := Text {
+        x: 0;
+        y: 0;
+        text: T.tx.unknown;
+    }
+    connected := Tag {
+        x: 0;
+        y: 0;
+        text: T.tx.connected-l;
+    }
 }
 
 // A region: the whole row ticks it. Adwaita: a row of the group's boxed list. WinUI: a clickable
 // card of its own.
 component RegionItem inherits ListRow {
     in property <RegionRow> region;
+    in property <length> status-width;
     callback toggle();
     private property <bool> queued: root.region.connected && root.region.queue != "";
     private property <length> pad-start: Theme.winui ? 16px : 12px;
@@ -25,7 +56,7 @@ component RegionItem inherits ListRow {
     // Adwaita: the queue times go next to the code where they fit, measured on copies that aren't
     // drawn, else on a line of their own. WinUI's sidebar leaves no room for them there.
     private property <length> text-w:
-        root.width - root.pad-start - 20px - 3 * root.gap - Cols.latency - Cols.status - root.pad-end;
+        root.width - root.pad-start - 20px - 3 * root.gap - Cols.latency - root.status-width - root.pad-end;
     private property <bool> queue-below: root.queued
         && (Theme.winui || code-copy.preferred-width + 10px + queue-copy.preferred-width > root.text-w);
     height: (Theme.winui ? 60px : 54px) + (root.queue-below ? 17px : 0);
@@ -115,7 +146,7 @@ component RegionItem inherits ListRow {
                     : root.region.lat-level == 3 ? Theme.purple : Theme.dim;
             }
             HorizontalLayout {
-                width: Cols.status;
+                width: root.status-width;
                 padding-left: 10px;
                 spacing: 7px;
                 if root.region.status-kind == 3: Tag {
@@ -193,6 +224,8 @@ export component ServersView inherits VerticalLayout {
     callback disable();
     callback undo();
 
+    status-column := StatusWidth { }
+
     ScrollArea {
         vertical-stretch: 1;
         content-height: body.preferred-height;
@@ -211,6 +244,7 @@ export component ServersView inherits VerticalLayout {
                 BoxedList {
                     for region[i] in group.regions: RegionItem {
                         region: region;
+                        status-width: status-column.needed;
                         line: i > 0;
                         toggle => { root.toggle-region(region.code); }
                     }
