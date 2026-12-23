@@ -6,20 +6,24 @@ permissions:
   contents: read
 jobs:
   debug:
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends imagemagick xvfb icewm x11-utils xdotool firejail \
-            libgl1-mesa-dri libgl1-mesa-dev mesa-utils libosmesa6 libvulkan1 mesa-vulkan-drivers libsdl2-2.0-0 \
-            libfuse2 >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends imagemagick xvfb icewm x11-utils xdotool vulkan-tools \
+            libgl1-mesa-dri libgl1-mesa-dev mesa-utils libvulkan1 mesa-vulkan-drivers libsdl2-2.0-0 \
+            libxkbcommon-x11-0 >/dev/null
           curl -fsSL -o app.AppImage https://github.com/crweul/make-your-choice/releases/download/v3.2.1/MakeYourChoice-Linux-x86_64.AppImage
           chmod +x app.AppImage && ./app.AppImage --appimage-extract >/dev/null
           timeout 90 bash .github/debug-black.sh; ls out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: debug
+          name: debug-${{ matrix.os }}
           path: out/

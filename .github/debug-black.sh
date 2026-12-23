@@ -1,45 +1,29 @@
 #!/bin/bash
-# variant <name> <display number> <screen> <when icewm starts: early|late|none> <resize: yes|no> <env/launcher...>
+# variant <name> <display number> <env...>
 mkdir -p out
-shot() { # file, window id
-    rm -f "$1".*.png
-    [ -n "$2" ] && timeout 5 import -window "$2" "$1.window.png" 2>/dev/null; timeout 5 import -window root "$1.root.png" 2>/dev/null
-    echo "$(basename "$1"): window colours $(identify -format '%k %wx%h' "$1.window.png" 2>/dev/null), root colours $(identify -format '%k' "$1.root.png" 2>/dev/null)"
-}
 variant() {
-    local n=$1 d=$2 screen=$3 wm=$4 resize=$5; shift 5
+    local n=$1 d=$2; shift 2
     export DISPLAY=:$d HOME=$PWD/home/$n XDG_RUNTIME_DIR=$PWD/run/$n
     mkdir -p "$HOME" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
-    Xvfb ":$d" -screen 0 "$screen" >/dev/null 2>&1 & local x=$!
+    Xvfb ":$d" -screen 0 1280x900x24 >/dev/null 2>&1 & local x=$!
     sleep 2
-    [ "$wm" = early ] && { icewm >/dev/null 2>&1 & sleep 2; }
-    "$@" >"out/$n.log" 2>&1 & local app=$!
-    sleep 10
-    local w; w=$(timeout 5 xdotool search --onlyvisible --name '^Make Your Choice$' | head -1)
-    {
-        echo "== $n (window ${w:-none})"
-        shot "out/$n.1-before" "$w"
-        [ "$wm" = late ] && { icewm >/dev/null 2>&1 & sleep 2; shot "out/$n.2-wm" "$w"; }
-        if [ "$resize" = yes ]; then
-            timeout 5 xdotool windowmove "$w" 0 0; timeout 5 xdotool windowsize "$w" 796 570; sleep 1
-            shot "out/$n.3-resized" "$w"; sleep 5; shot "out/$n.4-later" "$w"
-            timeout 5 xdotool mousemove 300 200; sleep 1; timeout 5 xdotool mousemove 320 260; sleep 1; shot "out/$n.5-mouse" "$w"
-        fi
-        timeout 5 xwininfo -id "$w" | grep -E "Depth|Visual|Map State|Width|Height"
-        timeout 5 xwininfo -tree -root | grep '": ("'
-    } >"out/$n.txt" 2>&1
+    env "$@" "$PWD/squashfs-root/AppRun" >"out/$n.log" 2>&1 & local app=$!
+    sleep 12
+    timeout 5 import -window root "out/$n.png"
+    echo "$n: $(identify -format '%k colours' "out/$n.png") | $(grep -c 'Failed to initialize' "out/$n.log") fallbacks | libs: $(grep -oE '/[^ ]*(libvulkan[^ /]*|libEGL[^ /]*|swrast[^ /]*|lvp[^ /]*|libGLX[^ /]*)$' /proc/$app/maps | sort -u | xargs -n1 basename | paste -sd ' ')" >"out/$n.txt"
+    find "$HOME" -name 'make-your-choice*.log' -exec cat {} + | grep -viE 'network|DNS ' | cut -c1-300 >"out/$n.app.log"
     kill -9 $app $x 2>/dev/null
 }
-app=$PWD/squashfs-root/AppRun
-no_egl="env __EGL_VENDOR_LIBRARY_FILENAMES=/dev/null"
-variant baseline 101 800x600x24 late yes "$app" &
-variant firejail 102 800x600x24 late yes firejail --quiet --noprofile --net=none "$app" &
-variant bigscreen 103 1280x900x24 late yes "$app" &
-variant nowm 104 1280x900x24 none no "$app" &
-variant earlywm 105 1280x900x24 early yes "$app" &
-variant glx 106 800x600x24 late yes $no_egl "$app" &
-variant softpipe 107 800x600x24 late yes env GALLIUM_DRIVER=softpipe "$app" &
-variant nogl 108 800x600x24 late yes $no_egl __GLX_VENDOR_LIBRARY_NAME=none "$app" &
-for _ in $(seq 50); do [ -z "$(jobs -r)" ] && break; sleep 1; done; jobs -r
+novk="VK_ICD_FILENAMES=/nonexistent.json VK_DRIVER_FILES=/nonexistent.json"
+noegl="__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent.json"
+variant all 101 A=1 &
+variant no-vulkan 102 $novk &
+variant no-egl 103 $noegl &
+variant neither 104 $novk $noegl &
+variant wgpu-gl 105 WGPU_BACKEND=gl &
+variant wgpu-vulkan 106 WGPU_BACKEND=vulkan &
+variant nodri3 107 LIBGL_DRI3_DISABLE=1 MESA_VK_WSI_PRESENT_MODE=immediate &
+for _ in $(seq 40); do [ -z "$(jobs -r)" ] && break; sleep 1; done
 cat out/*.txt
-for f in out/*.log; do echo "-- $f"; tail -5 "$f"; done
+timeout 10 vulkaninfo --summary 2>/dev/null | grep -E "deviceName|driverInfo|apiVersion"
+for n in all no-vulkan; do echo "-- $n"; cat "out/$n.log" "out/$n.app.log" | cut -c1-300 | head -40; done
