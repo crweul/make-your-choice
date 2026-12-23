@@ -112,13 +112,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev \
             libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev \
-            libdbus-1-dev libgtk-3-dev libxdo-dev file libfuse2
+            libdbus-1-dev libgtk-3-dev libxdo-dev file libfuse2 \
+            libxkbcommon-x11-0 patchelf
 
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build
         run: cargo build --release --locked -p myc-app
 
+      # The app opens libxkbcommon-x11 when it starts on X11, and not every system has it, so the
+      # AppImage brings it and the two libraries it needs. The search path is set in the binary:
+      # LD_LIBRARY_PATH would reach the programs the app starts as well.
       - name: Package AppImage
         run: |
           app=AppDir
@@ -129,6 +133,14 @@ jobs:
           cp assets/logo.png $app/usr/share/icons/hicolor/256x256/apps/make-your-choice.png
           cp assets/logo.png $app/make-your-choice.png
           ln -s usr/bin/make-your-choice $app/AppRun
+          mkdir -p $app/usr/lib
+          for lib in libxkbcommon-x11.so.0 libxkbcommon.so.0 libxcb-xkb.so.1; do
+            cp -L /usr/lib/x86_64-linux-gnu/$lib $app/usr/lib/
+          done
+          for package in libxkbcommon-x11-0 libxkbcommon0 libxcb-xkb1; do
+            install -Dm644 /usr/share/doc/$package/copyright $app/usr/share/doc/$package/copyright
+          done
+          patchelf --force-rpath --set-rpath '$ORIGIN/../lib' $app/usr/bin/make-your-choice
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           mkdir -p dist
@@ -145,6 +157,18 @@ jobs:
           name="MakeYourChoice-Linux-amd64.deb"
           cargo deb -p myc-app --no-build --output "dist/$name"
           (cd dist && sha256sum "$name" > "$name.sha256")
+
+      # A package that doesn't start is never attached to a release.
+      - name: Start both packages on a clean Ubuntu
+        run: |
+          bash packaging/linux/test-start.sh dist/MakeYourChoice-Linux-x86_64.AppImage start-test
+          bash packaging/linux/test-start.sh dist/MakeYourChoice-Linux-amd64.deb start-test
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name != 'release' }}
+        with:
+          name: linux-start-test
+          path: start-test/*
 
       - uses: softprops/action-gh-release@v2
         if: github.event_name == 'release'
