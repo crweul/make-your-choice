@@ -33,7 +33,9 @@ use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, Timer, TimerM
 use crate::gamefiles::{Choices, Event, GameFiles, Report};
 use crate::model::{BuildInfo, CurrentMatch, FolderState, Msg, PresetFetch, State, UpdatePhase};
 use crate::updater::{Failure, Installed, Staged, When};
-use crate::{AppTray, AppWindow, RegionGroup, RegionRow, T, Theme, TrayFlyout, avatars, news, splash, updater, view};
+use crate::{
+    AppTray, AppWindow, RegionGroup, RegionRow, T, Theme, TrayFlyout, avatars, corners, news, splash, updater, view,
+};
 
 const LOGO: &[u8] = include_bytes!("../../../assets/logo.png");
 
@@ -94,6 +96,8 @@ struct Jobs {
 
 pub struct App {
     ui: AppWindow,
+    /// Whether see-through parts of the window stay see-through on screen.
+    see_through: bool,
     flyout: Option<TrayFlyout>,
     tray: Option<AppTray>,
     state: State,
@@ -170,7 +174,12 @@ pub fn run(autostart: bool) -> Result<(), String> {
         Some(Installed::Done) | None => {}
     }
 
-    select_backend()?;
+    let vulkan = select_backend()?;
+    // Docks and taskbars find the app's name and icon by this ID, the name of its .desktop file.
+    #[cfg(target_os = "linux")]
+    if let Err(e) = slint::set_xdg_app_id("io.github.crweul.MakeYourChoice") {
+        log::warn!("couldn't set the app's ID: {e}");
+    }
     crate::fonts::register();
 
     let settings = load_settings();
@@ -195,8 +204,11 @@ pub fn run(autostart: bool) -> Result<(), String> {
     let groups = Rc::new(VecModel::default());
     ui.set_groups(ModelRc::from(groups.clone()));
 
+    find_see_through(&ui, vulkan);
+
     let app = App {
         ui,
+        see_through: false,
         flyout,
         tray,
         state,
@@ -240,7 +252,8 @@ pub fn run(autostart: bool) -> Result<(), String> {
     result
 }
 
-fn select_backend() -> Result<(), String> {
+/// Picks how Slint draws. True when that is with Vulkan, as far as it's known before the window opens.
+fn select_backend() -> Result<bool, String> {
     let selector = || {
         slint::BackendSelector::new().backend_name("winit".into()).with_winit_window_attributes_hook(|attrs| {
             #[cfg(windows)]
@@ -256,11 +269,13 @@ fn select_backend() -> Result<(), String> {
             }
         })
     };
-    match selector().renderer_name(skia_renderer().into()).select() {
-        Ok(()) => Ok(()),
+    let (renderer, vulkan) = skia_renderer();
+    match selector().renderer_name(renderer.into()).select() {
+        Ok(()) => Ok(vulkan),
         Err(e) => {
             log::warn!("Skia renderer unavailable ({e}); using the software renderer");
-            selector().renderer_name("software".into()).select().map_err(|e| e.to_string())
+            selector().renderer_name("software".into()).select().map_err(|e| e.to_string())?;
+            Ok(false)
         }
     }
 }
@@ -268,31 +283,62 @@ fn select_backend() -> Result<(), String> {
 /// The Skia renderer to ask Slint for. "skia" draws with the first Vulkan driver, then OpenGL, then the processor.
 /// A software Vulkan driver draws on the processor too, and Mesa 23.2's (Ubuntu 22.04) leaves the window black
 /// without an error, so Skia draws on the processor itself when that is the driver Slint would take.
+///
+/// The second value is true when Slint will draw with Vulkan.
 #[cfg(target_os = "linux")]
-fn skia_renderer() -> &'static str {
-    use std::task::{Context, Poll, Waker};
-
-    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    descriptor.backends = wgpu::Backends::VULKAN;
-    let instance = wgpu::Instance::new(descriptor);
-    let adapters = std::pin::pin!(instance.enumerate_adapters(wgpu::Backends::VULKAN));
-    // Only a browser makes this wait.
-    let Poll::Ready(adapters) = adapters.poll(&mut Context::from_waker(Waker::noop())) else {
-        return "skia";
-    };
-    match adapters.first().map(wgpu::Adapter::get_info) {
+fn skia_renderer() -> (&'static str, bool) {
+    match corners::vulkan().1.first().map(wgpu::Adapter::get_info) {
         Some(info) if info.device_type == wgpu::DeviceType::Cpu => {
             log::info!("{} is a software Vulkan driver; drawing without it", info.name);
-            "skia-software"
+            ("skia-software", false)
         }
-        _ => "skia",
+        Some(_) => ("skia", true),
+        None => ("skia", false),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn skia_renderer() -> &'static str {
-    "skia"
+fn skia_renderer() -> (&'static str, bool) {
+    ("skia", false)
 }
+
+/// Finds out whether see-through parts of the window stay see-through, which is only clear once it opens. Vulkan is
+/// asked then. Without it Slint tries OpenGL, which can; drawing on the processor can't.
+#[cfg(target_os = "linux")]
+fn find_see_through(ui: &AppWindow, vulkan: bool) {
+    let found = || {
+        later(|a| {
+            a.see_through = true;
+            a.round_corners();
+        });
+    };
+    let watching = if vulkan {
+        use slint::winit_030::WinitWindowAccessor;
+        let ui = ui.clone_strong();
+        slint::spawn_local(async move {
+            if ui.window().winit_window().await.is_ok_and(|window| corners::vulkan_blends(&window)) {
+                found();
+            }
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    } else {
+        ui.window()
+            .set_rendering_notifier(move |state, api| {
+                use slint::{GraphicsAPI::NativeOpenGL, RenderingState::RenderingSetup};
+                if matches!((state, api), (RenderingSetup, NativeOpenGL { .. })) {
+                    found();
+                }
+            })
+            .map_err(|e| e.to_string())
+    };
+    if let Err(e) = watching {
+        log::warn!("the window's corners stay square: {e}");
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn find_see_through(_ui: &AppWindow, _vulkan: bool) {}
 
 fn load_settings() -> Settings {
     let paths = paths();
@@ -1519,7 +1565,13 @@ impl App {
 
     // ── Window and tray ─────────────────────────────────
 
+    /// Windows rounds the window itself. On Linux the app does, where its corners can be see-through.
+    fn round_corners(&self) {
+        self.ui.global::<Theme>().set_window_rounded(self.see_through && corners::blended());
+    }
+
     fn show_window(&mut self) {
+        self.round_corners();
         if let Err(e) = self.ui.show() {
             log::error!("couldn't show the window: {e}");
             return;

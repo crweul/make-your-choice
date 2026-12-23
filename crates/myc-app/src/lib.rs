@@ -12,6 +12,7 @@ pub mod accent;
 pub mod avatars;
 pub mod cli;
 mod controller;
+mod corners;
 pub mod fonts;
 pub mod gamefiles;
 mod languages;
