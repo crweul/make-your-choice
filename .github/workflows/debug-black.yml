@@ -7,7 +7,7 @@ permissions:
 jobs:
   debug:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -17,7 +17,7 @@ jobs:
             libfuse2 >/dev/null
           curl -fsSL -o app.AppImage https://github.com/crweul/make-your-choice/releases/download/v3.2.1/MakeYourChoice-Linux-x86_64.AppImage
           chmod +x app.AppImage && ./app.AppImage --appimage-extract >/dev/null
-          bash .github/debug-black.sh
+          timeout 90 bash .github/debug-black.sh; ls out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
