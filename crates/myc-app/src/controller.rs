@@ -1521,6 +1521,20 @@ impl App {
 
     // ── Window and tray ─────────────────────────────────
 
+    fn show_window(&mut self) {
+        if let Err(e) = self.ui.show() {
+            log::error!("couldn't show the window: {e}");
+            return;
+        }
+        use slint::winit_030::WinitWindowAccessor;
+        self.ui.window().with_winit_window(|w| {
+            w.set_minimized(false);
+            w.focus_window();
+        });
+        #[cfg(windows)]
+        hook_session_end();
+    }
+
     /// A Linux desktop takes over the mouse when a drag of the window starts, so the button's release never gets here:
     /// Slint would take the title bar as still pressed, and send it every later click. (On Windows winit sends the
     /// release.)
@@ -1546,20 +1560,6 @@ impl App {
             }
             EventResult::Propagate
         });
-    }
-
-    fn show_window(&mut self) {
-        if let Err(e) = self.ui.show() {
-            log::error!("couldn't show the window: {e}");
-            return;
-        }
-        use slint::winit_030::WinitWindowAccessor;
-        self.ui.window().with_winit_window(|w| {
-            w.set_minimized(false);
-            w.focus_window();
-        });
-        #[cfg(windows)]
-        hook_session_end();
     }
 
     fn to_tray_allowed(&self) -> bool {
