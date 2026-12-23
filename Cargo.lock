@@ -2709,7 +2709,7 @@ dependencies = [
 
 [[package]]
 name = "myc-app"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "myc-core"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "chrono",
  "log",
@@ -2747,7 +2747,7 @@ dependencies = [
 
 [[package]]
 name = "myc-platform"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "libc",
  "log",
@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "myc-shots"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "chrono",
  "image",
@@ -4465,7 +4465,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "star-graph"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "chrono",
 ]
