@@ -256,13 +256,42 @@ fn select_backend() -> Result<(), String> {
             }
         })
     };
-    match selector().renderer_name("skia".into()).select() {
+    match selector().renderer_name(skia_renderer().into()).select() {
         Ok(()) => Ok(()),
         Err(e) => {
             log::warn!("Skia renderer unavailable ({e}); using the software renderer");
             selector().renderer_name("software".into()).select().map_err(|e| e.to_string())
         }
     }
+}
+
+/// The Skia renderer to ask Slint for. "skia" draws with the first Vulkan driver, then OpenGL, then the processor.
+/// A software Vulkan driver draws on the processor too, and Mesa 23.2's (Ubuntu 22.04) leaves the window black
+/// without an error, so Skia draws on the processor itself when that is the driver Slint would take.
+#[cfg(target_os = "linux")]
+fn skia_renderer() -> &'static str {
+    use std::task::{Context, Poll, Waker};
+
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::VULKAN;
+    let instance = wgpu::Instance::new(descriptor);
+    let adapters = std::pin::pin!(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    // Only a browser makes this wait.
+    let Poll::Ready(adapters) = adapters.poll(&mut Context::from_waker(Waker::noop())) else {
+        return "skia";
+    };
+    match adapters.first().map(wgpu::Adapter::get_info) {
+        Some(info) if info.device_type == wgpu::DeviceType::Cpu => {
+            log::info!("{} is a software Vulkan driver; drawing without it", info.name);
+            "skia-software"
+        }
+        _ => "skia",
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn skia_renderer() -> &'static str {
+    "skia"
 }
 
 fn load_settings() -> Settings {

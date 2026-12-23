@@ -1,9 +1,12 @@
 #!/bin/bash
 # Starts a Linux package on X11 in a clean Ubuntu 22.04 container without network access, and
-# fails unless the window shows and stays open. It catches a library the package neither brings
-# nor depends on, which the build machine has and a user's computer may not.
+# fails unless the window shows, stays open and has something drawn in it. It catches a library the
+# package neither brings nor depends on, which the build machine has and a user's computer may not.
 #
-# Usage: test-start.sh <file.AppImage | file.deb> <folder for the screenshot>
+# Then it does the same with Ubuntu's software Vulkan driver, which leaves the window black when the
+# app draws with it. The driver comes second because it installs libraries the first start must miss.
+#
+# Usage: test-start.sh <file.AppImage | file.deb> <folder for the screenshots>
 set -euo pipefail
 
 file="$(readlink -f "$1")"
@@ -58,12 +61,24 @@ finish() {
     exit "$1"
 }
 
+# A window nothing is drawn in has one color.
+drawn() {
+    local colors
+    colors="$(import -window "$1" png:- 2>/dev/null | identify -format %k - 2>/dev/null)"
+    [ "${colors:-0}" -gt 1 ]
+}
+
 for _ in $(seq 60); do
     kill -0 "$app" 2>/dev/null || finish 1 "$2" "::error::$2 quit instead of showing its window."
-    if xdotool search --onlyvisible --name '^Make Your Choice$' >/dev/null 2>&1; then
+    window="$(xdotool search --onlyvisible --name '^Make Your Choice$' 2>/dev/null | head -n 1)"
+    if [ -n "$window" ]; then
         sleep 5
-        kill -0 "$app" 2>/dev/null || finish 1 "$2" "::error::$2 quit right after showing its window."
-        finish 0 "$2" "$2 starts."
+        for _ in $(seq 10); do
+            kill -0 "$app" 2>/dev/null || finish 1 "$2" "::error::$2 quit right after showing its window."
+            drawn "$window" && finish 0 "$2" "$2 starts."
+            sleep 1
+        done
+        finish 1 "$2" "::error::$2 shows its window, but draws nothing in it."
     fi
     sleep 1
 done
@@ -71,16 +86,24 @@ finish 1 "$2" "::error::$2 showed no window within a minute."
 EOF
 
 cat >"$context/Dockerfile" <<EOF
-FROM ubuntu:22.04
+FROM ubuntu:22.04 AS clean
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends $packages
 COPY . /test/
 RUN $prepare
 RUN useradd -m user
 USER user
+
+FROM clean AS software-vulkan
+USER root
+RUN apt-get install -y --no-install-recommends mesa-vulkan-drivers
+USER user
 EOF
 
-image="myc-start-test"
-docker build --quiet --tag "$image" "$context"
 chmod 777 "$shots"
-docker run --rm --network none --volume "$shots:/shots" "$image" bash /test/start.sh "$start" "$name"
+for setup in clean software-vulkan; do
+    image="myc-start-test-$setup"
+    docker build --quiet --target "$setup" --tag "$image" "$context"
+    docker run --rm --network none --volume "$shots:/shots" "$image" \
+        bash /test/start.sh "$start" "$name-$setup"
+done
