@@ -53,8 +53,10 @@ Make Your Choice lets you pick the Dead by Daylight server regions you want to p
 - **Splash art.** Choose the splash art Easy Anti-Cheat shows while the game starts, from official art of past chapters or your own images.
 - **Skip the launch trailer.** Skips the chapter trailer when the game starts.
 - **Persists through game updates.** When a game update resets your splash art or brings the launch trailer back, Make Your Choice puts your choice back.
+- **News.** The sidebar shows Dead by Daylight's latest announcements from Steam. You can turn it off.
 - **Tray menu.** Check your status, open the app or disable the region lock from the tray.
 - **Updates itself.** New versions download in the background and install the next time the app starts.
+- **Two designs.** WinUI, the look of Windows 11, or Adwaita, the look of GNOME. The app picks the one that fits your system, and you can switch.
 - **Light and dark theme**, your system's accent color, and 18 languages: American and British English, German, French, Spanish (Latin America and Spain), Italian, Portuguese (Portugal and Brazil), Dutch, Flemish, Luxembourgish, Polish, Russian, Ukrainian, Bulgarian, Japanese and Simplified Chinese.
 
 ## Screenshots
@@ -250,8 +252,10 @@ Make Your Choice is free software under the [GNU GPL 3.0](LICENSE). It's made by
 
 - [Slint](https://slint.dev) for the interface
 - [Zürich Sans](https://github.com/crweul/zurich-sans), the font
-- [Noto Sans SC](https://github.com/notofonts/noto-cjk), the font for Chinese
+- [Noto Sans SC and Noto Sans JP](https://github.com/notofonts/noto-cjk), the fonts for Chinese and Japanese
 - [Adwaita](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) icons, by the GNOME Project
+- [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), by Microsoft
+- [Twemoji](https://github.com/jdecked/twemoji) flags, by Twitter and the Twemoji contributors
 - [Dead by Queue](https://deadbyqueue.com) for region status and queue times
 
 The full list, with licenses, is in [THIRD-PARTY.md](THIRD-PARTY.md).
