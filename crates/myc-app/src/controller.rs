@@ -371,6 +371,8 @@ impl App {
                 a.ui.window().with_winit_window(|w| {
                     let _ = w.drag_window();
                 });
+                #[cfg(target_os = "linux")]
+                a.release_after_drag();
             });
         });
         ui.on_minimize(|| {
@@ -1583,6 +1585,33 @@ impl App {
         });
         #[cfg(windows)]
         hook_session_end();
+    }
+
+    /// A Linux desktop takes over the mouse when a drag of the window starts, so the button's release never gets here:
+    /// Slint would take the title bar as still pressed, and send it every later click. (On Windows winit sends the
+    /// release.)
+    #[cfg(target_os = "linux")]
+    fn release_after_drag(&self) {
+        use slint::platform::WindowEvent::PointerExited;
+        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+
+        let ui = self.ui.as_weak();
+        Timer::single_shot(Duration::ZERO, move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.window().dispatch_event(PointerExited);
+            }
+        });
+        // Until the next click Slint also ignores the pointer leaving the window, as if something were being dragged
+        // out of it, and what was under the pointer would stay highlighted.
+        let mut held = true;
+        self.ui.window().on_winit_window_event(move |window, event| {
+            match event {
+                WindowEvent::MouseInput { .. } => held = false,
+                WindowEvent::CursorLeft { .. } if held => window.dispatch_event(PointerExited),
+                _ => {}
+            }
+            EventResult::Propagate
+        });
     }
 
     fn to_tray_allowed(&self) -> bool {
