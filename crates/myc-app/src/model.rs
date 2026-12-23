@@ -504,7 +504,7 @@ impl State {
                     Health::Partly(r) => r.text_key(),
                     _ => "warn_d",
                 };
-                (tx.get("warn_t"), tx.get(reason).to_owned())
+                (tx.get("warn_t"), tx.get(self.page_key(reason)).to_owned())
             }
             StatusKind::Off => (tx.get("pill_off"), tx.get("off_d").to_owned()),
             StatusKind::Busy => (tx.get("applying"), tx.get("busy_d").to_owned()),
@@ -613,7 +613,18 @@ impl State {
     }
 
     pub fn game_note(&self) -> Note {
-        note(self.game_note.as_ref(), self.tx())
+        let msg = self.game_note.clone().map(|m| Msg { key: self.page_key(m.key), ..m });
+        note(msg.as_ref(), self.tx())
+    }
+
+    /// The key of a text that names the page with the game folder, for the window's design: the page
+    /// is Preferences in Adwaita and Settings in WinUI.
+    fn page_key(&self, key: &'static str) -> &'static str {
+        match key {
+            "warn_no_game" if self.winui() => "warn_no_game_settings",
+            "need_folder" if self.winui() => "need_folder_settings",
+            _ => key,
+        }
     }
 
     pub fn hosts_note(&self) -> Note {
@@ -949,6 +960,23 @@ mod tests {
         let plan = Plan::new(&["eu-west-2".to_owned()], true, Catalog::get()).expect("plan");
         for e in [EngineError::Cancelled, EngineError::Hosts("busy".into()), EngineError::Ranges("down".into())] {
             assert_eq!(engine::last_apply(&plan, &Err(e)), None);
+        }
+    }
+
+    #[test]
+    fn texts_name_the_page_with_the_game_folder_as_the_design_does() {
+        let mut s = state_with(&["eu-west-2"], Some((&["eu-west-2"], true)));
+        s.observed.as_mut().expect("applied").firewall = Firewall::Absent;
+        s.settings.last_apply = Some(LastApply { strict: true, game_found: false });
+        s.game_note = Some(Msg::new("need_folder", 2));
+        assert_eq!(s.status().health, Health::Partly(WarnReason::NoGame));
+        for (design, page, other) in
+            [(DesignMode::Winui, "Settings", "Preferences"), (DesignMode::Adwaita, "Preferences", "Settings")]
+        {
+            s.settings.design = design;
+            for text in [s.status_info().detail, s.game_note().text] {
+                assert!(text.contains(page) && !text.contains(other), "{text}");
+            }
         }
     }
 
