@@ -19,6 +19,15 @@
     <description xml:lang="ru">Изменить настройки регионов</description>
     <description xml:lang="pl">Zmień ustawienia regionów serwerów</description>
     <description xml:lang="zh_CN">更改服务器区域设置</description>
+    <description xml:lang="it">Modificare le impostazioni delle regioni dei server</description>
+    <description xml:lang="pt">Alterar as definições das regiões de servidores</description>
+    <description xml:lang="pt_BR">Alterar as configurações das regiões de servidores</description>
+    <description xml:lang="nl">Instellingen voor serverregio’s wĳzigen</description>
+    <description xml:lang="nl_BE">Instellingen voor serverregio’s aanpassen</description>
+    <description xml:lang="lb">Astellunge vun de Serverregiounen änneren</description>
+    <description xml:lang="uk">Змінити налаштування регіонів серверів</description>
+    <description xml:lang="bg">Промяна на настройките за регионите на сървърите</description>
+    <description xml:lang="ja">サーバーのリージョン設定を変更</description>
     <message>Make Your Choice needs your password to change the hosts file and firewall rules.</message>
     <message xml:lang="de">Make Your Choice braucht dein Passwort, um die hosts-Datei und die Firewall-Regeln zu ändern.</message>
     <message xml:lang="fr">Make Your Choice a besoin de votre mot de passe pour modifier le fichier hosts et les règles du pare-feu.</message>
@@ -26,6 +35,16 @@
     <message xml:lang="ru">Make Your Choice нужен ваш пароль, чтобы изменить файл hosts и правила брандмауэра.</message>
     <message xml:lang="pl">Make Your Choice potrzebuje Twojego hasła, aby zmienić plik hosts i reguły zapory.</message>
     <message xml:lang="zh_CN">Make Your Choice 需要你的密码才能更改 hosts 文件和防火墙规则。</message>
+    <message xml:lang="es_ES">Make Your Choice necesita tu contraseña para cambiar el archivo hosts y las reglas del cortafuegos.</message>
+    <message xml:lang="it">Make Your Choice ha bisogno della tua password per modificare il file hosts e le regole del firewall.</message>
+    <message xml:lang="pt">O Make Your Choice precisa da tua palavra-passe para alterar o ficheiro hosts e as regras da firewall.</message>
+    <message xml:lang="pt_BR">O Make Your Choice precisa da sua senha para alterar o arquivo hosts e as regras do firewall.</message>
+    <message xml:lang="nl">Make Your Choice heeft je wachtwoord nodig om het hosts-bestand en de firewallregels te wĳzigen.</message>
+    <message xml:lang="nl_BE">Make Your Choice heeft je wachtwoord nodig om ’t hosts-bestand en de firewallregels aan te passen.</message>
+    <message xml:lang="lb">Make Your Choice brauch däi Passwuert, fir d’Hosts-Datei an d’Firewall-Reegelen ze änneren.</message>
+    <message xml:lang="uk">Make Your Choice потребує вашого пароля, щоб змінити файл hosts і правила брандмауера.</message>
+    <message xml:lang="bg">Make Your Choice се нуждае от паролата ви, за да промени файла hosts и правилата на защитната стена.</message>
+    <message xml:lang="ja">Make Your Choice が hosts ファイルとファイアウォールの規則を変更するには、パスワードが必要です。</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
