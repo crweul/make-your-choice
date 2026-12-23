@@ -853,6 +853,12 @@ fn main() {
             fill(&ui, &off);
             ui.set_view(0);
             snapshot(&window, &out.join(format!("servers-off-{}-{mode}.png", lang.code())));
+            // Regions that are offline or whose status isn't known: the longest words of that column.
+            let mut down = sample_state(Some(lang), look);
+            down.current = None;
+            down.online = Some(Catalog::get().codes().into_iter().step_by(2).map(|c| (c, false)).collect());
+            fill(&ui, &down);
+            snapshot(&window, &out.join(format!("servers-offline-{}-{mode}.png", lang.code())));
             // A match on an address Amazon doesn't tie to a region.
             let mut global = sample_state(Some(lang), look);
             global.current = Some(CurrentMatch {
